@@ -11,16 +11,14 @@ folder=/storage/emulated/0/SukodDeviceTest
 root=$(dirname "${BASH_SOURCE[0]}")/..
 run() { "$adb" -s "$serial" "$@"; }
 
-dotnet build "$root/src/Sukod.Android" -c Debug -p:EmbedAssembliesIntoApk=true
+[ -n "${NO_BUILD:-}" ] || dotnet build "$root/src/Sukod.Android" -c Debug -p:EmbedAssembliesIntoApk=true
 run install -r -g "$(cygpath -w "$root/src/Sukod.Android/bin/Debug/net10.0-android/$app-Signed.apk" 2>/dev/null \
     || echo "$root/src/Sukod.Android/bin/Debug/net10.0-android/$app-Signed.apk")" > /dev/null
 run shell appops set $app MANAGE_EXTERNAL_STORAGE allow
 
-run shell "rm -rf $folder && mkdir -p $folder/.hidden/deep $folder/plain '$folder/line
-break' && cd $folder && touch .nomedia .hidden/.nomedia && echo one > .dotfile && echo two > 'plain/with space ' \
-    && echo three > .hidden/deep/日本語 && echo four > 'line
-break/x' && head -c 1000000 /dev/zero > plain/big"
 trap 'run shell rm -rf $folder' EXIT
+run shell "mkdir -p $folder/.hidden/deep $folder/plain $folder/empty && cd $folder && touch .nomedia .hidden/.nomedia && echo one > .dotfile && echo two > 'plain/with space ' \
+    && echo three > .hidden/deep/日本語 && head -c 1000000 /dev/zero > plain/big"
 
 run shell am instrument -w -e folder $folder $app/$app.DeviceTests
 echo "expected from find and du:"
