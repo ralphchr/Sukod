@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Sukod.Core;
+using Sukod.Windows;
 
 namespace Sukod.Tests;
 
@@ -113,7 +114,7 @@ public class LargeScanTests(ITestOutputHelper output)
         output.WriteLine($"Files are in {root} and stay there");
         var expected = Generate(root, files);
         var cancel = TestContext.Current.CancellationToken;
-        var request = new ScanRequest(root, AccessMode.Standard, new PortableLister());
+        var request = new ScanRequest(root, AccessMode.Standard, new WindowsLister());
 
         var before = GC.GetTotalMemory(forceFullCollection: true);
         var scan = await Scanner.ScanAsync(request, null, cancel);
@@ -177,24 +178,81 @@ public class LargeScanTests(ITestOutputHelper output)
     }
 
     [Fact(Explicit = true)]
-    public async Task Many_files_from_one_large_folder_are_deleted()
+    public async Task A_huge_scan_with_many_hard_links_stops_on_time()
     {
-        const int files = 100_000, deleted = 1_000;
+        const int folders = 40_000, filesPerFolder = 100;
+        var names = Enumerable.Range(0, filesPerFolder).Select(i => $"file number {i}.dll").ToArray();
+        var lister = new FakeLister((path, entries, _, _) =>
+        {
+            var level = path.Count(c => c == '\\');
+            var folder = path == @"X:\" ? 0 : int.Parse(path[(path.LastIndexOf(' ') + 1)..]);
+            // 40 folders with 1,000 folders each, so that paths have a few parts
+            if (path == @"X:\")
+                entries.AddRange(Enumerable.Range(0, 40).Select(i => new NewEntry($"group {i}", 0, 0, 0, EntryFlags.Folder)));
+            else if (level == 1)
+                entries.AddRange(Enumerable.Range(0, folders / 40).Select(i =>
+                    new NewEntry($"some folder {folder * 1000 + i}", 0, 0, 0, EntryFlags.Folder)));
+            else
+                // every fourth file has a second name in the folder before
+                for (var i = 0; i < filesPerFolder; i++)
+                    entries.Add(new NewEntry(
+                        names[i], 1000, 4096, 1, 0, (UInt128)(1 + (i % 4 == 0 ? folder / 2 : folder) * (long)filesPerFolder + i)));
+        });
+
+        var progress = new Latest();
+        foreach (var part in new[] { 0.5, 0.95, 1 })
+        {
+            using var stop = new CancellationTokenSource();
+            var running = Scanner.ScanAsync(new ScanRequest(@"X:\", AccessMode.Standard, lister), progress, stop.Token);
+            while (!running.IsCompleted && (progress.Files < part * folders * filesPerFolder || part == 1))
+                await Task.Delay(5, TestContext.Current.CancellationToken);
+            var clock = Stopwatch.StartNew();
+            await stop.CancelAsync();
+            var scan = await running;
+            output.WriteLine(
+                $"Cancel after {part:P0}: {clock.ElapsedMilliseconds} ms, {scan.Tree.Count:N0} entries, scan took {scan.Duration.TotalSeconds:N2} s");
+            progress.Files = 0;
+        }
+
+        output.WriteLine($"Peak working set: {ByteSize.Format(Process.GetCurrentProcess().PeakWorkingSet64)}");
+    }
+
+    private sealed class Latest : IProgress<ScanProgress>
+    {
+        public long Files { get; set; }
+
+        public void Report(ScanProgress value) => Files = value.Files;
+    }
+
+    [Theory(Explicit = true)]
+    [InlineData(1_000, false)]
+    [InlineData(200, true)]
+    public async Task Files_from_one_large_folder_are_deleted(int deleted, bool duplicates)
+    {
+        const int files = 100_000;
         var root = Path.Join(BenchFolder(), $"one-folder-{Guid.NewGuid():N}");
         output.WriteLine($"Files are in {root} and stay there");
-        Directory.CreateDirectory(root);
-        Parallel.For(0, files, i => File.WriteAllBytes(Path.Join(root, $"file {i}"), []));
+        Directory.CreateDirectory(Path.Join(root, "large"));
+        Directory.CreateDirectory(Path.Join(root, "copies"));
+        Parallel.For(0, files, i => File.WriteAllBytes(Path.Join(root, "large", $"file {i}"), i < deleted ? BitConverter.GetBytes(i) : []));
+        for (var i = 0; i < deleted; i++)
+            File.WriteAllBytes(Path.Join(root, "copies", $"copy {i}"), BitConverter.GetBytes(i));
         var cancel = TestContext.Current.CancellationToken;
-        var lister = new PortableLister();
+        var lister = new WindowsLister();
         var tree = (await Scanner.ScanAsync(new ScanRequest(root, AccessMode.Standard, lister), null, cancel)).Tree;
         var platform = new DeleteOnlyIn(root);
+        var groups = duplicates ? (await DuplicateFinder.FindAsync(tree, lister, null, cancel)).Groups : null;
+        // without duplicates, the files come from the large folder; with them, only the copies that stay are there
+        var from = duplicates ? "copy " : "file ";
+        var picked = Enumerable.Range(1, tree.Count - 1)
+            .Where(i => tree.Name(i).StartsWith(from) && int.Parse(tree.Name(i)[5..]) < deleted).ToArray();
 
-        var plan = Deletion.Plan(tree, Enumerable.Range(0, deleted).Select(i => 1 + i * (files / deleted)), platform);
+        var plan = Deletion.Plan(tree, picked, platform, groups);
         var clock = Stopwatch.StartNew();
-        var report = await Deletion.ExecuteAsync(tree, plan, platform, lister, allowPermanent: true, null, cancel);
+        var report = await Deletion.ExecuteAsync(tree, plan, platform, lister, allowPermanent: true, groups, cancel);
 
-        output.WriteLine($"Delete: {clock.Elapsed.TotalSeconds:N1} s");
+        output.WriteLine($"Deleted {report.Deleted.Count:N0} files in {clock.Elapsed.TotalSeconds:N1} s, {clock.Elapsed.TotalMilliseconds / deleted:N1} ms each");
+        Assert.Empty(report.Failed);
         Assert.Equal(deleted, report.Deleted.Count);
-        Assert.Equal(files - deleted, Directory.EnumerateFiles(root).Count());
     }
 }
