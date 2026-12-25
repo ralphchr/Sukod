@@ -1,0 +1,116 @@
+namespace Sukod.Core;
+
+/// <summary>One rectangle of a treemap. Its area is its share of the folder's size.</summary>
+/// <param name="Index">The entry, or for a group the folder its entries are in.</param>
+/// <param name="Depth">1 for entries directly inside the folder that is shown.</param>
+/// <param name="Size">Logical size with the filter applied, and with hard links counted once.</param>
+/// <param name="Grouped">
+/// Number of entries this tile stands for when they are too small for their own, otherwise 0. Without any size, the
+/// group has no area, unless there is nothing else to show.
+/// </param>
+public readonly record struct TreemapTile(
+    int Index, int Depth, double X, double Y, double Width, double Height, long Size, int Grouped)
+{
+    public bool IsGroup => Grouped > 0;
+}
+
+/// <summary>Divides a rectangle into tiles that are as square as possible, as plain numbers.</summary>
+public static class Treemap
+{
+    /// <summary>
+    /// The content of a folder and of every folder inside it that is large enough to show. A folder comes before its
+    /// content, and its content covers it exactly. Tiles in one folder are next to each other: biggest first, then the group.
+    /// </summary>
+    /// <param name="smallest">The side of the smallest useful tile. Entries with less area share one tile per folder.</param>
+    public static IReadOnlyList<TreemapTile> LayOut(
+        FileTree tree, int folder, double width, double height, EntryFilter filter, double smallest, CancellationToken cancel)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(smallest);
+        var tiles = new List<TreemapTile>();
+        if (!(width > 0 && height > 0))
+            return tiles;
+
+        var content = new FolderContent(tree, filter);
+        var folders = new Stack<TreemapTile>([new TreemapTile(folder, 0, 0, 0, width, height, 0, 0)]);
+        while (folders.TryPop(out var next))
+        {
+            cancel.ThrowIfCancellationRequested();
+            var first = tiles.Count;
+            Divide(content, next, smallest, tiles, cancel);
+            for (var i = tiles.Count - 1; i >= first; i--)
+            {
+                var tile = tiles[i];
+                if (!tile.IsGroup && Math.Min(tile.Width, tile.Height) >= smallest * 2
+                    && (tree.Flags(tile.Index) & (EntryFlags.Folder | EntryFlags.Link)) == EntryFlags.Folder)
+                    folders.Push(tile);
+            }
+        }
+
+        return tiles;
+    }
+
+    private static void Divide(
+        FolderContent content, TreemapTile folder, double smallest, List<TreemapTile> tiles, CancellationToken cancel)
+    {
+        var entries = content.Of(folder.Index, cancel);
+        var left = entries.Sum(entry => entry.Size);
+        var (x, y, width, height) = (folder.X, folder.Y, folder.Width, folder.Height);
+
+        // only entries that get a tile are sorted, because a folder can have a million others
+        var perByte = left == 0 ? 0 : width * height / left;
+        var large = entries.FindAll(entry => entry.Size > 0 && entry.Size * perByte >= smallest * smallest);
+        large.Sort((a, b) => a.Size != b.Size ? b.Size.CompareTo(a.Size) : a.Index.CompareTo(b.Index));
+
+        var at = 0;
+        while (at < large.Count)
+        {
+            // a strip that nobody can see or hit becomes one tile
+            var side = Math.Min(width, height);
+            if (side < smallest / 2)
+                break;
+            perByte = width * height / left;
+            var (end, inRow) = Row(large, at, side, perByte);
+            var thickness = inRow == left ? Math.Max(width, height) : inRow * perByte / side;
+            if (thickness < smallest / 2)
+                break;
+
+            var along = 0d;
+            for (var i = at; i < end; i++)
+            {
+                var length = i == end - 1 ? side - along : side * large[i].Size / inRow;
+                tiles.Add(width >= height
+                    ? new(large[i].Index, folder.Depth + 1, x, y + along, thickness, length, large[i].Size, 0)
+                    : new(large[i].Index, folder.Depth + 1, x + along, y, length, thickness, large[i].Size, 0));
+                along += length;
+            }
+
+            if (width >= height)
+                (x, width) = (x + thickness, Math.Max(width - thickness, 0));
+            else
+                (y, height) = (y + thickness, Math.Max(height - thickness, 0));
+            left -= inRow;
+            at = end;
+        }
+
+        if (entries.Count > at)
+            tiles.Add(new(folder.Index, folder.Depth + 1, x, y, width, height, left, entries.Count - at));
+    }
+
+    /// <summary>Takes entries as long as the narrowest tile of the row gets wider by it.</summary>
+    private static (int End, long Size) Row(List<(int Index, long Size)> entries, int start, double side, double perByte)
+    {
+        var (end, size, worst) = (start, 0L, double.PositiveInfinity);
+        for (; end < entries.Count; end++)
+        {
+            var thickness = (size + entries[end].Size) * perByte / side;
+            var (longest, shortest) = (entries[start].Size * perByte / thickness, entries[end].Size * perByte / thickness);
+            var ratio = Math.Max(longest / thickness, thickness / shortest);
+            if (ratio > worst)
+                break;
+            worst = ratio;
+            size += entries[end].Size;
+        }
+
+        return (end, size);
+    }
+}
