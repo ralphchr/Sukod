@@ -43,8 +43,11 @@
 
   <Panel>
     <Panel Name="Below">
-      <ContentControl Name="Body" Content="{Binding Page}" Classes.stacked="{Binding #Bar.IsStacked}"
-                      Focusable="True" IsTabStop="False" AutomationProperties.Name="{Binding Page.Title}" />
+      <!-- with its own layer, so focus rings of the page stay below the floating parts -->
+      <VisualLayerManager>
+        <ContentControl Name="Body" Content="{Binding Page}" Classes.stacked="{Binding #Bar.IsStacked}"
+                        Focusable="True" IsTabStop="False" AutomationProperties.Name="{Binding Page.Title}" />
+      </VisualLayerManager>
 
       <!-- three floating parts, so the page stays visible between them -->
       <c:FloatingBar Name="Bar" Classes="bar">

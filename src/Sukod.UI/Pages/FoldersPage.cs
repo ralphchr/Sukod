@@ -27,8 +27,8 @@ public sealed class FoldersPage : Page
 
     public override string Title => _scan.Name;
 
-    public string Summary => $"{ByteSize.Format(Tree.Size(FileTree.Root))} in {Texts.Files(Tree.FileCount(FileTree.Root))}"
-        + (!_scan.IsIncomplete(FileTree.Root) ? "" : IsCancelled ? " so far, the scan was cancelled" : " found, not everything could be read");
+    public string Summary =>
+        $"{(_scan.IsIncomplete(FileTree.Root) ? "At least " : "")}{ByteSize.Format(Tree.Size(FileTree.Root))} in {Texts.Files(Tree.FileCount(FileTree.Root))}";
 
     public bool IsCancelled => _scan.Result.Cancelled;
 

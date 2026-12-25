@@ -69,11 +69,13 @@ public sealed class StartPage(Shell shell) : Page(shell)
     /// <summary>Continues the scan the app restarted for.</summary>
     public async Task ContinueAsync()
     {
+        _ = Task.Run(Shell.SavedScans.RemoveLeftovers);
         await RefreshAsync();
         if (Shell.Platform.StartupScanPath is not { } path || BestGranted() is not { } mode)
             return;
         Select(mode);
-        await Shell.ScanAsync(path, _locations.FirstOrDefault(item => item.Place.Path == path)?.Name ?? path, mode.Info.Mode);
+        var name = _locations.FirstOrDefault(item => item.Place.Path == path)?.Name ?? Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
+        await Shell.ScanAsync(path, name.Length == 0 ? path : name, mode.Info.Mode);
     }
 
     public void Choose(ModeItem mode)
@@ -132,7 +134,7 @@ public sealed class StartPage(Shell shell) : Page(shell)
         if (PickedFolder.PathOf(folder, _locations.Select(item => item.Place)) is { } path)
             await ScanAsync(path, folder.Name.Length == 0 ? path : folder.Name);
         else
-            Shell.Notice = new Notice("This folder isn't stored on the device, so it can't be scanned.");
+            Shell.Notice = new Notice("This folder can't be scanned from here. Choose it under the device's own storage.");
     }
 
     public async Task PickSavedScan()

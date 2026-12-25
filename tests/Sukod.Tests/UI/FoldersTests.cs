@@ -88,7 +88,7 @@ public sealed class FoldersTests : IDisposable
             from name in new[] { "Outer", "Middle", "Closed", "Phone", "c.bin" } select $"{name}: {Row(page, name).SizeText}");
         Assert.Equal(5, page.Rows.Count(row => row.Badges.Any(badge => badge.Text == "Incomplete")));
         Assert.Equal(("5.0 MB", "0 B"), (Row(page, "Whole").SizeText, Row(page, "empty.txt").SizeText));
-        Assert.Equal("8.0 MB in 4 files found, not everything could be read", page.Summary);
+        Assert.Equal("At least 8.0 MB in 4 files", page.Summary);
         var overview = (OverviewPage)_shell.Tabs[1].Page;
         await overview.Loaded;
         Assert.Equal(["5.0 MB", "at least 3.0 MB"], overview.LargestFolders.Take(2).Select(row => row.SizeText));
