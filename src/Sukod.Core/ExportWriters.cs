@@ -23,14 +23,14 @@ internal static class ExportWriters
         {
             var flags = tree.Flags(index) & ~EntryFlags.Folder;
             Row(
-                path, TypeOf(tree, index), Number(tree.Size(index)), OnDisk(index), Date(tree.Modified(index)),
+                path, TypeOf(tree, index), tree.HasUnknownSize(index) ? "" : Number(tree.Size(index)), OnDisk(index), Date(tree.Modified(index)),
                 flags == EntryFlags.None ? "" : flags.ToString(), "");
         }
 
         foreach (var issue in scan.Issues)
             Row(issue.Path, "Unreadable", "", "", "", issue.Reason.ToString(), issue.Detail);
 
-        string OnDisk(int index) => scan.HasSizeOnDisk ? Number(tree.Allocated(index)) : "";
+        string OnDisk(int index) => scan.HasSizeOnDisk && !tree.HasUnknownSize(index) ? Number(tree.Allocated(index)) : "";
 
         void Row(params ReadOnlySpan<string> fields)
         {
@@ -91,9 +91,13 @@ internal static class ExportWriters
             writer.WriteStartObject();
             writer.WriteString("path", ValidText(path));
             writer.WriteString("type", TypeOf(tree, index).ToLowerInvariant());
-            writer.WriteNumber("size", tree.Size(index));
-            if (scan.HasSizeOnDisk)
-                writer.WriteNumber("sizeOnDisk", tree.Allocated(index));
+            if (!tree.HasUnknownSize(index))
+            {
+                writer.WriteNumber("size", tree.Size(index));
+                if (scan.HasSizeOnDisk)
+                    writer.WriteNumber("sizeOnDisk", tree.Allocated(index));
+            }
+
             if (tree.Modified(index) is { } modified)
                 writer.WriteString("modified", Date(modified));
             var flags = tree.Flags(index) & ~EntryFlags.Folder;

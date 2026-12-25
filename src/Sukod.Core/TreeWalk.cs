@@ -84,7 +84,7 @@ internal readonly struct EntryMatcher
         if (_filter.MinSize is not null || _filter.MaxSize is not null)
         {
             var size = _tree.Size(index);
-            if (size < _filter.MinSize || size > _filter.MaxSize)
+            if (size < _filter.MinSize || size > _filter.MaxSize || _tree.HasUnknownSize(index))
                 return false;
         }
 
