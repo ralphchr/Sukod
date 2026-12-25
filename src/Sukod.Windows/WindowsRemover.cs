@@ -153,6 +153,7 @@ public sealed unsafe partial class WindowsRemover : IFileRemover
         while (size <= limit && folders.TryPop(out var folder))
         {
             entries.Clear();
+            // the only issue it reports is a bad date; sizes are part of the listing, and an unreadable folder throws
             _lister.List(folder, entries, [], CancellationToken.None);
             foreach (var entry in entries)
             {
