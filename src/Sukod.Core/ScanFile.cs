@@ -71,7 +71,8 @@ internal static class ScanFile
         }
     }
 
-    public static ScanResult Load(Stream input, CancellationToken cancel)
+    /// <param name="memoryLimit">For tests. Half of the device's memory by default.</param>
+    public static ScanResult Load(Stream input, CancellationToken cancel, long? memoryLimit = null)
     {
         try
         {
@@ -83,21 +84,34 @@ internal static class ScanFile
                 throw new InvalidDataException("This scan was saved by another version of Sukod.");
             using var compressed = new ZLibStream(input, CompressionMode.Decompress, leaveOpen: true);
             using var reader = new BinaryReader(new BufferedStream(compressed, 1 << 16));
-            var result = Read(reader, cancel);
+            var result = Read(reader, memoryLimit, cancel);
             // reading past the end also makes the stream compare its checksum
             Check(reader.BaseStream.ReadByte() < 0);
             return result;
         }
-        // the tree checks indexes itself, and these are what it and the readers throw for impossible values;
-        // a small file made to unpack to billions of entries runs out of memory
+        // the tree checks indexes itself, and these are what it and the readers throw for impossible values
         catch (Exception ex) when (ex is EndOfStreamException or FormatException or ArgumentException
-            or InvalidOperationException or OverflowException or OutOfMemoryException)
+            or InvalidOperationException or OverflowException)
         {
             throw Damaged(ex);
         }
+        catch (OutOfMemoryException ex)
+        {
+            throw TooBig(ex);
+        }
     }
 
-    private static ScanResult Read(BinaryReader reader, CancellationToken cancel)
+    /// <summary>For every 256 entries: often enough, although a single text can take 256 KB.</summary>
+    private static void CheckLimits(long? memoryLimit, CancellationToken cancel)
+    {
+        cancel.ThrowIfCancellationRequested();
+        // nobody has checked this number on Android; if it is 0 or far too high there, only OutOfMemoryException is left
+        var limit = memoryLimit ?? GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 2;
+        if (limit > 0 && GC.GetTotalMemory(forceFullCollection: false) > limit)
+            throw TooBig(null);
+    }
+
+    private static ScanResult Read(BinaryReader reader, long? memoryLimit, CancellationToken cancel)
     {
         var root = ReadText(reader);
         Check(root.Length > 0);
@@ -116,8 +130,8 @@ internal static class ScanFile
         var issues = new List<ScanIssue>();
         for (var left = reader.ReadInt32(); left > 0; left--)
         {
-            if ((left & 0xFFF) == 0)
-                cancel.ThrowIfCancellationRequested();
+            if ((left & 0xFF) == 0)
+                CheckLimits(memoryLimit, cancel);
             var path = ReadText(reader);
             var reason = (IssueReason)reader.ReadByte();
             Check(Enum.IsDefined(reason));
@@ -134,8 +148,8 @@ internal static class ScanFile
             entries.Clear();
             for (var i = 0; i < count; i++)
             {
-                if ((i & 0xFFF) == 0)
-                    cancel.ThrowIfCancellationRequested();
+                if (((tree.Count + i) & 0xFF) == 0)
+                    CheckLimits(memoryLimit, cancel);
                 var flags = ReadFlags(reader);
                 var name = ReadText(reader);
                 Check(name is not ("" or "." or "..") && !name.Contains(tree.Separator));
@@ -198,4 +212,6 @@ internal static class ScanFile
     }
 
     private static InvalidDataException Damaged(Exception? cause) => new("The saved scan is damaged.", cause);
+
+    private static IOException TooBig(Exception? cause) => new("The saved scan is too big for this device.", cause);
 }
