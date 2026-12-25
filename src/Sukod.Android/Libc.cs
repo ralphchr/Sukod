@@ -6,8 +6,9 @@ namespace Sukod.Droid;
 /// <summary>Functions of Android's C library. The offsets are the same on ARM64 and x64.</summary>
 internal static unsafe partial class Libc
 {
-    public const int EPERM = 1, ENOENT = 2, EACCES = 13, EBUSY = 16;
+    public const int EPERM = 1, ENOENT = 2, EACCES = 13, EBUSY = 16, ENOSYS = 38;
     public const int AT_FDCWD = -100;
+    public const byte DT_UNKNOWN = 0, DT_DIR = 4, DT_LNK = 10;
     public const uint S_IFMT = 0xF000, S_IFDIR = 0x4000, S_IFREG = 0x8000, S_IFLNK = 0xA000;
 
     private const int O_CLOEXEC = 0x80000;
@@ -44,12 +45,45 @@ internal static unsafe partial class Libc
     [LibraryImport("libc", SetLastError = true)]
     private static partial int statx(int directory, byte* path, int flags, uint mask, out FileStatus status);
 
-    /// <summary>Position of the name in what <see cref="readdir"/> returns.</summary>
-    public const int NameAt = 19;
+    [LibraryImport("libc", SetLastError = true)]
+    private static partial int fstatat(int directory, byte* path, byte* status, int flags);
+
+    /// <summary>Positions of type and name in what <see cref="readdir"/> returns.</summary>
+    public const int TypeAt = 18, NameAt = 19;
+
+    /// <summary>False on kernels before 4.11, which some phones with Android 11 still have.</summary>
+    internal static bool HasStatx { get; set; } = true;
 
     /// <summary>Reads size and type without following links. False sets the last error.</summary>
-    public static bool TryGetStatus(int directory, byte* name, out FileStatus status) =>
-        statx(directory, name, AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT, STATX_BASIC_STATS, out status) == 0;
+    public static bool TryGetStatus(int directory, byte* name, out FileStatus status)
+    {
+        if (HasStatx)
+        {
+            if (statx(directory, name, AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT, STATX_BASIC_STATS, out status) == 0)
+                return true;
+            if (Marshal.GetLastPInvokeError() != ENOSYS)
+                return false;
+            HasStatx = false;
+        }
+
+        // struct stat: only the position of the mode differs between the two processor types
+        var old = stackalloc byte[256];
+        status = default;
+        if (fstatat(directory, name, old, AT_SYMLINK_NOFOLLOW) != 0)
+            return false;
+        var device = *(ulong*)old;
+        status = new FileStatus
+        {
+            Mode = (ushort)*(uint*)(old + (RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? 16 : 24)),
+            Inode = *(ulong*)(old + 8),
+            Size = *(long*)(old + 48),
+            Blocks = *(long*)(old + 64),
+            Modified = *(long*)(old + 88),
+            DeviceMajor = (uint)(device >> 8 & 0xFFF | device >> 32 & 0xFFFFF000),
+            DeviceMinor = (uint)(device & 0xFF | device >> 12 & 0xFFFFFF00),
+        };
+        return true;
+    }
 
     public static int OpenForReading(byte* path) => open(path, O_CLOEXEC);
 
