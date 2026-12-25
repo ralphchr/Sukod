@@ -34,6 +34,9 @@ public sealed unsafe class WindowsLister : IFileLister
     /// <summary>Tests start further down to cover file systems that aren't at hand.</summary>
     internal int FirstLayout { get; init; }
 
+    /// <summary>Lets a test cancel at an exact point: after each block of entries.</summary>
+    internal Action? AfterBlock { get; init; }
+
     public bool ReportsSizeOnDisk => true;
 
     public void List(string folder, List<NewEntry> entries, List<ScanIssue> issues, CancellationToken cancel) =>
@@ -124,6 +127,7 @@ public sealed unsafe class WindowsLister : IFileLister
                     {
                         started = true;
                         Read(data, layout, folder, entries, issues);
+                        AfterBlock?.Invoke();
                         continue;
                     }
 
