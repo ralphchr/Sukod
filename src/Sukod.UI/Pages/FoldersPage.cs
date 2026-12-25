@@ -23,9 +23,12 @@ public sealed class FoldersPage : Page
 
     public FileTree Tree => _scan.Tree;
 
+    public OpenScan Scan => _scan;
+
     public override string Title => _scan.Name;
 
-    public string Summary => $"{ByteSize.Format(Tree.Size(FileTree.Root))} in {Texts.Files(Tree.FileCount(FileTree.Root))}";
+    public string Summary => $"{ByteSize.Format(Tree.Size(FileTree.Root))} in {Texts.Files(Tree.FileCount(FileTree.Root))}"
+        + (!_scan.IsIncomplete(FileTree.Root) ? "" : IsCancelled ? " so far, the scan was cancelled" : " found, not everything could be read");
 
     public bool IsCancelled => _scan.Result.Cancelled;
 
@@ -62,9 +65,10 @@ public sealed class FoldersPage : Page
         if (row.IsOpen || !row.CanOpen)
             return;
         row.IsOpen = true;
+        var turn = ++row.Openings;
         var children = await ChildrenAsync(row.Index, row.Depth + 1);
-        // it can be closed or gone by now
-        if (row.IsOpen && Rows.IndexOf(row) is >= 0 and var at)
+        // it can be closed, opened once more or gone by now
+        if (row.IsOpen && turn == row.Openings && Rows.IndexOf(row) is >= 0 and var at)
             Rows.InsertRange(at + 1, children);
     }
 
@@ -161,6 +165,9 @@ public sealed class TreeRow(FoldersPage page, int index, int depth) : Observable
 
     public int Depth { get; } = depth;
 
+    /// <summary>How often it was opened, so that only the last time adds rows.</summary>
+    public int Openings { get; set; }
+
     public bool IsOpen
     {
         get => _isOpen;
@@ -186,9 +193,8 @@ public sealed class TreeRow(FoldersPage page, int index, int depth) : Observable
 
     public string Name => page.Tree.Name(Index);
 
-    public string SizeText => !Has(EntryFlags.Unreadable) ? ByteSize.Format(page.Tree.Size(Index))
-        : page.Tree.FileCount(Index) > 0 ? $"over {ByteSize.Format(page.Tree.Size(Index))}"
-        : page.IsCancelled ? "not scanned"
+    public string SizeText => !IsUnknown ? page.Scan.SizeText(Index)
+        : page.IsCancelled && IsFolder ? "not scanned"
         : "unknown size";
 
     public string OnDiskText => IsUnknown ? "" : ByteSize.Format(page.Tree.Allocated(Index));
@@ -203,7 +209,8 @@ public sealed class TreeRow(FoldersPage page, int index, int depth) : Observable
 
     public string ShareText => IsUnknown ? "" : Texts.Percent(Share);
 
-    public IReadOnlyList<Badge> Badges => Badge.For(page.Tree.Flags(Index));
+    public IReadOnlyList<Badge> Badges =>
+        Badge.For(page.Tree.Flags(Index) | (page.Scan.IsIncomplete(Index) ? EntryFlags.Unreadable : EntryFlags.None));
 
     /// <summary>Second line on narrow screens.</summary>
     public string Details => string.Join(", ", Badges.Select(badge => badge.Text)
@@ -220,7 +227,7 @@ public sealed class TreeRow(FoldersPage page, int index, int depth) : Observable
     /// <summary>A link leads to another place, so nothing in it is counted here.</summary>
     private bool HasContent => IsFolder && !IsUnknown && !Has(EntryFlags.Link);
 
-    private bool IsUnknown => Has(EntryFlags.Unreadable) && page.Tree.FileCount(Index) == 0;
+    private bool IsUnknown => page.Tree.Size(Index) == 0 && page.Scan.IsIncomplete(Index);
 
     public Task Toggle() => page.ToggleAsync(this);
 
@@ -239,7 +246,7 @@ public sealed record Badge(string Text, string Hint)
         (EntryFlags.System, new("System", "Marked as a system file")),
         (EntryFlags.Link, new("Link", "Leads to another place, which is not counted here")),
         (EntryFlags.CloudOnly, new("Online only", "Stored online and takes no space here")),
-        (EntryFlags.Unreadable, new("Incomplete", "Not everything inside could be read")),
+        (EntryFlags.Unreadable, new("Incomplete", "The size of this, or of something inside, is unknown")),
         (EntryFlags.HardLinkCopy, new("Counted elsewhere", "Another name of a file that is already counted")),
     ];
 

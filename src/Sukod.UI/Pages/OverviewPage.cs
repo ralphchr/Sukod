@@ -8,7 +8,10 @@ public sealed record ShareRow(string Name, string Details, long Size, double Sha
 {
     public string ShareText => Texts.Percent(Share);
 
-    public string SizeText => ByteSize.Format(Size);
+    /// <summary>Something inside has an unknown size.</summary>
+    public bool IsIncomplete { get; init; }
+
+    public string SizeText => Texts.Size(Size, IsIncomplete);
 }
 
 /// <summary>The totals of a scan.</summary>
@@ -152,7 +155,7 @@ public sealed class OverviewPage : Page
         _hiddenFiles = tree.FileCount(FileTree.Root) - plain.Sum(row => row.Files);
         Attributes = attributes.Where(row => row.Files > 0).Select(row => Row(row.Label, Texts.Items(row.Files), row.Size)).ToList();
         Types = types.Select(row => Row(row.Label, Texts.Files(row.Files), row.Size)).ToList();
-        LargestFolders = folders.Select(index => Row(tree.Name(index), Texts.Files(tree.FileCount(index)), tree.Size(index))).ToList();
+        LargestFolders = folders.Select(index => Row(tree.Name(index), Texts.Files(tree.FileCount(index)), tree.Size(index)) with { IsIncomplete = _scan.IsIncomplete(index) }).ToList();
         _isLoaded = true;
         Changed("");
     }

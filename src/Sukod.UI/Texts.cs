@@ -14,6 +14,8 @@ public static class Texts
 
     public static string Items(long count) => count == 1 ? "1 item" : $"{Number(count)} items";
 
+    public static string Size(long bytes, bool isIncomplete) => $"{(isIncomplete ? "at least " : "")}{ByteSize.Format(bytes)}";
+
     /// <summary>Share of a whole. Small shares are never shown as 0 so they don't look empty.</summary>
     public static string Percent(double share) => share switch
     {
