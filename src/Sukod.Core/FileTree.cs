@@ -49,7 +49,8 @@ public sealed class FileTree
     public FileTree(string rootPath)
     {
         RootPath = rootPath;
-        Separator = rootPath.Contains('\\') ? '\\' : '/';
+        // a backslash is a normal character in Android names, so only the start tells
+        Separator = rootPath.StartsWith('/') ? '/' : '\\';
         Append(new NewEntry("", 0, 0, 0, EntryFlags.Folder), -1);
     }
 
@@ -88,12 +89,15 @@ public sealed class FileTree
             NodeAt(index).Flags |= flags;
     }
 
-    /// <summary>Adds up all folder totals. Call once, after the last <see cref="AddChildren"/>.</summary>
+    /// <summary>Adds up all folder totals without removed entries. Call once, after the last <see cref="AddChildren"/>.</summary>
     public void Complete()
     {
         // children always come after their parent, so walking backwards finishes each folder before it is added up
         for (var i = Count - 1; i > Root; i--)
-            AddToFolder(ref FolderAt(NodeAt(i).Parent), i, 1);
+        {
+            if (!Has(i, EntryFlags.Removed))
+                AddToFolder(ref FolderAt(NodeAt(i).Parent), i, 1);
+        }
     }
 
     public string Name(int index)
