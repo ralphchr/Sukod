@@ -127,24 +127,14 @@ public sealed class OverviewPage : Page
             cancel => WholeFile.WriteAsync(file, output => write(_scan.Result, output, cancel)));
     }
 
-    private async Task WriteAsync(string doing, string done, Func<CancellationToken, Task> write)
+    private Task WriteAsync(string doing, string done, Func<CancellationToken, Task> write)
     {
-        using var cancel = new CancellationTokenSource();
-        Shell.Notice = new Notice(doing, "Cancel", cancel.Cancel);
-        try
+        var work = new Work(doing) { FitsWithScan = true };
+        return Shell.RunAsync(work, async () =>
         {
-            await Task.Run(() => write(cancel.Token));
+            await Task.Run(() => write(work.Token));
             Shell.Notice = new Notice(done);
-        }
-        catch (OperationCanceledException)
-        {
-            Shell.Notice = null;
-        }
-        catch (Exception e)
-        {
-            // any error at all, because Android has its own kinds and the first message would stay on screen
-            Shell.Notice = new Notice($"This couldn't be written. {e.Message}");
-        }
+        }, "This couldn't be written.");
     }
 
     private Task LoadAsync() => Loaded = LoadCoreAsync();

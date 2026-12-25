@@ -20,12 +20,14 @@
   <DockPanel Classes="body">
     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,24">
       <StackPanel Classes="actions">
-        <Button Name="Delete" IsVisible="{Binding CanDelete}" IsEnabled="{Binding HasSelection}">
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <c:Icon Data="{StaticResource IconDelete}" />
-            <TextBlock Text="{Binding DeleteText}" VerticalAlignment="Center" />
-          </StackPanel>
-        </Button>
+        <Panel Classes="waits">
+          <Button Name="Delete" IsVisible="{Binding CanDelete}" IsEnabled="{Binding HasSelection}">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <c:Icon Data="{StaticResource IconDelete}" />
+              <TextBlock Text="{Binding DeleteText}" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </Panel>
       </StackPanel>
       <StackPanel>
         <TextBlock Classes="heading cut" Text="{Binding Title}" />

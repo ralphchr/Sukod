@@ -20,9 +20,9 @@
     <StackPanel Classes="body" Spacing="24">
       <DockPanel>
         <StackPanel Classes="actions">
-          <Button Content="Scan again" Command="{Binding ScanAgain}" IsVisible="{Binding CanScanAgain}" />
-          <Button Content="Save scan" Command="{Binding Save}" IsVisible="{Binding !IsSaved}" />
-          <Button Classes="round" AutomationProperties.Name="Export" ToolTip.Tip="Export">
+          <Button Classes="waits" Content="Scan again" Command="{Binding ScanAgain}" IsVisible="{Binding CanScanAgain}" />
+          <Button Classes="waits" Content="Save scan" Command="{Binding Save}" IsVisible="{Binding !IsSaved}" />
+          <Button Classes="round waits" AutomationProperties.Name="Export" ToolTip.Tip="Export">
             <c:Icon Data="{StaticResource IconExport}" />
             <Button.Flyout>
               <MenuFlyout Placement="BottomEdgeAlignedRight">

@@ -11,7 +11,7 @@ public sealed class StartPage(Shell shell) : Page(shell)
     private IReadOnlyList<LocationItem> _locations = [];
     private IReadOnlyList<SavedScanItem> _saved = [];
     private (string Path, string Name)? _waiting;
-    private bool _choseMode, _isAsking;
+    private bool _choseMode;
 
     public override string Title => "Choose what to scan";
 
@@ -31,6 +31,9 @@ public sealed class StartPage(Shell shell) : Page(shell)
     /// complete and empty. No scan is offered until access is there.
     /// </summary>
     public bool CanScan => _modes.Any(mode => mode.Info is { Mode: AccessMode.Standard, State: AccessState.Granted });
+
+    /// <summary>A request for access is open. The app may restart after it.</summary>
+    public bool IsAsking { get; private set; }
 
     /// <summary>The access that has to be allowed first.</summary>
     public AccessModeInfo? Missing => _modes.FirstOrDefault(mode => mode.Info is { Mode: AccessMode.Standard, State: AccessState.NeedsApproval })?.Info;
@@ -95,7 +98,7 @@ public sealed class StartPage(Shell shell) : Page(shell)
     /// <summary>Asks for the chosen access if needed. When it is declined, the scan still runs with what is allowed.</summary>
     public async Task ScanAsync(string path, string name)
     {
-        if (Shell.ShowRunningScan() || _isAsking || !CanScan || _selectedMode is not { } chosen)
+        if (Shell.ShowRunning() || IsAsking || !CanScan || _selectedMode is not { } chosen)
             return;
         if (chosen.Info.State == AccessState.NeedsApproval)
         {
@@ -144,29 +147,21 @@ public sealed class StartPage(Shell shell) : Page(shell)
     }
 
     /// <summary>Loads a saved scan and shows it.</summary>
-    public async Task OpenAsync(Func<Task<Stream>> open, string name, DateTimeOffset? savedAt)
+    public Task OpenAsync(Func<Task<Stream>> open, string name, DateTimeOffset? savedAt)
     {
-        using var cancel = new CancellationTokenSource();
-        Shell.Notice = new Notice($"Opening {name}", "Cancel", cancel.Cancel);
-        try
+        var work = new Work($"Opening {name}");
+        return Shell.RunAsync(work, async () =>
         {
-            await using var input = await open();
-            var scan = await SavedScanFolder.LoadAsync(input, name, savedAt ?? DateTimeOffset.Now, cancel.Token);
-            Shell.Notice = null;
-            Shell.Use(scan);
-        }
-        catch (OperationCanceledException)
-        {
-            Shell.Notice = null;
-        }
-        catch (InvalidDataException)
-        {
-            Shell.Notice = new Notice($"{name} is damaged or isn't a saved scan.");
-        }
-        catch (Exception e)
-        {
-            Shell.Notice = new Notice($"{name} couldn't be opened. {e.Message}");
-        }
+            try
+            {
+                await using var input = await open();
+                Shell.Use(await SavedScanFolder.LoadAsync(input, name, savedAt ?? DateTimeOffset.Now, work.Token));
+            }
+            catch (InvalidDataException)
+            {
+                Shell.Notice = new Notice($"{name} is damaged or isn't a saved scan.");
+            }
+        }, $"{name} couldn't be opened.");
     }
 
     /// <summary>The access of an earlier scan when it is still allowed, otherwise the normal one.</summary>
@@ -176,9 +171,9 @@ public sealed class StartPage(Shell shell) : Page(shell)
     /// <summary>One request at a time. Null when it couldn't be made, and the reason is on screen.</summary>
     private async Task<AccessRequestResult?> RequestAsync(AccessMode mode, string? path)
     {
-        if (_isAsking)
+        if (IsAsking)
             return null;
-        _isAsking = true;
+        IsAsking = true;
         try
         {
             return await Shell.Platform.RequestAccessAsync(mode, path);
@@ -190,7 +185,7 @@ public sealed class StartPage(Shell shell) : Page(shell)
         }
         finally
         {
-            _isAsking = false;
+            IsAsking = false;
         }
     }
 

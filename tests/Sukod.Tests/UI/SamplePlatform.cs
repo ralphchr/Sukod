@@ -1,3 +1,4 @@
+using Avalonia.Threading;
 using Sukod.Core;
 
 namespace Sukod.Tests;
@@ -62,7 +63,20 @@ public sealed class SamplePlatform : IPlatform, IDisposable
 
     public ProtectedPaths ProtectedPaths { get; } = new([@"S:\Windows"], [@"S:\pagefile.sys"]);
 
-    public IReadOnlyList<string> SyncedFolders { get; set; } = [];
+    public string[] Synced { get; set; } = [];
+
+    /// <summary>The real list is read from the registry every time.</summary>
+    public int SyncedReads { get; private set; }
+
+    public IReadOnlyList<string> SyncedFolders
+    {
+        get
+        {
+            Assert.False(Dispatcher.UIThread.CheckAccess());
+            SyncedReads++;
+            return Synced;
+        }
+    }
 
     public AccessState? AppUsageState => null;
 
@@ -127,11 +141,18 @@ public sealed class SampleDrive : IFileLister, IFileRemover
     /// <summary>A path that refuses to be deleted.</summary>
     public string? Locked { get; set; }
 
-    public bool CanRecycle(string path) => HasRecycleBin;
+    /// <summary>Items that this refuses are permanent. It may take its time, as the real check does for large folders.</summary>
+    public Func<string, bool>? FitsInBin { get; set; }
+
+    public bool CanRecycle(string path)
+    {
+        Assert.False(Dispatcher.UIThread.CheckAccess());
+        return HasRecycleBin && FitsInBin?.Invoke(path) != false;
+    }
 
     public void Recycle(string path)
     {
-        Assert.True(HasRecycleBin);
+        Assert.True(HasRecycleBin && FitsInBin?.Invoke(path) != false);
         TakeOut(path);
         foreach (var inside in _folders.Keys.Where(folder => folder == path || folder.StartsWith(path + '\\')).ToArray())
             _folders.Remove(inside);

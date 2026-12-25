@@ -18,7 +18,7 @@
           </StackPanel>
           <c:TickMeter Height="48" Value="{Binding Share}" IsVisible="{Binding HasUsage}" />
           <DockPanel>
-            <Button DockPanel.Dock="Right" Classes="light" Content="Scan" Command="{Binding Scan}" IsVisible="{Binding CanScan}"
+            <Button DockPanel.Dock="Right" Classes="light waits" Content="Scan" Command="{Binding Scan}" IsVisible="{Binding CanScan}"
                     AutomationProperties.Name="{Binding ScanLabel}" />
             <StackPanel VerticalAlignment="Center">
               <TextBlock Classes="strong" Text="{Binding FreeText}" />
@@ -36,7 +36,7 @@
             <TextBlock Classes="title cut" Text="{Binding Name}" />
             <TextBlock Classes="soft cut" Text="{Binding Details}" />
           </StackPanel>
-          <Button Grid.Column="2" Classes="primary" Content="Scan" Command="{Binding Scan}" IsVisible="{Binding CanScan}"
+          <Button Grid.Column="2" Classes="primary waits" Content="Scan" Command="{Binding Scan}" IsVisible="{Binding CanScan}"
                   AutomationProperties.Name="{Binding ScanLabel}" />
           <c:TickMeter Grid.Row="1" Grid.ColumnSpan="3" Height="24" Value="{Binding Share}" IsVisible="{Binding HasUsage}" />
         </Grid>
@@ -48,7 +48,7 @@
     <StackPanel Classes="body" Spacing="24">
       <DockPanel>
         <StackPanel Classes="actions" IsVisible="{Binding CanScan}">
-          <Button Command="{Binding PickFolder}">
+          <Button Classes="waits" Command="{Binding PickFolder}">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <c:Icon Data="{StaticResource IconFolder}" />
               <TextBlock Text="Choose a folder" VerticalAlignment="Center" />
@@ -104,7 +104,7 @@
           <Border Classes="card">
             <StackPanel Spacing="16">
               <DockPanel>
-                <Button DockPanel.Dock="Right" Margin="0,-8,-8,-8" Content="Open a file" Command="{Binding PickSavedScan}" />
+                <Button Classes="waits" DockPanel.Dock="Right" Margin="0,-8,-8,-8" Content="Open a file" Command="{Binding PickSavedScan}" />
                 <TextBlock Classes="title" Text="Saved scans" />
               </DockPanel>
               <TextBlock Classes="soft wrap" IsVisible="{Binding !HasSaved}" Text="Save a scan to look at it again later or to compare two of them." />
@@ -116,7 +116,7 @@
                               AutomationProperties.Name="{Binding RemoveLabel}" ToolTip.Tip="Remove">
                         <c:Icon Data="{StaticResource IconDelete}" />
                       </Button>
-                      <Button Classes="row" Command="{Binding Open}" AutomationProperties.Name="{Binding OpenLabel}">
+                      <Button Classes="row waits" Command="{Binding Open}" AutomationProperties.Name="{Binding OpenLabel}">
                         <StackPanel>
                           <TextBlock Classes="cut" Text="{Binding Name}" />
                           <TextBlock Classes="soft small cut" Text="{Binding Details}" />

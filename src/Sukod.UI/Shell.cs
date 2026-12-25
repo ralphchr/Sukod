@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using Sukod.Core;
 using Sukod.UI.Pages;
 
@@ -11,11 +12,13 @@ public sealed record Tab(string Name, string Icon, Page Page);
 public sealed class Shell : Observable
 {
     private readonly Stack<Page> _history = new();
+    private readonly SemaphoreSlim _asking = new(1);
     private ScanningPage? _scanning;
     private Page _page;
     private OpenScan? _scan;
     private Dialog? _dialog;
     private Notice? _notice;
+    private Work? _work;
 
     public Shell(IPlatform platform)
     {
@@ -66,6 +69,19 @@ public sealed class Shell : Observable
         get => _notice;
         set => Set(ref _notice, value);
     }
+
+    /// <summary>The one thing that is going on besides a scan.</summary>
+    public Work? Work
+    {
+        get => _work;
+        private set
+        {
+            if (Set(ref _work, value))
+                Changed(nameof(IsFree));
+        }
+    }
+
+    public bool IsFree => Work is null;
 
     /// <summary>Access of the scan on screen and whether it is complete, or the access chosen for the next scan.</summary>
     public string AccessText
@@ -143,17 +159,55 @@ public sealed class Shell : Observable
 
     public async Task<bool> AskAsync(Dialog dialog)
     {
-        Dialog?.No();
+        // a question must never change under the pointer, so the next one waits
+        await _asking.WaitAsync();
         Dialog = dialog;
+        // counts from when it is really on screen
+        Dispatcher.UIThread.Post(() => _ = dialog.UnlockAsync(), DispatcherPriority.Background);
         var answer = await dialog.Answer;
-        if (Dialog == dialog)
-            Dialog = null;
+        Dialog = null;
+        _asking.Release();
         return answer;
     }
 
-    /// <summary>Shows the running scan instead of starting a second one. False when there is none.</summary>
-    public bool ShowRunningScan()
+    /// <summary>
+    /// Runs one thing at a time, because they all use the same files and totals. When it has to wait, the reason is shown
+    /// and nothing happens. An error of any kind ends up on screen, because nothing else would notice it.
+    /// </summary>
+    public async Task RunAsync(Work work, Func<Task> run, string failed)
     {
+        if (ShowWork())
+            return;
+        if (Start.IsAsking || (_scanning is not null && !work.FitsWithScan))
+        {
+            Notice = new Notice("This has to wait until the scan has ended.");
+            return;
+        }
+
+        Notice = null;
+        Work = work;
+        try
+        {
+            await run();
+        }
+        catch (OperationCanceledException) when (work.IsStopping)
+        {
+        }
+        catch (Exception e)
+        {
+            Notice = new Notice($"{failed} {e.Message}");
+        }
+        finally
+        {
+            Work = null;
+        }
+    }
+
+    /// <summary>Shows what is going on instead of starting a scan next to it. False when nothing is.</summary>
+    public bool ShowRunning()
+    {
+        if (ShowWork())
+            return true;
         if (_scanning is null)
             return false;
         Show(_scanning);
@@ -162,7 +216,7 @@ public sealed class Shell : Observable
 
     public async Task ScanAsync(string path, string name, AccessMode mode)
     {
-        if (ShowRunningScan())
+        if (ShowRunning())
             return;
         Notice = null;
         var page = _scanning = new ScanningPage(this, path, name, mode);
@@ -206,6 +260,14 @@ public sealed class Shell : Observable
         Changed(nameof(AccessText));
         Changed(nameof(AccessHint));
         Changed(nameof(IsIncomplete));
+    }
+
+    private bool ShowWork()
+    {
+        if (Work is null)
+            return false;
+        Notice = new Notice($"{Work.Text}. {Work.Reason}");
+        return true;
     }
 
     private void SetPage(Page page)
