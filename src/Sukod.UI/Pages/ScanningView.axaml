@@ -5,15 +5,12 @@
              x:Class="Sukod.UI.Pages.ScanningView" x:DataType="p:ScanningPage" Classes="page">
   <ScrollViewer>
     <Panel Classes="body">
-      <c:ColourField Tone="Violet" MaxWidth="860" VerticalAlignment="Center" Padding="40">
+      <c:ColourField Tone="Violet" MaxWidth="860" VerticalAlignment="Center">
         <StackPanel Spacing="28">
-          <DockPanel>
-            <TextBlock DockPanel.Dock="Right" Classes="title" Text="{Binding TimeText}" />
-            <StackPanel>
-              <TextBlock Classes="title cut" Text="{Binding Name, StringFormat='Scanning {0}'}" />
-              <TextBlock Classes="soft" Text="{Binding ModeText}" />
-            </StackPanel>
-          </DockPanel>
+          <StackPanel>
+            <TextBlock Classes="title cut" Text="{Binding Name, StringFormat='Scanning {0}'}" />
+            <TextBlock Classes="soft" Text="{Binding DetailText}" />
+          </StackPanel>
           <StackPanel>
             <c:SizeText Classes="figure" FontSize="72" Bytes="{Binding Found}" />
             <TextBlock Classes="soft" Text="found so far" IsVisible="{Binding !HasShare}" />

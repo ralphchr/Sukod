@@ -19,7 +19,7 @@
   <ScrollViewer>
     <StackPanel Classes="body" Spacing="24">
       <DockPanel>
-        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <StackPanel Classes="actions">
           <Button Content="Scan again" Command="{Binding ScanAgain}" IsVisible="{Binding CanScanAgain}" />
           <Button Content="Save scan" Command="{Binding Save}" IsVisible="{Binding !IsSaved}" />
           <Button Classes="round" AutomationProperties.Name="Export" ToolTip.Tip="Export">
@@ -55,7 +55,7 @@
       <c:TilePanel>
         <c:ColourField c:TilePanel.Span="7" Tone="Blue">
           <DockPanel>
-            <StackPanel DockPanel.Dock="Bottom" Spacing="12" IsVisible="{Binding HasUsage}">
+            <StackPanel DockPanel.Dock="Bottom" Spacing="12" Margin="0,24,0,0" IsVisible="{Binding HasUsage}">
               <c:TickMeter Height="48" Value="{Binding DriveShare}" />
               <TextBlock Classes="soft small wrap" Text="{Binding DriveText}" />
             </StackPanel>
@@ -92,7 +92,7 @@
 
         <c:ColourField c:TilePanel.Span="5" Tone="Teal" IsVisible="{Binding HasUsage}">
           <DockPanel>
-            <StackPanel DockPanel.Dock="Bottom" Spacing="12" IsVisible="{Binding HasIssues}">
+            <StackPanel DockPanel.Dock="Bottom" Spacing="12" Margin="0,24,0,0" IsVisible="{Binding HasIssues}">
               <TextBlock Classes="strong wrap" Text="{Binding IssueText}" />
               <Button Classes="light" Content="Show the list" Command="{Binding ShowIssues}" />
             </StackPanel>

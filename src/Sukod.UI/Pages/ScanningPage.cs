@@ -13,7 +13,7 @@ public sealed class ScanningPage(Shell shell, string path, string name, AccessMo
 
     public AccessMode Mode { get; } = mode;
 
-    public string ModeText => Shell.ModeName(Mode);
+    public string DetailText => $"{Shell.ModeName(Mode)}, {Texts.Time(_progress.Elapsed)}";
 
     public long Found => _progress.Bytes;
 
@@ -22,8 +22,6 @@ public sealed class ScanningPage(Shell shell, string path, string name, AccessMo
     public string FoldersText => Texts.Number(_progress.Folders);
 
     public string IssuesText => Texts.Number(_progress.Issues);
-
-    public string TimeText => Texts.Time(_progress.Elapsed);
 
     public string CurrentFolder => _progress.CurrentFolder;
 

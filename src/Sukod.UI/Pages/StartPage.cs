@@ -24,9 +24,6 @@ public sealed class StartPage(Shell shell) : Page(shell)
 
     public AccessMode Mode => _selectedMode?.Info.Mode ?? AccessMode.Standard;
 
-    /// <summary>The widest access the app has right now, or null when it can't read files at all.</summary>
-    public AccessMode? Granted => BestGranted()?.Info.Mode;
-
     /// <summary>
     /// Without any access Android still lists folders but leaves out every file without an error, so a scan would look
     /// complete and empty. No scan is offered until access is there.

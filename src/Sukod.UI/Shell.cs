@@ -67,8 +67,25 @@ public sealed class Shell : Observable
         set => Set(ref _notice, value);
     }
 
-    /// <summary>Access of the scan on screen, or what the app has right now.</summary>
-    public string AccessText => (ShownScan?.Result.Mode ?? _scanning?.Mode ?? Start.Granted) is { } mode ? ModeName(mode) : "No file access";
+    /// <summary>Access of the scan on screen and whether it is complete, or the access chosen for the next scan.</summary>
+    public string AccessText
+    {
+        get
+        {
+            if (ShownScan is null && _scanning is null && !Start.CanScan)
+                return "No file access";
+            var name = ModeName(ShownScan?.Result.Mode ?? _scanning?.Mode ?? Start.Mode);
+            return IsCancelled ? $"{name}, cancelled"
+                : IsLimited && !name.Equals("Limited", StringComparison.OrdinalIgnoreCase) ? $"{name}, limited"
+                : name;
+        }
+    }
+
+    public string? AccessHint => IsCancelled ? "This scan was cancelled before it reached everything."
+        : IsLimited ? "Some folders are always out of reach without more access."
+        : null;
+
+    public bool IsIncomplete => IsLimited || IsCancelled;
 
     public bool IsLimited => ShownScan is { Result.IsLimited: true };
 
@@ -171,8 +188,8 @@ public sealed class Shell : Observable
     public void AccessChanged()
     {
         Changed(nameof(AccessText));
-        Changed(nameof(IsLimited));
-        Changed(nameof(IsCancelled));
+        Changed(nameof(AccessHint));
+        Changed(nameof(IsIncomplete));
     }
 
     private void SetPage(Page page)

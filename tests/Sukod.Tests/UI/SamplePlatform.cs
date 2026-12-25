@@ -19,7 +19,7 @@ public sealed class SamplePlatform : IPlatform, IDisposable
 
     public IReadOnlyList<AccessModeInfo> Modes { get; set; } =
     [
-        new(AccessMode.Standard, "Standard access", AccessState.Granted, "Everything your account can open. System folders stay closed."),
+        new(AccessMode.Standard, "Limited", AccessState.Granted, "Everything your account can open. System folders stay closed."),
         new(AccessMode.Full, "Full access", AccessState.NeedsApproval, "Also reads protected system folders. Windows asks for permission first."),
     ];
 

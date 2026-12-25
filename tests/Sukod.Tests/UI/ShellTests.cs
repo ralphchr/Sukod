@@ -21,7 +21,7 @@ public sealed class ShellTests : IDisposable
     {
         await Start.RefreshAsync();
         Assert.Equal(AccessMode.Full, Start.Mode);
-        Assert.Equal("Standard access", _shell.AccessText);
+        Assert.Equal("Full access", _shell.AccessText);
 
         await Start.Locations[0].Scan();
 
@@ -29,7 +29,7 @@ public sealed class ShellTests : IDisposable
         Assert.IsType<OverviewPage>(_shell.Page);
         Assert.Equal(AccessMode.Standard, _shell.Scan!.Result.Mode);
         Assert.True(_shell.IsLimited);
-        Assert.Equal("Standard access", _shell.AccessText);
+        Assert.Equal("Limited", _shell.AccessText);
     }
 
     [AvaloniaFact]
@@ -37,6 +37,7 @@ public sealed class ShellTests : IDisposable
     {
         await Start.RefreshAsync();
         Start.Modes[0].IsSelected = true;
+        Assert.Equal("Limited", _shell.AccessText);
         Assert.False(Start.Modes[1].IsSelected);
         await Start.RefreshAsync();
 
@@ -126,6 +127,7 @@ public sealed class ShellTests : IDisposable
         using var gate = new ManualResetEventSlim();
         using var platform = new SamplePlatform { Files = new SampleDrive { Gate = gate } };
         var shell = new Shell(platform);
+        await shell.Start.RefreshAsync();
 
         var scan = shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);
         var scanning = Assert.IsType<ScanningPage>(shell.Page);
@@ -137,6 +139,7 @@ public sealed class ShellTests : IDisposable
         await scan;
 
         Assert.True(shell.IsCancelled);
+        Assert.Equal("Limited, cancelled", shell.AccessText);
         var overview = Assert.IsType<OverviewPage>(shell.Page);
         Assert.False(overview.KnowsUnaccounted);
         Assert.Contains("cancelled", overview.UnaccountedText);

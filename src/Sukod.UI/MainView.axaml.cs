@@ -11,6 +11,9 @@ namespace Sukod.UI;
 
 public partial class MainView : UserControl
 {
+    /// <summary>Below this width the floating bar and page titles need two rows.</summary>
+    private const double Narrow = 720;
+
     private readonly Shell _shell;
     private IInputElement? _focusBefore;
     private bool _started;
@@ -24,6 +27,13 @@ public partial class MainView : UserControl
         _shell = shell;
         DataContext = shell;
         InitializeComponent();
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == BoundsProperty)
+            Classes.Set("narrow", Bounds.Width < Narrow);
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
