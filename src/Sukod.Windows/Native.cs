@@ -41,7 +41,6 @@ internal static unsafe partial class Native
     public const int ERROR_INVALID_PARAMETER = 87;
     public const int ERROR_INVALID_LEVEL = 124;
     public const int ERROR_CLOUD_FILE_ACCESS_DENIED = 395;
-    public const int ERROR_CANCELLED = 1223;
     public const int ERROR_NOT_ALL_ASSIGNED = 1300;
 
     public const uint TOKEN_ADJUST_PRIVILEGES = 0x20;
@@ -141,6 +140,11 @@ internal static unsafe partial class Native
     [LibraryImport("kernel32", EntryPoint = "GetVolumeNameForVolumeMountPointW", StringMarshalling = StringMarshalling.Utf16)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool GetVolumeNameForVolumeMountPoint(string root, char* name, int size);
+
+    public const uint DRIVE_FIXED = 3;
+
+    [LibraryImport("kernel32", EntryPoint = "GetDriveTypeW", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial uint GetDriveType(string root);
 
     [LibraryImport("kernel32", EntryPoint = "GetDiskFreeSpaceExW", StringMarshalling = StringMarshalling.Utf16)]
     [return: MarshalAs(UnmanagedType.Bool)]

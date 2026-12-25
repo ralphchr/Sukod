@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using Sukod.Core;
@@ -64,6 +65,17 @@ public sealed class WindowsPlatformTests : IDisposable
 
         Assert.Equal(("runas", true), (info.Verb, info.UseShellExecute));
         Assert.Equal(path, WindowsPlatform.FromArguments([.. info.ArgumentList]).StartupScanPath);
+    }
+
+    [Theory]
+    [InlineData(1223)] // the user clicked No
+    [InlineData(1260)] // blocked by a policy
+    public async Task A_refused_restart_is_declined(int error)
+    {
+        Assert.SkipWhen(Environment.IsPrivilegedProcess, "Never asks when it already has the rights.");
+        var platform = new WindowsPlatform(null) { Start = _ => throw new Win32Exception(error) };
+
+        Assert.Equal(AccessRequestResult.Declined, await platform.RequestAccessAsync(AccessMode.Full, null));
     }
 
     [Fact]
