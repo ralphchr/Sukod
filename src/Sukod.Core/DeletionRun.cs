@@ -85,7 +85,9 @@ internal sealed class DeletionRun(
         }
         finally
         {
-            foreach (var copy in _keptCopies.Values.Distinct())
+            // a copy that is gone while its duplicate is still there was not lost here
+            var deleted = _keptCopies.Where(pair => tree.Has(pair.Key, EntryFlags.Removed)).Select(pair => pair.Value);
+            foreach (var copy in deleted.Distinct().ToArray())
                 CheckStillThere(copy);
         }
     }

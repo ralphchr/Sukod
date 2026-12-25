@@ -501,6 +501,32 @@ public class DeletionTests
         Assert.Contains("No identical copy", Assert.Single(report.Failed).Detail);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_kept_copy_lost_after_the_comparison_is_not_reported_as_deleted(bool recycle)
+    {
+        _disk.File("copy", "same", id: 1);
+        _disk.File("kept", "same", id: 2);
+        if (!recycle)
+            _disk.NotRecyclable.Add("copy");
+        var tree = await _disk.Scan();
+        DuplicateGroup[] groups = [Group(tree, "copy", "kept")];
+        var plan = Deletion.Plan(tree, [Find(tree, "copy")], _disk, groups);
+        _disk.AfterOpen = name =>
+        {
+            if (name == "kept")
+                _disk.Lose(name);
+        };
+
+        var report = await Execute(tree, plan, allowPermanent: true, duplicates: groups);
+
+        Assert.Empty(_disk.Log);
+        Assert.Empty(report.Deleted);
+        Assert.Equal(@"X:\data\copy", Assert.Single(report.Failed).Path);
+        Assert.False(tree.Has(Find(tree, "kept"), EntryFlags.Removed));
+    }
+
     [Fact]
     public async Task A_kept_copy_that_changes_during_the_comparison_counts_no_more()
     {
