@@ -26,7 +26,7 @@ public class TreeQueriesTests
         Names(tree, TreeQueries.Search(tree, filter, SortBy.Name, false, default));
 
     /// <summary>A tree with every kind of flag at random places, and some entries removed.</summary>
-    private static FileTree RandomTree(int seed)
+    internal static FileTree RandomTree(int seed)
     {
         var random = new Random(seed);
         EntryFlags[] flags =
