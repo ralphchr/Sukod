@@ -113,6 +113,15 @@ public sealed class ShellTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Restarted_scan_of_a_folder_is_called_by_its_name()
+    {
+        _platform.StartupScanPath = @"S:\Photos";
+        await Start.ContinueAsync();
+        var overview = Assert.IsType<OverviewPage>(_shell.Page);
+        Assert.Equal(("Photos", @"S:\Photos"), (overview.Title, overview.Path));
+    }
+
+    [AvaloniaFact]
     public async Task Unreadable_place_returns_to_the_start_with_the_reason()
     {
         await _shell.ScanAsync(@"X:\", "Missing", AccessMode.Standard);

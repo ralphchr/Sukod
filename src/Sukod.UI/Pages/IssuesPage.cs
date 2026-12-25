@@ -7,15 +7,12 @@ public sealed record IssueRow(string Path, string Reason)
     public string Label => $"{Path}, {Reason}";
 }
 
-/// <summary>Everything a scan couldn't read, and why.</summary>
-public sealed class IssuesPage(Shell shell, OpenScan scan) : Page(shell)
+/// <summary>Everything that couldn't be read or deleted, and why.</summary>
+public sealed class IssuesPage(Shell shell, string title, string explanation, IReadOnlyList<IssueRow> rows) : Page(shell)
 {
-    public override string Title { get; } = $"{Texts.Items(scan.Result.Issues.Count)} couldn't be read";
+    public override string Title { get; } = title;
 
-    public string Explanation { get; } =
-        "Whatever has an unknown size is missing from all totals. Files where only the date is invalid are counted."
-        + (scan.Result.IsLimited ? " A scan with more access may read more." : "");
+    public string Explanation { get; } = explanation;
 
-    public IReadOnlyList<IssueRow> Rows { get; } = scan.Result.Issues
-        .Select(issue => new IssueRow(issue.Path, Texts.Reason(issue))).ToList();
+    public IReadOnlyList<IssueRow> Rows { get; } = rows;
 }

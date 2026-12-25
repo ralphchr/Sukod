@@ -59,10 +59,66 @@ public class ScreenshotTests
         Assert.IsType<IssuesPage>(shell.Page);
         Assert.Equal("Overview", shell.CurrentTab?.Name);
 
+        var folders = Assert.IsType<FoldersPage>(shell.Tabs[2].Page);
+        await folders.Loaded;
+        shell.Show(folders);
+        await folders.OpenAsync(folders.Rows.Single(row => row.Name == "Cloud files"));
+        await folders.OpenAsync(folders.Rows[0]);
+        folders.Close(folders.Rows[0]);
+        await folders.OpenAsync(folders.Rows.Single(row => row.Name == "Games"));
+        Capture("folders");
+        var list = view.GetVisualDescendants().OfType<ListBox>().Single();
+        list.Selection.SelectRange(folders.Rows.Count - 6, folders.Rows.Count - 4);
+        list.ScrollIntoView(folders.Rows.Count - 1);
+        Capture("folders-end");
+        var deleting = folders.DeleteAsync(folders.Rows.Where(row => row.Name is "Cloud files" or "Windows" or ".cache" or "pagefile.sys").ToArray());
+        while (shell.Dialog is null)
+            await Task.Delay(10);
+        Capture("delete");
+        shell.Back();
+        await deleting;
+
+        var breakdown = Assert.IsType<BreakdownPage>(shell.Tabs[3].Page);
+        shell.Scan!.LookAt(FileTree.Root);
+        shell.Show(breakdown);
+        foreach (var part in breakdown.Views)
+        {
+            breakdown.View = part;
+            await breakdown.Loaded;
+            if (breakdown.ShowsFiles)
+            {
+                screen.Settle();
+                view.GetVisualDescendants().OfType<ListBox>().Single(box => box.IsEffectivelyVisible).SelectedIndex = 1;
+            }
+
+            Capture("breakdown-" + part.Name.ToLowerInvariant());
+        }
+
+        breakdown.View = breakdown.Views[0];
+        shell.Scan.LookAt(folders.Rows[0].Index);
+        shell.Show(overview);
+        shell.Show(breakdown);
+        await breakdown.Loaded;
+        Capture("breakdown-folder");
+
         await overview.Save();
         shell.Show(shell.Start);
         await shell.Start.RefreshAsync();
         Capture("start-saved");
+
+        // held in the middle, so the stop button can be seen
+        gate.Reset();
+        shell.Show(folders);
+        deleting = folders.DeleteAsync([folders.Rows.Single(row => row.Name == "Music")]);
+        while (shell.Dialog is null)
+            await Task.Delay(10);
+        shell.Dialog.Yes();
+        while (shell.Work is not { Text: "Deleting 1 item" })
+            await Task.Delay(10);
+        Capture("deleting");
+        gate.Set();
+        await deleting;
+        shell.Show(shell.Start);
 
         var question = shell.Start.Saved[0].Remove();
         Capture("question");
