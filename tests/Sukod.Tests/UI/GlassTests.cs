@@ -34,11 +34,11 @@ public class GlassTests
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Each_level_hides_more_of_what_is_behind(bool dark)
+    public void No_level_lets_sharp_shapes_through(bool dark)
     {
-        var translucent = StripeStrength(Stripes(GlassLevel.Translucent, dark));
-        Assert.True(translucent > 60, $"stripes should show through, difference was {translucent}");
-        Assert.True(StripeStrength(Stripes(GlassLevel.Blur, dark)) < translucent / 4);
+        // black on white has a difference of 255
+        Assert.InRange(StripeStrength(Stripes(GlassLevel.Translucent, dark)), 1, 15);
+        Assert.InRange(StripeStrength(Stripes(GlassLevel.Blur, dark)), 0, 15);
         Assert.Equal(0, StripeStrength(Stripes(GlassLevel.Solid, dark)));
     }
 

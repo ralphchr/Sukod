@@ -8,7 +8,7 @@ public enum GlassLevel
 {
     /// <summary>Opaque fill, for reduced transparency.</summary>
     Solid,
-    /// <summary>See-through fill without blur, for slow graphics.</summary>
+    /// <summary>Nearly opaque fill without blur, for slow graphics.</summary>
     Translucent,
     /// <summary>Blurred backdrop, bent at the rim.</summary>
     Blur,

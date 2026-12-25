@@ -129,23 +129,23 @@
     </ResourceDictionary>
   </Styles.Resources>
 
-  <Style Selector="TextBlock.title"><Setter Property="FontSize" Value="{StaticResource TextTitle}" /></Style>
-  <Style Selector="TextBlock.heading"><Setter Property="FontSize" Value="{StaticResource TextHeading}" /></Style>
-  <Style Selector="TextBlock.figure">
+  <Style Selector=":is(TextBlock).title"><Setter Property="FontSize" Value="{StaticResource TextTitle}" /></Style>
+  <Style Selector=":is(TextBlock).heading"><Setter Property="FontSize" Value="{StaticResource TextHeading}" /></Style>
+  <Style Selector=":is(TextBlock).figure">
     <Setter Property="FontSize" Value="{StaticResource TextFigure}" />
     <Setter Property="FontWeight" Value="Light" />
   </Style>
-  <Style Selector="TextBlock.strong"><Setter Property="FontWeight" Value="Medium" /></Style>
-  <Style Selector="TextBlock.soft"><Setter Property="Foreground" Value="{DynamicResource InkSoft}" /></Style>
-  <Style Selector="TextBlock.small"><Setter Property="FontSize" Value="{StaticResource TextSmall}" /></Style>
-  <Style Selector="TextBlock.wrap"><Setter Property="TextWrapping" Value="Wrap" /></Style>
-  <Style Selector="TextBlock.cut"><Setter Property="TextTrimming" Value="CharacterEllipsis" /></Style>
+  <Style Selector=":is(TextBlock).strong"><Setter Property="FontWeight" Value="Medium" /></Style>
+  <Style Selector=":is(TextBlock).soft"><Setter Property="Foreground" Value="{DynamicResource InkSoft}" /></Style>
+  <Style Selector=":is(TextBlock).small"><Setter Property="FontSize" Value="{StaticResource TextSmall}" /></Style>
+  <Style Selector=":is(TextBlock).wrap"><Setter Property="TextWrapping" Value="Wrap" /></Style>
+  <Style Selector=":is(TextBlock).cut"><Setter Property="TextTrimming" Value="CharacterEllipsis" /></Style>
   <Style Selector="c|SizeText"><Setter Property="UnitBrush" Value="{DynamicResource InkSoft}" /></Style>
 
   <!-- soft text on a colour field is a slightly see-through white -->
-  <Style Selector="c|ColourField TextBlock.soft"><Setter Property="Foreground" Value="{StaticResource OnFieldSoft}" /></Style>
+  <Style Selector="c|ColourField :is(TextBlock).soft"><Setter Property="Foreground" Value="{StaticResource OnFieldSoft}" /></Style>
   <Style Selector="c|ColourField c|SizeText"><Setter Property="UnitBrush" Value="{StaticResource OnFieldSoft}" /></Style>
-  <Style Selector="c|Glass TextBlock.soft"><Setter Property="Foreground" Value="{DynamicResource Ink}" /></Style>
+  <Style Selector="c|Glass :is(TextBlock).soft"><Setter Property="Foreground" Value="{DynamicResource Ink}" /></Style>
 
   <Style Selector="Border.card">
     <Setter Property="Background" Value="{DynamicResource Card}" />

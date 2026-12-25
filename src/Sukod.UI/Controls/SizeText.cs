@@ -36,8 +36,6 @@ public class SizeText : TextBlock
         set => SetValue(UnitBrushProperty, value);
     }
 
-    protected override Type StyleKeyOverride => typeof(TextBlock);
-
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);

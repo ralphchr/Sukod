@@ -2,7 +2,8 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:c="using:Sukod.UI.Controls">
   <ControlTheme x:Key="{x:Type c:Glass}" TargetType="c:Glass">
-    <Setter Property="Background" Value="{DynamicResource GlassFill}" />
+    <!-- without blur, sharp text behind a panel would mix with its own text -->
+    <Setter Property="Background" Value="{DynamicResource GlassDense}" />
     <Setter Property="CornerRadius" Value="{StaticResource CardRadius}" />
     <Setter Property="ClipToBounds" Value="False" />
     <Setter Property="Template">
@@ -25,6 +26,9 @@
     </Setter>
     <Style Selector="^:solid">
       <Setter Property="Background" Value="{DynamicResource GlassSolid}" />
+    </Style>
+    <Style Selector="^:blur">
+      <Setter Property="Background" Value="{DynamicResource GlassFill}" />
     </Style>
     <Style Selector="^:blur /template/ Border#Surface">
       <Setter Property="BackdropEffect" Value="blur(36)" />
