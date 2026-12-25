@@ -231,6 +231,7 @@ public sealed class WindowsRemoverTests : IDisposable
     [Theory]
     [InlineData("{F1B32785-6FBA-4FCF-9D55-7B8E7F157091}", false)] // local app data, which the temp folder is in
     [InlineData("{FDD39AD0-238F-46AF-ADB4-6C85480369C7}", true)] // documents, somewhere else
+    [InlineData("{2C36C0AA-5812-4B87-BFD0-4CD0DFB19B39}", true)] // an old photo folder that doesn't exist any more
     public void Moved_folders_with_a_bin_of_their_own_are_left_alone(string knownFolder, bool recyclable)
     {
         _folder.File("file", 5);
@@ -251,6 +252,24 @@ public sealed class WindowsRemoverTests : IDisposable
 
         AssertKept(_remover, "online", "folder");
     }
+
+    [Fact]
+    public void A_file_in_use_is_not_recycled()
+    {
+        _folder.File("file", 5);
+        Assert.SkipUnless(_remover.CanRecycle(_folder["file"]), "The temp folder's drive has no Recycle Bin.");
+        using (new FileStream(_folder["file"], FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            var error = Assert.Throws<IOException>(() => _remover.Recycle(_folder["file"]));
+            Assert.Equal(unchecked((int)0x80070020), error.HResult);
+        }
+
+        Assert.Equal(["file"], Names());
+    }
+
+    [Fact]
+    public void The_recycle_bin_itself_is_not_recycled() =>
+        Assert.False(_remover.CanRecycle(Path.GetPathRoot(_folder.Path) + "$Recycle.Bin"));
 
     [Fact]
     public void Recycling_a_web_page_leaves_the_folder_next_to_it()
