@@ -10,7 +10,12 @@
       <Color x:Key="InkSoft">#5A6261</Color>
       <Color x:Key="Active">#14171A</Color>
       <Color x:Key="OnActive">#FFFFFF</Color>
+      <Color x:Key="Hairline">#14141A19</Color>
       <Color x:Key="Danger">#B3261E</Color>
+      <Color x:Key="DangerFill">#B3261E</Color>
+      <Color x:Key="WarningFill">#FBEBCF</Color>
+      <Color x:Key="LimeTick">#A3AB0A</Color>
+      <Color x:Key="Scrim">#59111414</Color>
       <Color x:Key="Warning">#8A5200</Color>
       <Color x:Key="Good">#1B6E43</Color>
       <Color x:Key="GlassFill">#A6FFFFFF</Color>
@@ -39,7 +44,12 @@
       <Color x:Key="InkSoft">#A3ACAA</Color>
       <Color x:Key="Active">#F1F3F2</Color>
       <Color x:Key="OnActive">#14171A</Color>
+      <Color x:Key="Hairline">#14F1F3F2</Color>
       <Color x:Key="Danger">#FF9C93</Color>
+      <Color x:Key="DangerFill">#B3261E</Color>
+      <Color x:Key="WarningFill">#3D3115</Color>
+      <Color x:Key="LimeTick">#E7E943</Color>
+      <Color x:Key="Scrim">#99000000</Color>
       <Color x:Key="Warning">#F2BC6B</Color>
       <Color x:Key="Good">#7FD6A4</Color>
       <Color x:Key="GlassFill">#B3262C2C</Color>
@@ -67,6 +77,7 @@
   <!-- text on colour fields -->
   <Color x:Key="OnField">#FFFFFF</Color>
   <Color x:Key="OnFieldSoft">#E6FFFFFF</Color>
+  <Color x:Key="FieldTrack">#4DFFFFFF</Color>
 
   <!-- colour fields: Deep and Drift sit behind white text, Glow and Haze only near the soft edges -->
   <Color x:Key="VioletDeep">#6A53A8</Color>
