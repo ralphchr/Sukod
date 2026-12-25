@@ -7,6 +7,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Sukod.Core;
 
@@ -29,7 +30,7 @@ public abstract class EntryChart : Panel
 
     private const double Gap = 12;
 
-    private readonly TextBlock _details = new() { Classes = { "small", "cut" } };
+    private readonly TextBlock _details = new() { Classes = { "small", "cut", "wrap" }, MaxLines = 2 };
     private CancellationTokenSource? _cancel;
     private ChartItem? _pointed;
     private string _summary = "";
@@ -118,6 +119,9 @@ public abstract class EntryChart : Panel
     /// <summary>False when an entry is too small for the picture, so that the line below has to mention it.</summary>
     protected virtual bool CanSee(ChartItem item) => true;
 
+    /// <summary>True when the entries have to be prepared again for another size.</summary>
+    protected virtual bool DependsOnSize => false;
+
     protected virtual ChartItem? ItemAt(RoutedEventArgs e) => (e.Source as Visual)?.FindAncestorOfType<ChartItem>(true);
 
     protected virtual void MarksChanged()
@@ -148,7 +152,7 @@ public abstract class EntryChart : Panel
         if (!item.IsGroup && !tree.IsFolder(item.Index))
             return $"{item.Label}, {TreeQueries.CategoryOf(item.Label)}, {size}";
         // an open folder shows its colours itself, so it has no single one
-        var mostly = item.Category is { } category ? $", mostly {category}" : "";
+        var mostly = item.Category is { } category ? $", {Mostly(category)}" : "";
         if (item.IsGroup)
             return $"{item.Label}{mostly}, {size}";
         if (tree.Has(item.Index, EntryFlags.Unreadable))
@@ -156,6 +160,14 @@ public abstract class EntryChart : Panel
         var files = Filter == EntryFilter.Everything ? $" with {Texts.Files(tree.FileCount(item.Index))}" : "";
         return $"{item.Label}, folder{files}{mostly}, {size}";
     }
+
+    /// <summary>What most of the size is, for a folder or a group.</summary>
+    internal static string Mostly(FileCategory category) => category switch
+    {
+        FileCategory.Other => "mostly other files",
+        FileCategory.System => "mostly system files",
+        _ => $"mostly {category.ToString().ToLowerInvariant()}",
+    };
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
@@ -240,8 +252,9 @@ public abstract class EntryChart : Panel
     protected override Size MeasureOverride(Size availableSize)
     {
         var width = double.IsFinite(availableSize.Width) ? availableSize.Width : 640;
-        _details.Measure(new Size(width, double.PositiveInfinity));
-        var below = _details.DesiredSize.Height + Gap;
+        // always the same room, or the picture would jump with every text
+        _details.Measure(new Size(width, DetailsHeight(width)));
+        var below = DetailsHeight(width) + Gap;
         var height = availableSize.Height - below;
         return new Size(width, MeasurePicture(new Size(width, Math.Max(height, 0))) + below);
     }
@@ -251,14 +264,23 @@ public abstract class EntryChart : Panel
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        var line = _details.DesiredSize.Height;
-        _details.Arrange(new Rect(0, finalSize.Height - line, finalSize.Width, line));
+        var line = DetailsHeight(finalSize.Width);
+        // an empty folder has only this text
+        _details.Arrange(new Rect(0, Items.Count == 0 ? 0 : finalSize.Height - line, finalSize.Width, line));
+        var before = Area.Size;
         Area = new Rect(0, 0, finalSize.Width, Math.Max(finalSize.Height - line - Gap, 0));
         ArrangePicture(Area);
+        // children can't change in the middle of a layout
+        if (Area.Size != before && (DependsOnSize || IsEmpty(before)))
+            Dispatcher.UIThread.Post(Refresh);
         return finalSize;
     }
 
     protected abstract void ArrangePicture(Rect area);
+
+    private static bool IsEmpty(Size size) => size.Width <= 0 || size.Height <= 0;
+
+    private static double DetailsHeight(double width) => width < 900 ? 36 : 18;
 
     protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
 
@@ -272,7 +294,8 @@ public abstract class EntryChart : Panel
     private async Task UpdateAsync()
     {
         _cancel?.Cancel();
-        if (Tree is not { } tree)
+        // the first layout asks again
+        if (Tree is not { } tree || IsEmpty(Area.Size))
             return;
         var cancel = _cancel = new CancellationTokenSource();
         var (folder, filter, area) = (Folder, Filter, Area.Size);
@@ -285,6 +308,7 @@ public abstract class EntryChart : Panel
             _pointed = null;
             show();
             _isStale = false;
+            InvalidateArrange();
             _summary = Summary(tree, folder);
             AutomationProperties.SetName(this, _summary);
             Tell();
@@ -334,7 +358,7 @@ public abstract class EntryChart : Panel
 public abstract class ChartItem : Decorator
 {
     private readonly EntryChart _chart;
-    private (bool IsMarked, bool IsPointed) _drawn;
+    private (bool IsMarked, bool IsFocused, bool IsPointed) _drawn;
 
     protected ChartItem(EntryChart chart, int index, long size, int grouped, double share, FileCategory? category, string label)
     {
@@ -360,16 +384,16 @@ public abstract class ChartItem : Decorator
     /// <summary>The name, or how many entries a group has.</summary>
     public string Label { get; }
 
-    protected bool IsMarked => _chart.IsMarked(this);
+    internal bool IsMarked => _chart.IsMarked(this);
 
-    protected bool IsPointed => _chart.IsPointed(this);
+    internal bool IsPointed => _chart.IsPointed(this);
 
     /// <summary>Draws only what changed, because there can be thousands of entries.</summary>
     internal void UpdateMark()
     {
-        if (_drawn == (IsMarked, IsPointed))
+        if (_drawn == (IsMarked, IsFocused, IsPointed))
             return;
-        _drawn = (IsMarked, IsPointed);
+        _drawn = (IsMarked, IsFocused, IsPointed);
         InvalidateVisual();
     }
 

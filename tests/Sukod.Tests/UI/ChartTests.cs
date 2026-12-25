@@ -48,6 +48,9 @@ public class ChartTests
         return chart;
     }
 
+    /// <summary>What the two entries without a size are called in a small tree.</summary>
+    private static string Rest(EntryChart chart) => chart is PieChart ? "2 other items" : "2 small items";
+
     /// <summary>The line in words below the picture.</summary>
     private static string? Details(EntryChart chart) => chart.GetVisualChildren().OfType<TextBlock>().Single().Text;
 
@@ -81,6 +84,27 @@ public class ChartTests
     [AvaloniaTheory]
     [InlineData(false, 960, 600)]
     [InlineData(true, 960, 600)]
+    [InlineData(false, 380, 640)]
+    [InlineData(true, 380, 640)]
+    public async Task Pie_of_a_drive_can_be_read(bool dark, int width, int height)
+    {
+        var tree = await SampleDriveTree();
+        var chart = new PieChart { Tree = tree, Margin = new Thickness(16) };
+        using var screen = new Screen(new Border { Classes = { "card" }, Padding = default, Margin = new Thickness(16), Child = chart }, width, height, dark);
+        await Show(screen, chart);
+        var name = $"pie-{width}{(dark ? "-dark" : "")}";
+        screen.Capture(name);
+
+        Assert.Equal(7, Items(chart).Length);
+        Assert.Contains(chart.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Folder, mostly videos");
+        Assert.Contains(chart.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "System");
+        screen.CheckText(name);
+        Assert.All(chart.GetVisualDescendants().OfType<TextBlock>(), text => Assert.True(text.FontSize >= 13));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false, 960, 600)]
+    [InlineData(true, 960, 600)]
     [InlineData(false, 380, 560)]
     [InlineData(true, 380, 560)]
     public async Task Treemap_of_a_drive_can_be_read(bool dark, int width, int height)
@@ -101,6 +125,7 @@ public class ChartTests
 
     [AvaloniaTheory]
     [InlineData(typeof(TreemapView))]
+    [InlineData(typeof(PieChart))]
     public async Task Folders_open_and_close_with_pointer_and_keyboard(Type kind)
     {
         var tree = SmallTree();
@@ -142,6 +167,7 @@ public class ChartTests
     [AvaloniaTheory]
     [InlineData(typeof(TreemapView), 960, 600)]
     [InlineData(typeof(TreemapView), 380, 560)]
+    [InlineData(typeof(PieChart), 960, 600)]
     public async Task Arrow_keys_reach_everything(Type kind, int width, int height)
     {
         var chart = Create(kind, await SampleDriveTree());
@@ -174,6 +200,7 @@ public class ChartTests
 
     [AvaloniaTheory]
     [InlineData(typeof(TreemapView))]
+    [InlineData(typeof(PieChart))]
     public async Task Tab_stops_once(Type kind)
     {
         var chart = Create(kind, SmallTree());
@@ -200,13 +227,15 @@ public class ChartTests
 
     [AvaloniaTheory]
     [InlineData(typeof(TreemapView))]
+    [InlineData(typeof(PieChart))]
     public async Task Says_what_is_pointed_at_or_marked(Type kind)
     {
         var tree = SmallTree();
         var chart = Create(kind, tree);
         using var screen = new Screen(chart, 600, 500);
         await Show(screen, chart);
-        const string summary = @"X:\ holds 1000 B in 6 files. Too small to draw: 2 small items, 0 B";
+        // the pie chart has a line for them
+        var summary = @"X:\ holds 1000 B in 6 files" + (chart is PieChart ? "" : ". Too small to draw: 2 small items, 0 B");
         const string photo = "photo.jpg, Pictures, 200 B, 20% of this folder";
         Assert.Equal(summary, Details(chart));
 
@@ -227,13 +256,14 @@ public class ChartTests
 
         // a group is only marked while it has the focus
         Items(chart)[^1].Focus();
-        Assert.StartsWith("2 small items", Details(chart));
+        Assert.Equal($"{Rest(chart)}, 0 B, 0% of this folder", Details(chart));
         chart.Focus();
         Assert.Equal(summary, Details(chart));
     }
 
     [AvaloniaTheory]
     [InlineData(typeof(TreemapView))]
+    [InlineData(typeof(PieChart))]
     public async Task Marks_are_drawn_and_follow_the_theme(Type kind)
     {
         var tree = SmallTree();
@@ -265,6 +295,7 @@ public class ChartTests
 
     [AvaloniaTheory]
     [InlineData(typeof(TreemapView))]
+    [InlineData(typeof(PieChart))]
     public async Task Screen_readers_get_every_entry_by_name(Type kind)
     {
         var tree = SmallTree();
@@ -282,9 +313,9 @@ public class ChartTests
                 "music, folder with 1 file, at least 300 B, 30% of this folder, not everything inside could be read",
                 "photo.jpg, Pictures, 200 B, 20% of this folder",
                 "notes.txt, Documents, 100 B, 10% of this folder",
-                "2 small items, 0 B, 0% of this folder",
+                $"{Rest(chart)}, 0 B, 0% of this folder",
             ],
-            items.Select(item => item.GetName().Replace(", mostly Videos", "").Replace(", mostly Audio", "")));
+            items.Select(item => item.GetName().Replace(", mostly videos", "").Replace(", mostly audio", "")));
 
         Assert.IsAssignableFrom<IInvokeProvider>(items[0]).Invoke();
         Assert.Equal(Find(tree, "films"), chart.Folder);
@@ -292,6 +323,7 @@ public class ChartTests
 
     [AvaloniaTheory]
     [InlineData(typeof(TreemapView))]
+    [InlineData(typeof(PieChart))]
     public async Task Follows_the_filter_deletions_and_new_scans(Type kind)
     {
         var tree = SmallTree();
@@ -326,6 +358,49 @@ public class ChartTests
         chart.Tree = SmallTree();
         await Show(screen, chart);
         Assert.Equal((FileTree.Root, 5), (chart.Folder, Items(chart).Length));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(600, 500)]
+    [InlineData(380, 640)]
+    public async Task Slices_are_what_their_lines_say(int width, int height)
+    {
+        var tree = SmallTree();
+        var chart = new PieChart { Tree = tree };
+        using var screen = new Screen(chart, width, height);
+        await Show(screen, chart);
+        var ring = chart.GetVisualChildren().OfType<Control>().Single(control => control.GetType().Name == "Ring");
+        // near the outer edge, where no number is in the way
+        Point At(double turn, double distance = 0.85) => ring.TranslatePoint(
+            new Point(
+                ring.Bounds.Width / 2 * (1 + distance * Math.Sin(turn * Math.Tau)),
+                ring.Bounds.Width / 2 * (1 - distance * Math.Cos(turn * Math.Tau))),
+            screen.Window)!.Value;
+        var pixels = screen.Capture();
+
+        foreach (var (turn, name, category) in new[]
+        {
+            (0.01, "films", FileCategory.Videos), (0.39, "films", FileCategory.Videos), (0.41, "music", FileCategory.Audio),
+            (0.69, "music", FileCategory.Audio), (0.8, "photo.jpg", FileCategory.Pictures), (0.99, "notes.txt", FileCategory.Documents),
+        })
+        {
+            var place = At(turn);
+            Assert.Equal((Color)screen.Window.FindResource(ChartColours.For(category).Fill)!, pixels[(int)place.X, (int)place.Y]);
+            screen.Window.MouseMove(place);
+            Assert.StartsWith(name + ",", Details(chart));
+        }
+
+        screen.Window.MouseMove(At(0, 0));
+        Assert.StartsWith(@"X:\ holds", Details(chart));
+        screen.Window.MouseMove(At(0.125, 1.3));
+        Assert.StartsWith(@"X:\ holds", Details(chart));
+
+        screen.Window.MouseDown(At(0.5), MouseButton.Left);
+        screen.Window.MouseUp(At(0.5), MouseButton.Left);
+        Assert.Equal(Find(tree, "music"), chart.Folder);
+        await Show(screen, chart);
+        // a single entry is a whole ring
+        Assert.Equal((Color)screen.Window.FindResource("EmberGlow")!, screen.Capture()[(int)At(0.25).X, (int)At(0.25).Y]);
     }
 
     [AvaloniaTheory]

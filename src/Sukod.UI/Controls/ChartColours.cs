@@ -60,25 +60,27 @@ public class ChartLegend : WrapPanel
     private void Add(string label, FileCategory? category, bool isGroup) => Children.Add(new StackPanel
     {
         Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8,
-        Children = { new Swatch(category, isGroup), new TextBlock { Text = label, Classes = { "small" } } },
+        Children = { new ChartSwatch(category, isGroup, 12, 4), new TextBlock { Text = label, Classes = { "small" } } },
     });
+}
 
-    private sealed class Swatch : Control
+/// <summary>A small sample of a colour in a chart.</summary>
+internal sealed class ChartSwatch : Control
+{
+    private readonly FileCategory? _category;
+    private readonly bool _isStriped;
+    private readonly double _corner;
+
+    public ChartSwatch(FileCategory? category, bool isStriped, double size, double corner)
     {
-        private readonly FileCategory? _category;
-        private readonly bool _isGroup;
+        (_category, _isStriped, _corner, Width, Height) = (category, isStriped, corner, size, size);
+        ActualThemeVariantChanged += (_, _) => InvalidateVisual();
+    }
 
-        public Swatch(FileCategory? category, bool isGroup)
-        {
-            (_category, _isGroup, Width, Height) = (category, isGroup, 12, 12);
-            ActualThemeVariantChanged += (_, _) => InvalidateVisual();
-        }
-
-        public override void Render(DrawingContext context)
-        {
-            context.DrawRectangle(ChartColours.Brush(this, ChartColours.For(_category).Fill), null, new Rect(Bounds.Size), 4, 4);
-            if (_isGroup)
-                context.DrawRectangle(ChartColours.Stripes(this), null, new Rect(Bounds.Size), 4, 4);
-        }
+    public override void Render(DrawingContext context)
+    {
+        context.DrawRectangle(ChartColours.Brush(this, ChartColours.For(_category).Fill), null, new Rect(Bounds.Size), _corner, _corner);
+        if (_isStriped)
+            context.DrawRectangle(ChartColours.Stripes(this), null, new Rect(Bounds.Size), _corner, _corner);
     }
 }

@@ -2,7 +2,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
-using Avalonia.Threading;
 using Sukod.Core;
 
 namespace Sukod.UI.Controls;
@@ -17,7 +16,6 @@ public class TreemapView : EntryChart
     private readonly Mosaic _mosaic = new();
     private readonly ChartLegend _legend = new();
     private List<Tile> _tiles = [];
-    private Size _laidOutFor;
 
     public TreemapView()
     {
@@ -38,6 +36,8 @@ public class TreemapView : EntryChart
             // the content of deeper folders comes after all entries of this one
             _tiles = layout.TakeWhile(tile => tile.Depth == 1).Select(tile => new Tile(this, tree, tile, Texts.Share(tile.Size, total))).ToList();
             Children.AddRange(_tiles);
+            // keeps its place, because the tiles were made for the room it leaves
+            _legend.Opacity = _tiles.Count > 0 ? 1 : 0;
             _mosaic.Pieces = pieces;
             _mosaic.InvalidateVisual();
         };
@@ -58,6 +58,8 @@ public class TreemapView : EntryChart
         return _tiles.Find(tile => CanSee(tile) && tile.Place.ContainsExclusive(target));
     }
 
+    protected override bool DependsOnSize => true;
+
     protected override bool CanSee(ChartItem item) => ((Tile)item).Place is { Width: >= 4, Height: >= 4 };
 
     protected override double MeasurePicture(Size room)
@@ -76,11 +78,6 @@ public class TreemapView : EntryChart
         _mosaic.Arrange(new Rect(0, 0, area.Width, Math.Max(area.Height - LegendRoom, 0)));
         foreach (var tile in _tiles)
             tile.Arrange(tile.Place);
-        if (area.Size == _laidOutFor)
-            return;
-        _laidOutFor = area.Size;
-        // children can't change in the middle of a layout
-        Dispatcher.UIThread.Post(Refresh);
     }
 
     private double LegendRoom => _legend.DesiredSize.Height + 12;
