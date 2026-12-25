@@ -209,6 +209,9 @@ internal sealed class ScanRun(ScanRequest request, IProgress<ScanProgress>? prog
             _tree.AddFlags(next.Index, EntryFlags.HardLinkCopy);
             counted[first] = best;
         }
+
+        foreach (var (index, _) in counted.Values)
+            _tree.AddFlags(index, EntryFlags.HardLinked);
     }
 
     private void WakeAll()

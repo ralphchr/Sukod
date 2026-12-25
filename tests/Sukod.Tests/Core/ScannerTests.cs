@@ -120,7 +120,10 @@ public class ScannerTests
         var paths = Enumerable.Range(0, folders)
             .SelectMany(d => Enumerable.Range(0, files).Select(f => (Path: $"/r/{Name(d)}/{f}", Id: Id(d, f))));
         var expected = paths.GroupBy(p => p.Id)
-            .Select(g => g.Select(p => p.Path).Min(StringComparer.Ordinal)!).Order(StringComparer.Ordinal).ToArray();
+            .Select(g => (Path: g.Select(p => p.Path).Min(StringComparer.Ordinal)!, Linked: g.Count() > 1))
+            .OrderBy(file => file.Path, StringComparer.Ordinal).ToArray();
+        Assert.Contains(expected, file => file.Linked);
+        Assert.Contains(expected, file => !file.Linked);
 
         for (var run = 0; run < 5; run++)
         {
@@ -144,7 +147,7 @@ public class ScannerTests
 
             var counted = tree.Descendants(FileTree.Root)
                 .Where(i => !tree.Has(i, EntryFlags.Folder | EntryFlags.HardLinkCopy))
-                .Select(tree.FullPath).Order(StringComparer.Ordinal);
+                .Select(i => (tree.FullPath(i), tree.Has(i, EntryFlags.HardLinked))).OrderBy(file => file.Item1, StringComparer.Ordinal);
             Assert.Equal(expected, counted);
             Assert.Equal(expected.Length, tree.Size(FileTree.Root));
         }
@@ -332,7 +335,7 @@ public class ScannerTests
     }
 
     [Fact]
-    public async Task Cancel_keeps_what_a_cooperative_lister_already_found()
+    public async Task Cancel_keeps_what_was_found_and_marks_unreached_folders()
     {
         using var cancel = new CancellationTokenSource();
         var lister = new FakeLister((_, entries, _, token) =>
