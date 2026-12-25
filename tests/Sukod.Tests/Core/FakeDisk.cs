@@ -23,8 +23,11 @@ public sealed class FakeDisk : FakePlatform, IFileLister, IFileRemover
     /// <summary>Runs when a file was opened for reading, which still sees the old content.</summary>
     public Action<string>? AfterOpen { get; set; }
 
-    /// <summary>Runs before a folder is listed.</summary>
-    public Action<string>? BeforeList { get; set; }
+    /// <summary>Runs with the folder's name before the folder, or one entry in it, is read.</summary>
+    public Action<string>? BeforeRead { get; set; }
+
+    /// <summary>Every folder that was listed as a whole.</summary>
+    public List<string> Listed { get; } = [];
 
     public string[] Names => [.. _items.Keys];
 
@@ -66,17 +69,30 @@ public sealed class FakeDisk : FakePlatform, IFileLister, IFileRemover
 
     void IFileLister.List(string folder, List<NewEntry> entries, List<ScanIssue> issues, CancellationToken cancel)
     {
-        var parent = Relative(folder);
-        BeforeList?.Invoke(parent);
+        var parent = StartReading(folder, cancel);
+        Listed.Add(parent);
+        entries.AddRange(_items.Keys.Where(name => Parent(name) == parent).Select(Entry));
+    }
+
+    NewEntry? IFileLister.Read(string folder, string name, CancellationToken cancel)
+    {
+        var path = $@"{StartReading(folder, cancel)}\{name}".TrimStart('\\');
+        return _items.ContainsKey(path) ? Entry(path) : null;
+    }
+
+    private string StartReading(string folder, CancellationToken cancel)
+    {
+        var name = Relative(folder);
+        BeforeRead?.Invoke(name);
         cancel.ThrowIfCancellationRequested();
-        if (parent != "" && !_items.ContainsKey(parent))
-            throw new DirectoryNotFoundException(folder);
-        foreach (var (name, item) in _items)
-        {
-            if (Parent(name) == parent)
-                entries.Add(new NewEntry(
-                    name[(name.LastIndexOf('\\') + 1)..], item.Content.Length, item.Content.Length * 10, item.Modified, item.Flags, item.Id));
-        }
+        return name == "" || _items.ContainsKey(name) ? name : throw new DirectoryNotFoundException(folder);
+    }
+
+    private NewEntry Entry(string name)
+    {
+        var item = _items[name];
+        return new NewEntry(
+            name[(name.LastIndexOf('\\') + 1)..], item.Content.Length, item.Content.Length * 10, item.Modified, item.Flags, item.Id);
     }
 
     Stream IFileLister.OpenRead(string path)
@@ -131,7 +147,7 @@ public sealed class DeleteOnlyIn(string folder) : FakePlatform, IFileRemover
 
     public void DeletePermanently(string path, in NewEntry expected)
     {
-        Assert.StartsWith(folder + @"", path);
+        Assert.StartsWith(folder + @"\", path);
         Assert.DoesNotContain("..", path);
         var exact = @"\\?\" + path;
         if (System.IO.File.GetAttributes(exact).HasFlag(FileAttributes.Directory))

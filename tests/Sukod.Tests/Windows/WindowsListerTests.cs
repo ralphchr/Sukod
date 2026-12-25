@@ -22,6 +22,9 @@ public sealed class WindowsListerTests : IDisposable
         return entries.ToDictionary(entry => entry.Name);
     }
 
+    private static NewEntry? Read(string folder, string name, WindowsLister? lister = null) =>
+        (lister ?? new WindowsLister()).Read(folder, name, TestContext.Current.CancellationToken);
+
     /// <summary>Every path below a folder, joined the same way the scan does it.</summary>
     private static IEnumerable<string> Walk(string folder)
     {
@@ -94,6 +97,60 @@ public sealed class WindowsListerTests : IDisposable
         Assert.NotEqual(UInt128.Zero, entries["one"].FileId);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Reading_one_entry_gives_the_same_as_the_list(int layout)
+    {
+        _folder.File("plain", 5000);
+        _folder.File("empty");
+        _folder.File("hidden", 1, FileAttributes.Hidden);
+        _folder.File("system", 1, FileAttributes.System);
+        _folder.File("read-only", 1, FileAttributes.ReadOnly);
+        _folder.File("dot", 1);
+        _folder.File("dot.", 2);
+        _folder.File("dot ", 3);
+        _folder.HardLink("other name", _folder["plain"]);
+        _folder.Junction("junction", _folder.Folder("folder"));
+        _folder.File(new string('l', 250), 1);
+        var deep = _folder.Folder(@$"{new string('a', 200)}\{new string('b', 200)}");
+        _folder.File(deep[(_folder.Path.Length + 1)..] + @"\file", 4);
+        var lister = new WindowsLister { FirstLayout = layout };
+
+        foreach (var folder in (string[])[_folder.Path, deep])
+        {
+            var all = List(folder, lister);
+            Assert.All(all, entry => Assert.Equal(entry.Value, Read(folder, entry.Key, lister)));
+        }
+
+        Assert.Equal(13, List(_folder.Path, lister).Count);
+    }
+
+    [Fact]
+    public void Reading_one_entry_only_accepts_the_exact_name()
+    {
+        _folder.File("File with a long name.txt", 1);
+        _folder.File("odd", 1);
+
+        foreach (var name in (string[])["file with a long name.txt", "FILEWI~1.TXT", "odd.", "odd ", "o*", "?dd", "o<", "missing"])
+            Assert.Null(Read(_folder.Path, name));
+        Assert.Throws<ArgumentException>(() => Read(_folder.Path, ""));
+    }
+
+    [Fact]
+    public void Reading_one_entry_tells_letter_case_apart_where_the_folder_does()
+    {
+        var folder = _folder.Folder("sensitive");
+        Assert.SkipUnless(TestFolder.TryRun("fsutil", "file", "setCaseSensitiveInfo", folder, "enable"), "Not supported here.");
+        _folder.File(@"sensitive\name", 1);
+        _folder.File(@"sensitive\NAME", 2);
+
+        Assert.Equal(1, Read(folder, "name")!.Value.Size);
+        Assert.Equal(2, Read(folder, "NAME")!.Value.Size);
+        Assert.Null(Read(folder, "Name"));
+    }
+
     [Fact]
     public void Size_on_disk_is_right_for_compressed_and_sparse_files()
     {
@@ -126,6 +183,7 @@ public sealed class WindowsListerTests : IDisposable
         try
         {
             Assert.Throws<UnauthorizedAccessException>(() => List(folder.FullName));
+            Assert.Throws<UnauthorizedAccessException>(() => Read(folder.FullName, "anything"));
         }
         finally
         {
@@ -134,8 +192,9 @@ public sealed class WindowsListerTests : IDisposable
         }
 
         Assert.Empty(List(folder.FullName));
-        Assert.Throws<FileNotFoundException>(() => List(_folder["missing"]));
+        Assert.Throws<DirectoryNotFoundException>(() => List(_folder["missing"]));
         Assert.Throws<DirectoryNotFoundException>(() => List(_folder[@"missing\folder"]));
+        Assert.Throws<DirectoryNotFoundException>(() => Read(_folder["missing"], "anything"));
     }
 
     [Fact]

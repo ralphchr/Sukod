@@ -10,9 +10,12 @@ public sealed class WindowsPlatform(string? startupScanPath) : IPlatform
 {
     private const string ScanArgument = "--scan";
 
+    /// <summary>Tests must not open the real approval prompt.</summary>
+    internal Func<ProcessStartInfo, Process?> Start { get; init; } = Process.Start;
+
     public string? StartupScanPath { get; } = startupScanPath;
 
-    public IFileRemover Remover => throw new NotImplementedException();
+    public IFileRemover Remover { get; } = new WindowsRemover();
 
     public ProtectedPaths ProtectedPaths { get; } = FindProtectedPaths();
 
@@ -49,11 +52,12 @@ public sealed class WindowsPlatform(string? startupScanPath) : IPlatform
         {
             try
             {
-                using var elevated = Process.Start(RestartInfo(scanPath));
+                using var elevated = Start(RestartInfo(scanPath));
                 return AccessRequestResult.Restarting;
             }
-            catch (Win32Exception e) when (e.NativeErrorCode == ERROR_CANCELLED)
+            catch (Win32Exception)
             {
+                // the user said no, or a policy did; either way the app goes on with what it can read
                 return AccessRequestResult.Declined;
             }
         });
