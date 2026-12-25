@@ -161,7 +161,7 @@ public sealed class StartPage(Shell shell) : Page(shell)
         {
             Shell.Notice = new Notice($"{name} is damaged or isn't a saved scan.");
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e)
         {
             Shell.Notice = new Notice($"{name} couldn't be opened. {e.Message}");
         }

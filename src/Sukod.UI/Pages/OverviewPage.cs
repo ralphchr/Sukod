@@ -117,20 +117,8 @@ public sealed class OverviewPage : Page
         });
         if (file is null)
             return;
-        await WriteAsync("Exporting the scan", $"Exported to {file.Name}", async cancel =>
-        {
-            try
-            {
-                await using var output = await file.OpenWriteAsync();
-                await write(_scan.Result, output, cancel);
-            }
-            catch
-            {
-                // half a file would look like a complete export
-                await file.DeleteAsync();
-                throw;
-            }
-        });
+        await WriteAsync("Exporting the scan", $"Exported to {file.Name}",
+            cancel => WholeFile.WriteAsync(file, output => write(_scan.Result, output, cancel)));
     }
 
     private async Task WriteAsync(string doing, string done, Func<CancellationToken, Task> write)
@@ -146,8 +134,9 @@ public sealed class OverviewPage : Page
         {
             Shell.Notice = null;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e)
         {
+            // any error at all, because Android has its own kinds and the first message would stay on screen
             Shell.Notice = new Notice($"This couldn't be written. {e.Message}");
         }
     }
