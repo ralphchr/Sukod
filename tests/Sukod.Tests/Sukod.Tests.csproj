@@ -13,6 +13,8 @@
     <ProjectReference Include="..\..\src\Sukod.Windows\Sukod.Windows.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- plain C# without Android types, so it can be tested without a phone -->
+    <Compile Include="..\..\src\Sukod.Android\Shell\*.cs" LinkBase="Android" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

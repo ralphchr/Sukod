@@ -40,6 +40,9 @@ public sealed class ScanResult
 
     public DriveUsage? Usage { get; init; }
 
+    /// <summary>Size on disk of everything found, at the time of the scan. Later deletions don't change it.</summary>
+    public required long FoundOnDisk { get; init; }
+
     /// <summary>Shown as "Limited": without extra access some folders are always out of reach.</summary>
     public bool IsLimited => Mode == AccessMode.Standard;
 
@@ -47,14 +50,15 @@ public sealed class ScanResult
 
     /// <summary>Used space of the volume that the scan didn't find, or null when that can't be told.</summary>
     public long? Unaccounted =>
-        Usage is null || Cancelled || !HasSizeOnDisk ? null : Usage.Used - Tree.Allocated(FileTree.Root);
+        Usage is null || Cancelled || !HasSizeOnDisk ? null : Usage.Used - FoundOnDisk;
 }
 
 public static class Scanner
 {
     /// <summary>
     /// Scans with several threads. Stops within a second of a cancel and then returns what was found,
-    /// marked as <see cref="ScanResult.Cancelled"/>. Throws only when the root itself can't be read.
+    /// marked as <see cref="ScanResult.Cancelled"/>. Folders that were not reached or not finished by then get
+    /// <see cref="EntryFlags.Unreadable"/>. Throws only when the root itself can't be read.
     /// </summary>
     public static Task<ScanResult> ScanAsync(
         ScanRequest request, IProgress<ScanProgress>? progress, CancellationToken cancel) =>

@@ -7,6 +7,8 @@
     <!-- user interface toolkit, its base control theme and one package per platform -->
     <PackageVersion Include="Avalonia" Version="$(AvaloniaVersion)" />
     <PackageVersion Include="Avalonia.Themes.Fluent2" Version="$(AvaloniaVersion)" />
+    <!-- already part of both apps; needed by name for custom drawing of the glass edge -->
+    <PackageVersion Include="Avalonia.Skia" Version="$(AvaloniaVersion)" />
     <PackageVersion Include="Avalonia.Desktop" Version="$(AvaloniaVersion)" />
     <PackageVersion Include="Avalonia.Android" Version="$(AvaloniaVersion)" />
     <!-- tests only: runs the interface without a window; it needs xunit 3.x -->

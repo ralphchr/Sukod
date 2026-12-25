@@ -59,6 +59,42 @@ public class FileTreeTests
     }
 
     [Fact]
+    public void Entries_removed_before_adding_up_are_not_counted()
+    {
+        var tree = new FileTree("/r");
+        var a = tree.AddChildren(FileTree.Root, [Folder("a"), File("gone", 5, EntryFlags.Removed), File("keep", 2)]);
+        tree.AddChildren(a, [File("inside", 7)]);
+        tree.Complete();
+
+        Assert.Equal(9, tree.Size(FileTree.Root));
+        Assert.Equal(2, tree.FileCount(FileTree.Root));
+    }
+
+    [Theory]
+    [InlineData("/data/odd\\name", "/data/odd\\name/x")]
+    [InlineData("X:\\", "X:\\x")]
+    [InlineData("\\\\?\\X:\\long", "\\\\?\\X:\\long\\x")]
+    public void Paths_use_the_separator_of_the_root(string root, string expected)
+    {
+        var tree = new FileTree(root);
+        Assert.Equal(expected, tree.FullPath(tree.AddChildren(FileTree.Root, [File("x", 1)])));
+    }
+
+    [Fact]
+    public void Entries_and_names_can_fill_more_than_one_block()
+    {
+        const int count = 70_000;
+        var tree = new FileTree("/r");
+        string NameOf(int i) => i % 2 == 0 ? $"{i}-{new string('a', i % 90)}" : $"{i}-{new string('ж', i % 90)}";
+        var first = tree.AddChildren(FileTree.Root, Enumerable.Range(0, count).Select(i => File(NameOf(i), i)).ToArray());
+        tree.Complete();
+
+        for (var i = 0; i < count; i++)
+            Assert.Equal(NameOf(i), tree.Name(first + i));
+        Assert.Equal((long)count * (count - 1) / 2, tree.Size(FileTree.Root));
+    }
+
+    [Fact]
     public void Many_threads_can_add_folders_at_once()
     {
         const int folders = 300, files = 400;
