@@ -31,6 +31,14 @@ internal sealed class Screen : IDisposable
     /// <summary>Folder for screenshots, or null to keep none.</summary>
     private static string? ShotFolder => Environment.GetEnvironmentVariable("SUKOD_SHOTS");
 
+    /// <summary>Handles everything that is waiting and draws one frame.</summary>
+    public void Settle()
+    {
+        Dispatcher.UIThread.RunJobs();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Dispatcher.UIThread.RunJobs();
+    }
+
     public Pixels Capture(string? name = null)
     {
         // long enough for entry animations to end

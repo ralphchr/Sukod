@@ -40,6 +40,19 @@ public static class Texts
         _ => $"Read error. {issue.Detail}",
     };
 
+    public static string Block(DeletionBlock reason) => reason switch
+    {
+        DeletionBlock.ScanRoot => "This is the whole scanned place.",
+        DeletionBlock.SystemFolder => "The system needs it, or something inside it.",
+        DeletionBlock.BootFile => "Needed to start this device.",
+        DeletionBlock.MemoryFile => "Used by the system as memory.",
+        DeletionBlock.ViewOnly => "This access can only look at it.",
+        DeletionBlock.UnknownContent => "Not everything inside could be read, so nobody knows what would be lost.",
+        DeletionBlock.LastCopy => "It is the last copy.",
+        DeletionBlock.NetworkPath => "It is on a network drive.",
+        _ => "",
+    };
+
     public static string Mode(AccessMode mode) => mode switch
     {
         AccessMode.Standard => "Standard access",

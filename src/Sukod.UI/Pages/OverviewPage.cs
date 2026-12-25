@@ -92,7 +92,9 @@ public sealed class OverviewPage : Page
 
     public bool CanScanAgain => !IsSaved;
 
-    public void ShowIssues() => Shell.Open(new IssuesPage(Shell, _scan));
+    public void ShowIssues() => Shell.Open(new IssuesPage(Shell, IssueText, _scan.Result.IsLimited
+        ? "Their size is unknown and missing from all totals. A scan with more access may read them."
+        : "Their size is unknown and missing from all totals.", _scan.Result.Issues));
 
     public Task ScanAgain() => Shell.Start.ScanAsync(Path, Name);
 

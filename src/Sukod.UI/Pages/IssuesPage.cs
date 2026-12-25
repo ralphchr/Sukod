@@ -4,15 +4,13 @@ namespace Sukod.UI.Pages;
 
 public sealed record IssueRow(string Path, string Reason);
 
-/// <summary>Everything a scan couldn't read, and why.</summary>
-public sealed class IssuesPage(Shell shell, OpenScan scan) : Page(shell)
+/// <summary>Everything that couldn't be read or deleted, and why.</summary>
+public sealed class IssuesPage(Shell shell, string title, string explanation, IReadOnlyList<ScanIssue> issues) : Page(shell)
 {
-    public string Title { get; } = $"{Texts.Items(scan.Result.Issues.Count)} couldn't be read";
+    public string Title { get; } = title;
 
-    public string Explanation { get; } = scan.Result.IsLimited
-        ? "Their size is unknown and missing from all totals. A scan with more access may read them."
-        : "Their size is unknown and missing from all totals.";
+    public string Explanation { get; } = explanation;
 
-    public IReadOnlyList<IssueRow> Rows { get; } = scan.Result.Issues
+    public IReadOnlyList<IssueRow> Rows { get; } = issues
         .Select(issue => new IssueRow(issue.Path, Texts.Reason(issue))).ToList();
 }

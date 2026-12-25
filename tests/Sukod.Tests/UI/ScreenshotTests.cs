@@ -58,6 +58,21 @@ public class ScreenshotTests
         Assert.IsType<IssuesPage>(shell.Page);
         Assert.Equal("Overview", shell.CurrentTab?.Name);
 
+        var folders = Assert.IsType<FoldersPage>(shell.Tabs[2].Page);
+        await folders.Loaded;
+        shell.Show(folders);
+        await folders.OpenAsync(folders.Rows.Single(row => row.Name == "Cloud files"));
+        await folders.OpenAsync(folders.Rows[0]);
+        folders.Close(folders.Rows[0]);
+        await folders.OpenAsync(folders.Rows.Single(row => row.Name == "Games"));
+        Capture("folders");
+        var deleting = folders.DeleteAsync(folders.Rows.Where(row => row.Name is "Cloud files" or "Windows" or ".cache" or "pagefile.sys").ToArray());
+        while (shell.Dialog is null)
+            await Task.Delay(10);
+        Capture("delete");
+        shell.Back();
+        await deleting;
+
         await overview.Save();
         shell.Show(shell.Start);
         await shell.Start.RefreshAsync();

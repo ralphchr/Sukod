@@ -10,6 +10,7 @@
     <DataTemplate DataType="p:StartPage"><p:StartView /></DataTemplate>
     <DataTemplate DataType="p:ScanningPage"><p:ScanningView /></DataTemplate>
     <DataTemplate DataType="p:OverviewPage"><p:OverviewView /></DataTemplate>
+    <DataTemplate DataType="p:FoldersPage"><p:FoldersView /></DataTemplate>
     <DataTemplate DataType="p:IssuesPage"><p:IssuesView /></DataTemplate>
     <DataTemplate DataType="p:SettingsPage"><p:SettingsView /></DataTemplate>
   </UserControl.DataTemplates>
@@ -76,10 +77,30 @@
                AutomationProperties.Name="{Binding Title}">
         <StackPanel Spacing="16">
           <TextBlock Classes="title wrap" Text="{Binding Title}" />
-          <TextBlock Classes="wrap" Text="{Binding Text}" />
+          <TextBlock Classes="wrap" Text="{Binding Text}" IsVisible="{Binding Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <ItemsControl ItemsSource="{Binding Notes}">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <Border Classes="strip warning">
+                  <DockPanel>
+                    <c:Icon Data="{StaticResource IconWarning}" />
+                    <TextBlock Classes="wrap" Text="{Binding}" />
+                  </DockPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Border Classes="strip" IsVisible="{Binding HasItems}" Padding="8">
+            <ListBox Classes="rows" ItemsSource="{Binding Items}" MaxHeight="180" AutomationProperties.Name="Items that are left alone">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="x:String"><TextBlock Classes="small wrap" Text="{Binding}" Margin="12,4" /></DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Border>
           <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,8,0,0">
-            <Button Name="No" Content="Cancel" Command="{Binding No}" IsCancel="True" />
-            <Button Classes="primary" Classes.danger="{Binding IsDangerous}" Content="{Binding Confirm}" Command="{Binding Yes}" />
+            <Button Name="No" Content="{Binding NoText}" Command="{Binding No}" IsCancel="True" />
+            <Button Classes="primary" Classes.danger="{Binding IsDangerous}" Content="{Binding Confirm}" Command="{Binding Yes}" IsVisible="{Binding CanConfirm}" />
           </StackPanel>
         </StackPanel>
       </c:Glass>

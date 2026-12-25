@@ -165,6 +165,10 @@ public sealed class StartPage(Shell shell) : Page(shell)
         }
     }
 
+    /// <summary>The access of an earlier scan when it is still allowed, otherwise the normal one.</summary>
+    public AccessMode GrantedLike(AccessMode mode) =>
+        _modes.Any(item => item.Info.Mode == mode && item.Info.State == AccessState.Granted) ? mode : AccessMode.Standard;
+
     private ModeItem? BestGranted() => _modes.LastOrDefault(mode => mode.Info.State == AccessState.Granted);
 
     private void UseModes(IReadOnlyList<AccessModeInfo> modes)

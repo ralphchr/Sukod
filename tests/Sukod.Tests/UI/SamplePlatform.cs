@@ -44,7 +44,7 @@ public sealed class SamplePlatform : IPlatform, IDisposable
 
     public IFileLister CreateLister(AccessMode mode) => Files;
 
-    public IFileRemover Remover => throw new NotSupportedException();
+    public IFileRemover Remover => Files;
 
     public ProtectedPaths ProtectedPaths { get; } = new([@"S:\Windows"], [@"S:\pagefile.sys"]);
 
@@ -60,7 +60,7 @@ public sealed class SamplePlatform : IPlatform, IDisposable
 }
 
 /// <summary>About 30,000 generated files with made-up names, always the same ones.</summary>
-public sealed class SampleDrive : IFileLister
+public sealed class SampleDrive : IFileLister, IFileRemover
 {
     private const long MB = 1L << 20;
     private const EntryFlags Protected = EntryFlags.Hidden | EntryFlags.System | EntryFlags.Protected;
@@ -104,6 +104,41 @@ public sealed class SampleDrive : IFileLister
     }
 
     public Stream OpenRead(string path) => throw new NotSupportedException();
+
+    /// <summary>False makes everything here permanent, as on Android.</summary>
+    public bool HasRecycleBin { get; set; } = true;
+
+    /// <summary>A path that refuses to be deleted.</summary>
+    public string? Locked { get; set; }
+
+    public bool CanRecycle(string path) => HasRecycleBin;
+
+    public void Recycle(string path)
+    {
+        Assert.True(HasRecycleBin);
+        TakeOut(path);
+        foreach (var inside in _folders.Keys.Where(folder => folder == path || folder.StartsWith(path + '\\')).ToArray())
+            _folders.Remove(inside);
+    }
+
+    public void DeletePermanently(string path, in NewEntry expected)
+    {
+        if (_folders.TryGetValue(path, out var content))
+        {
+            Assert.Empty(content);
+            _folders.Remove(path);
+        }
+
+        TakeOut(path);
+    }
+
+    private void TakeOut(string path)
+    {
+        if (path == Locked)
+            throw new IOException("The file is open.");
+        var cut = path.LastIndexOf('\\');
+        Assert.Equal(1, _folders[cut < 3 ? path[..3] : path[..cut]].RemoveAll(entry => entry.Name == path[(cut + 1)..]));
+    }
 
     private List<NewEntry> Folder(string path)
     {

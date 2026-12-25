@@ -178,6 +178,7 @@ public sealed class Shell : Observable
             Tabs.RemoveAt(Tabs.Count - 1);
         var overview = new OverviewPage(this, scan);
         Tabs.Add(new Tab("Overview", "IconOverview", overview));
+        Tabs.Add(new Tab("Folders", "IconFolders", new FoldersPage(this, scan)));
         Show(overview);
         Changed(nameof(Scan));
     }
