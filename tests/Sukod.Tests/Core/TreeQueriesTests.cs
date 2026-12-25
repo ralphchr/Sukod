@@ -30,15 +30,16 @@ public class TreeQueriesTests
     {
         var random = new Random(seed);
         EntryFlags[] flags =
-            [EntryFlags.None, EntryFlags.None, EntryFlags.None, EntryFlags.Hidden, EntryFlags.System, EntryFlags.HardLinkCopy];
+            [EntryFlags.None, EntryFlags.None, EntryFlags.None, EntryFlags.Hidden, EntryFlags.System,
+                EntryFlags.Hidden | EntryFlags.System | EntryFlags.Protected, EntryFlags.HardLinkCopy];
         string[] extensions = [".jpg", ".MP4", ".txt", ".zip", "", ".unknown"];
         var tree = new FileTree("/r");
         var folders = new Queue<int>([FileTree.Root]);
         for (var added = 0; folders.TryDequeue(out var folder) && added < 400; added++)
         {
             var entries = Enumerable.Range(0, random.Next(folder == FileTree.Root ? 6 : 0, 12)).Select(i => random.Next(3) == 0 || i == 0
-                ? Folder($"d{i}", flags[random.Next(5)])
-                : File($"f{i}{extensions[random.Next(6)]}", random.Next(1, 1 << random.Next(1, 30)), flags[random.Next(6)],
+                ? Folder($"d{i}", flags[random.Next(6)])
+                : File($"f{i}{extensions[random.Next(6)]}", random.Next(1, 1 << random.Next(1, 30)), flags[random.Next(7)],
                     random.Next(5) == 0 ? null : Now.AddDays(-random.Next(1000)))).ToArray();
             var first = tree.AddChildren(folder, entries);
             for (var i = 0; i < entries.Length; i++)
@@ -212,6 +213,31 @@ public class TreeQueriesTests
     }
 
     [Fact]
+    public void Attribute_rows_are_what_excluding_the_flag_removes()
+    {
+        for (var seed = 0; seed < 20; seed++)
+        {
+            var tree = RandomTree(seed);
+            // also ask inside a hidden folder, where everything counts as hidden
+            foreach (var folder in tree.Descendants(FileTree.Root).Where(tree.IsFolder).Prepend(FileTree.Root))
+            {
+                (long, long, long) Total(EntryFilter filter)
+                {
+                    var rows = TreeQueries.BySize(tree, filter, folder);
+                    return (rows.Sum(r => r.Files), rows.Sum(r => r.Size), rows.Sum(r => r.Allocated));
+                }
+
+                var all = Total(EntryFilter.Everything);
+                foreach (var row in TreeQueries.ByAttribute(tree, folder).Take(3))
+                {
+                    var left = Total(new EntryFilter { Exclude = Enum.Parse<EntryFlags>(row.Label) });
+                    Assert.Equal((all.Item1 - left.Item1, all.Item2 - left.Item2, all.Item3 - left.Item3), (row.Files, row.Size, row.Allocated));
+                }
+            }
+        }
+    }
+
+    [Fact]
     public void Attributes_can_overlap_and_count_links()
     {
         var tree = Flat(
@@ -219,11 +245,12 @@ public class TreeQueriesTests
             File("p", 10, EntryFlags.Hidden | EntryFlags.System | EntryFlags.Protected),
             File("c", 100, EntryFlags.CloudOnly),
             Folder("junction", EntryFlags.Link | EntryFlags.Hidden),
-            Folder("hidden folder", EntryFlags.Hidden),
+            File("link", 0, EntryFlags.Link),
+            Folder("folder", EntryFlags.CloudOnly),
             File("plain", 1000));
 
         Assert.Equal(
-            [("Hidden", 3L, 11L), ("System", 1L, 10L), ("Protected", 1L, 10L), ("Cloud only", 1L, 100L), ("Links", 1L, 0L)],
+            [("Hidden", 2L, 11L), ("System", 1L, 10L), ("Protected", 1L, 10L), ("Cloud only", 1L, 100L), ("Links", 2L, 0L)],
             TreeQueries.ByAttribute(tree).Select(r => (r.Label, r.Files, r.Size)));
     }
 }

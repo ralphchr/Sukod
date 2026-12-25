@@ -237,23 +237,45 @@ public static class TreeQueries
         return Rows(totals);
     }
 
-    /// <summary>Space used by hidden, system, protected, cloud-only and linked files. A file can be in several rows.</summary>
+    /// <summary>
+    /// Space used by hidden, system, protected, cloud-only and linked files. A file can be in several rows.
+    /// The first three also count everything inside such a folder, so each row is what excluding that flag removes.
+    /// </summary>
     public static IReadOnlyList<BreakdownRow> ByAttribute(FileTree tree, int folder = FileTree.Root)
     {
+        const EntryFlags passedOn = EntryFlags.Hidden | EntryFlags.System | EntryFlags.Protected;
         EntryFlags[] flags =
             [EntryFlags.Hidden, EntryFlags.System, EntryFlags.Protected, EntryFlags.CloudOnly, EntryFlags.Link];
         Total[] totals = [new("Hidden"), new("System"), new("Protected"), new("Cloud only"), new("Links")];
-        var walk = new TreeWalk(tree, EntryFilter.Everything, folder);
-        while (walk.Next(out var index))
+
+        var around = EntryFlags.None;
+        for (var i = folder; i != FileTree.Root; i = tree.Parent(i))
+            around |= tree.Flags(i) & passedOn;
+        var folders = new Stack<(int Folder, EntryFlags Around)>([(folder, around)]);
+        while (folders.TryPop(out var next))
         {
-            // most links are folders to the system, but they hold nothing and count as one item
-            if (!tree.Has(index, EntryFlags.Hidden | EntryFlags.System | EntryFlags.Protected | EntryFlags.CloudOnly | EntryFlags.Link)
-                || (tree.IsFolder(index) && !tree.Has(index, EntryFlags.Link)))
-                continue;
-            for (var i = 0; i < flags.Length; i++)
+            var (first, count) = tree.Children(next.Folder);
+            for (var index = first; index < first + count; index++)
             {
-                if (tree.Has(index, flags[i]))
-                    totals[i].Add(tree, index);
+                var own = tree.Flags(index);
+                if ((own & EntryFlags.Removed) != 0)
+                    continue;
+                if ((own & EntryFlags.Folder) != 0)
+                {
+                    folders.Push((index, next.Around | (own & passedOn)));
+                    // a link to a folder isn't a file, but it does belong in the row for links
+                    own &= EntryFlags.Link;
+                }
+                else
+                {
+                    own |= next.Around;
+                }
+
+                for (var i = 0; own != 0 && i < flags.Length; i++)
+                {
+                    if ((own & flags[i]) != 0)
+                        totals[i].Add(tree, index);
+                }
             }
         }
 

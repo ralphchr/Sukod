@@ -1,8 +1,11 @@
 using System.IO.Enumeration;
+using System.Runtime.Versioning;
 
 namespace Sukod.Core;
 
 /// <summary>Reads folders with the standard library only, so without sizes on disk and file ids.</summary>
+/// <remarks>Not for Android: there, the library reports a file whose details can't be read as empty, without an error.</remarks>
+[SupportedOSPlatform("windows")]
 public sealed class PortableLister : IFileLister
 {
     // recall on data access, recall on open and offline: opening any of these would start a download
@@ -41,7 +44,7 @@ public sealed class PortableLister : IFileLister
     /// <summary>Stops Windows from changing names that end with a dot or space, and lifts its path length limit.</summary>
     private static string ExactPath(string path)
     {
-        if (!OperatingSystem.IsWindows() || path.StartsWith(@"\\?\", StringComparison.Ordinal))
+        if (path.StartsWith(@"\\?\", StringComparison.Ordinal))
             return path;
         path = Path.IsPathFullyQualified(path) ? path.Replace('/', '\\') : Path.GetFullPath(path);
         return path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
@@ -65,25 +68,39 @@ public sealed class PortableLister : IFileLister
                 flags |= EntryFlags.Protected;
             if ((attributes & CloudOnly) != 0)
                 flags |= EntryFlags.CloudOnly;
-            if ((attributes & FileAttributes.ReparsePoint) != 0 && IsLink(ref entry, name))
-                flags |= EntryFlags.Link;
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+                flags |= LinkFlags(ref entry, name);
 
             var size = entry.IsDirectory ? 0 : entry.Length;
-            return new NewEntry(name, size, size, FileTree.ToSeconds(entry.LastWriteTimeUtc.UtcDateTime), flags);
+            return new NewEntry(name, size, size, Modified(ref entry, name), flags);
         }
 
-        // deduplicated and cloud files are reparse points too, but only links have a target
-        private bool IsLink(ref FileSystemEntry entry, string name)
+        private uint Modified(ref FileSystemEntry entry, string name)
         {
             try
             {
-                return entry.ToFileSystemInfo().LinkTarget is not null;
+                return FileTree.ToSeconds(entry.LastWriteTimeUtc.UtcDateTime);
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                issues.Add(new ScanIssue(Path.Join(folder, name), IssueReason.ReadError, "The file has an invalid date."));
+                return 0;
+            }
+        }
+
+        // deduplicated and cloud files are reparse points too, but only links have a target
+        private EntryFlags LinkFlags(ref FileSystemEntry entry, string name)
+        {
+            try
+            {
+                // unlike LinkTarget, this throws when the link can't be opened
+                return entry.ToFileSystemInfo().ResolveLinkTarget(returnFinalTarget: false) is null ? EntryFlags.None : EntryFlags.Link;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // when in doubt it counts as a link, because following one could lead anywhere
                 issues.Add(new ScanIssue(Path.Join(folder, name), ScanRun.ReasonOf(ex), ex.Message));
-                return true;
+                return entry.IsDirectory ? EntryFlags.Link | EntryFlags.Unreadable : EntryFlags.Link;
             }
         }
     }
