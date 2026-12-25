@@ -122,6 +122,99 @@ public sealed class ShellTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Place_without_a_known_size_says_so()
+    {
+        _platform.Locations = [new("N:\\", "Network drive", LocationKind.Drive, null), new("M:\\", "Media", LocationKind.Drive, new DriveUsage(100, 25))];
+        await Start.RefreshAsync();
+
+        Assert.Equal(["Size unknown", "25 B free, 75% full"], Start.Locations.Select(place => place.Details));
+    }
+
+    [AvaloniaFact]
+    public async Task Any_error_ends_the_scan_page_and_the_next_scan_works()
+    {
+        foreach (var error in new Exception[] { new InvalidOperationException("No access."), new OutOfMemoryException("Memory is full.") })
+        {
+            _platform.Failure = error;
+            await _shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);
+
+            Assert.Same(Start, _shell.Page);
+            Assert.Equal($"System drive couldn't be scanned. {error.Message}", _shell.Notice!.Text);
+            Assert.False(_shell.Back());
+        }
+
+        _platform.Failure = null;
+        await _shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);
+        Assert.IsType<OverviewPage>(_shell.Page);
+    }
+
+    [AvaloniaFact]
+    public async Task Clicking_scan_twice_asks_once_and_scans_once()
+    {
+        var answer = new TaskCompletionSource<AccessRequestResult>();
+        _platform.Ask = () => answer.Task;
+        await Start.RefreshAsync();
+
+        var first = Start.Locations[0].Scan();
+        await Start.Locations[1].Scan();
+        answer.SetResult(AccessRequestResult.Declined);
+        await first;
+
+        Assert.Single(_platform.Requests);
+        Assert.Equal(1, _platform.Scans);
+        Assert.Equal("System drive", _shell.Scan!.Name);
+    }
+
+    [AvaloniaFact]
+    public async Task Scanning_again_during_a_scan_shows_the_running_one()
+    {
+        using var gate = new ManualResetEventSlim();
+        using var platform = new SamplePlatform { Files = new SampleDrive { Gate = gate } };
+        var shell = new Shell(platform);
+        await shell.Start.RefreshAsync();
+        gate.Set();
+        await shell.Start.Locations[0].Scan();
+        var overview = Assert.IsType<OverviewPage>(shell.Page);
+
+        gate.Reset();
+        var scan = overview.ScanAgain();
+        var running = Assert.IsType<ScanningPage>(shell.Page);
+        shell.Show(overview);
+        await overview.ScanAgain();
+        Assert.Same(running, shell.Page);
+        shell.Show(overview);
+        await shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);
+        Assert.Same(running, shell.Page);
+
+        Assert.True(shell.Back());
+        await scan;
+        Assert.Equal(2, platform.Scans);
+        Assert.Equal(2, platform.Requests.Count);
+        Assert.True(shell.IsCancelled);
+    }
+
+    [AvaloniaFact]
+    public async Task Failed_access_request_gives_a_message_and_can_be_tried_again()
+    {
+        _platform.Ask = () => throw new InvalidOperationException("The prompt is missing.");
+        await Start.RefreshAsync();
+        await Start.Locations[0].Scan();
+        Assert.Equal("Sukod couldn't ask for access. The prompt is missing.", _shell.Notice!.Text);
+        Assert.Same(Start, _shell.Page);
+
+        _shell.Notice = null;
+        _platform.Modes = [new(AccessMode.Standard, "All files access", AccessState.NeedsApproval, "")];
+        await Start.RefreshAsync();
+        await Start.Allow();
+        Assert.NotNull(_shell.Notice);
+
+        _platform.Ask = null;
+        await Start.Allow();
+        Assert.Equal("Access is still off. Sukod can't scan without it.", _shell.Notice!.Text);
+        Assert.Equal(3, _platform.Requests.Count);
+    }
+
+    [AvaloniaFact]
     public async Task Cancelled_scan_shows_what_was_found_and_says_so()
     {
         using var gate = new ManualResetEventSlim();
@@ -129,7 +222,8 @@ public sealed class ShellTests : IDisposable
         var shell = new Shell(platform);
         await shell.Start.RefreshAsync();
 
-        var scan = shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);
+        // a folder, so there is no drive usage to compare with
+        var scan = shell.ScanAsync(@"S:\Photos", "Photos", AccessMode.Standard);
         var scanning = Assert.IsType<ScanningPage>(shell.Page);
         shell.OpenSettings();
         Assert.True(shell.Back());
@@ -141,6 +235,9 @@ public sealed class ShellTests : IDisposable
         Assert.True(shell.IsCancelled);
         Assert.Equal("Limited, cancelled", shell.AccessText);
         var overview = Assert.IsType<OverviewPage>(shell.Page);
+        Assert.False(overview.HasUsage);
+        Assert.False(overview.HasIssues);
+        Assert.Contains("cancelled", overview.IssueText);
         Assert.False(overview.KnowsUnaccounted);
         Assert.Contains("cancelled", overview.UnaccountedText);
     }
@@ -156,6 +253,8 @@ public sealed class ShellTests : IDisposable
         Assert.Equal(tree.Size(FileTree.Root), overview.Total);
         Assert.InRange(overview.HiddenSize, overview.Attributes.Max(row => row.Size), overview.Total);
         Assert.Equal(2, overview.IssueCount);
+        Assert.Equal(tree.FileCount(FileTree.Root), TreeQueries.ByCategory(tree, EntryFilter.Everything).Sum(row => row.Files));
+        Assert.Equal(overview.Total, overview.Types.Sum(row => row.Size));
 
         overview.ShowIssues();
         var issues = Assert.IsType<IssuesPage>(_shell.Page);

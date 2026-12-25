@@ -156,7 +156,8 @@ internal sealed class ScanRun(ScanRequest request, IProgress<ScanProgress>? prog
             if ((entry.Flags & EntryFlags.Folder) != 0)
             {
                 _folders++;
-                if ((entry.Flags & EntryFlags.Link) == 0)
+                // without details, a folder could just as well be a link
+                if ((entry.Flags & (EntryFlags.Link | EntryFlags.Unreadable)) == 0)
                     _waiting.Push((first + i, path));
                 continue;
             }
@@ -173,20 +174,40 @@ internal sealed class ScanRun(ScanRequest request, IProgress<ScanProgress>? prog
     /// <summary>Counts the name whose path sorts first, because which one a worker saw first is chance.</summary>
     private void SettleHardLinks()
     {
-        var counted = new Dictionary<int, (int Index, string Path)>();
+        var counted = new Dictionary<int, int>();
         foreach (var (first, other) in _hardLinks)
         {
-            if (!counted.TryGetValue(first, out var best))
-                best = (first, _tree.FullPath(first));
-            var next = (Index: other, Path: _tree.FullPath(other));
-            if (string.CompareOrdinal(next.Path, best.Path) < 0)
-                (best, next) = (next, best);
-            _tree.AddFlags(next.Index, EntryFlags.HardLinkCopy);
-            counted[first] = best;
+            var best = counted.GetValueOrDefault(first, first);
+            var (winner, loser) = SortsBefore(other, best) ? (other, best) : (best, other);
+            _tree.AddFlags(loser, EntryFlags.HardLinkCopy);
+            counted[first] = winner;
         }
 
-        foreach (var (index, _) in counted.Values)
+        foreach (var index in counted.Values)
             _tree.AddFlags(index, EntryFlags.HardLinked);
+    }
+
+    /// <summary>
+    /// Compares two full paths by the first part that differs. A scan can have a million hard links, and putting
+    /// all those paths together would take longer than a cancel may.
+    /// </summary>
+    private bool SortsBefore(int a, int b)
+    {
+        var (fileA, fileB) = (a, b);
+        var (partA, partB) = (a, b);
+        while (a != b)
+        {
+            // a parent always has the lower index, so this stops at the folder both are in
+            if (a > b)
+                (partA, a) = (a, _tree.Parent(a));
+            else
+                (partB, b) = (b, _tree.Parent(b));
+        }
+
+        return string.CompareOrdinal(Part(partA, fileA), Part(partB, fileB)) < 0;
+
+        // "a\x" sorts after "a b", so the separator behind a folder counts too
+        string Part(int part, int file) => part == file ? _tree.Name(part) : _tree.Name(part) + _tree.Separator;
     }
 
     private void WakeAll()

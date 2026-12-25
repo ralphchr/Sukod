@@ -34,9 +34,7 @@
           <c:Icon Width="24" Height="24" Data="{Binding Icon, Converter={x:Static c:Icon.FromKey}}" />
           <StackPanel Grid.Column="1">
             <TextBlock Classes="title cut" Text="{Binding Name}" />
-            <TextBlock Classes="soft cut">
-              <Run Text="{Binding FreeText, Mode=OneWay}" /><Run Text=", " /><Run Text="{Binding ShareText, Mode=OneWay}" />
-            </TextBlock>
+            <TextBlock Classes="soft cut" Text="{Binding Details}" />
           </StackPanel>
           <Button Grid.Column="2" Classes="primary" Content="Scan" Command="{Binding Scan}" IsVisible="{Binding CanScan}"
                   AutomationProperties.Name="{Binding ScanLabel}" />
@@ -57,7 +55,7 @@
             </StackPanel>
           </Button>
         </StackPanel>
-        <TextBlock Classes="heading wrap" Text="Choose what to scan" VerticalAlignment="Center" />
+        <TextBlock Classes="heading wrap" Text="{Binding Title}" VerticalAlignment="Center" />
       </DockPanel>
 
       <Border Classes="card" DataContext="{Binding Missing}" IsVisible="{Binding Converter={x:Static ObjectConverters.IsNotNull}}" x:DataType="core:AccessModeInfo">

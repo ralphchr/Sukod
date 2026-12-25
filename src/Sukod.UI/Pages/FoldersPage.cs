@@ -23,7 +23,7 @@ public sealed class FoldersPage : Page
 
     public FileTree Tree => _scan.Tree;
 
-    public string Title => _scan.Name;
+    public override string Title => _scan.Name;
 
     public string Summary => $"{ByteSize.Format(Tree.Size(FileTree.Root))} in {Texts.Files(Tree.FileCount(FileTree.Root))}";
 

@@ -23,13 +23,17 @@ public sealed record BlockedItem(int Index, DeletionBlock Reason);
 /// <param name="Items">Entries to delete. An entry inside another selected folder is left out, so nothing counts twice.</param>
 /// <param name="PermanentItems">The part of <paramref name="Items"/> that can't go to the Recycle Bin.</param>
 /// <param name="HiddenOrSystemFiles">Files that need the extra warning.</param>
+/// <param name="CloudOnlyFiles">Files that are only stored online. Deleting them here also removes them there.</param>
+/// <param name="CloudOnlySize">Logical size of those files, as in <paramref name="TotalSize"/>.</param>
 public sealed record DeletionPlan(
     IReadOnlyList<int> Items,
     IReadOnlyList<BlockedItem> Blocked,
     IReadOnlyList<int> PermanentItems,
     int FileCount,
     long TotalSize,
-    int HiddenOrSystemFiles);
+    int HiddenOrSystemFiles,
+    int CloudOnlyFiles,
+    long CloudOnlySize);
 
 /// <param name="Deleted">
 /// Everything that is gone, also when its folder could only be deleted in part. What is inside a deleted folder is left out.
@@ -40,7 +44,9 @@ public sealed record DeletionPlan(
 /// </param>
 /// <param name="RecycledSize">
 /// Size on disk of files moved to the Recycle Bin, with the same rule. They free nothing until the bin is emptied.
+/// Files that are gone after an error while recycling count as permanently deleted.
 /// </param>
+/// <param name="Failed">Can also hold an item from <paramref name="Deleted"/>, when it is gone but not in the Recycle Bin.</param>
 /// <param name="Cancelled">Stopped by the user between two entries. What was deleted before that is in <paramref name="Deleted"/>.</param>
 public sealed record DeletionReport(
     IReadOnlyList<int> Deleted, IReadOnlyList<ScanIssue> Failed, long FreedSize, long RecycledSize, bool Cancelled);
@@ -84,9 +90,12 @@ public static class Deletion
             blocked.Add(new BlockedItem(kept, DeletionBlock.LastCopy));
         }
 
+        var cloudOnly = items.SelectMany(item => tree.IsFolder(item) ? tree.Descendants(item) : [item])
+            .Where(index => !tree.IsFolder(index) && tree.Has(index, EntryFlags.CloudOnly)).ToList();
         return new DeletionPlan(
             [.. items], blocked, [.. items.Where(item => !platform.Remover.CanRecycle(tree.FullPath(item)))],
-            items.Sum(tree.FileCount), items.Sum(tree.Size), items.Sum(item => HiddenOrSystemFiles(tree, item)));
+            items.Sum(tree.FileCount), items.Sum(tree.Size), items.Sum(item => HiddenOrSystemFiles(tree, item)),
+            cloudOnly.Count, cloudOnly.Sum(tree.Size));
     }
 
     /// <summary>

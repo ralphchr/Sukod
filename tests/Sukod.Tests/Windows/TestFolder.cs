@@ -13,6 +13,7 @@ public sealed class TestFolder : IDisposable
     public string File(string name, int size = 0, FileAttributes attributes = FileAttributes.Normal)
     {
         var path = this[name];
+        Directory.CreateDirectory(@"\\?\" + path[..path.LastIndexOf('\\')]);
         System.IO.File.WriteAllBytes(@"\\?\" + path, new byte[size]);
         System.IO.File.SetAttributes(@"\\?\" + path, attributes);
         return path;
@@ -28,11 +29,13 @@ public sealed class TestFolder : IDisposable
 
     public void HardLink(string name, string target) => Run("cmd", "/c", "mklink", "/H", this[name], target);
 
-    public static void Run(string program, params string[] arguments)
+    public static void Run(string program, params string[] arguments) => Assert.True(TryRun(program, arguments));
+
+    public static bool TryRun(string program, params string[] arguments)
     {
         using var process = Process.Start(new ProcessStartInfo(program, arguments) { CreateNoWindow = true })!;
         process.WaitForExit();
-        Assert.Equal(0, process.ExitCode);
+        return process.ExitCode == 0;
     }
 
     public void Dispose()
@@ -42,7 +45,7 @@ public sealed class TestFolder : IDisposable
     }
 
     // Directory.Delete can't remove junctions below a \\?\ path without administrator rights
-    private static void Delete(DirectoryInfo folder)
+    internal static void Delete(DirectoryInfo folder)
     {
         foreach (var item in folder.EnumerateFileSystemInfos())
         {
