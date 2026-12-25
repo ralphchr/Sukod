@@ -297,6 +297,22 @@ public class DeletionTests
         Assert.Equal(IssueReason.AccessDenied, Assert.Single(report.Failed).Reason);
     }
 
+    [Theory]
+    [InlineData("/storage/emulated/0")]
+    [InlineData("//localhost/C$")]
+    public async Task Paths_of_the_other_system_are_refused(string root)
+    {
+        // Windows would read these as C:\storage and as a network share
+        var tree = new FileTree(root);
+        var file = tree.AddChildren(FileTree.Root, [new NewEntry("file", 0, 0, 0, EntryFlags.None)]);
+        tree.Complete();
+
+        var report = await Execute(tree, new DeletionPlan([file], [], [], 1, 0, 0));
+
+        Assert.Empty(_disk.Log);
+        Assert.Single(report.Failed);
+    }
+
     private static DuplicateGroup Group(FileTree tree, params string[] names) =>
         new(tree.Size(Find(tree, names[0])), [.. names.Select(name => Find(tree, name))]);
 

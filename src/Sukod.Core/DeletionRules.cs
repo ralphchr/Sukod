@@ -3,22 +3,32 @@ namespace Sukod.Core;
 /// <summary>Decides what must never be deleted. Names that Windows could mix up count as the same.</summary>
 internal sealed class DeletionRules
 {
+    private static readonly string[] DevicePrefixes = [@"\\?\", @"\\.\", @"\??\"];
     private static readonly string[] MemoryFiles = ["pagefile.sys", "hiberfil.sys", "swapfile.sys"];
 
     private readonly FileTree _tree;
     private readonly bool _windows;
-    private readonly string _realRoot;
+    private readonly bool _isNetwork;
+    private readonly string? _realRoot;
     private readonly (string Path, DeletionBlock Reason)[] _rules;
 
     public DeletionRules(FileTree tree, ProtectedPaths rules)
     {
         _tree = tree;
         _windows = tree.Separator == '\\';
-        _realRoot = Real(tree.RootPath);
+        // checked first, because asking for the real path of a server that is off can take very long
+        _isNetwork = IsNetwork(tree.RootPath);
+        if (!_isNetwork)
+        {
+            _realRoot = Real(tree.RootPath);
+            _isNetwork = _realRoot is not null && IsNetwork(_realRoot);
+        }
+
+        // a protected folder can have been moved to another drive with a link
         _rules =
         [
-            .. rules.Files.Select(Canonical).Select(path => (path, IsMemoryFile(path) ? DeletionBlock.MemoryFile : DeletionBlock.BootFile)),
-            .. rules.Folders.Select(path => (Canonical(path), DeletionBlock.SystemFolder)),
+            .. rules.Files.SelectMany(BothPaths).Select(path => (path, IsMemoryFile(path) ? DeletionBlock.MemoryFile : DeletionBlock.BootFile)),
+            .. rules.Folders.SelectMany(BothPaths).Select(path => (path, DeletionBlock.SystemFolder)),
         ];
     }
 
@@ -26,8 +36,12 @@ internal sealed class DeletionRules
     {
         if (index == FileTree.Root)
             return DeletionBlock.ScanRoot;
+        if (_isNetwork)
+            return DeletionBlock.NetworkPath;
+        if (_realRoot is null)
+            return DeletionBlock.UnknownContent;
 
-        // a scan can start at a link or short name for a system folder, so both paths count
+        // a scan can start at another path of a system folder, so both paths count
         foreach (var root in new[] { _tree.RootPath, _realRoot })
         {
             var block = CheckPath(Canonical(PathFrom(root, index)));
@@ -45,8 +59,11 @@ internal sealed class DeletionRules
     /// <summary>False when a folder on the way to this entry was replaced by a link since the scan.</summary>
     public bool IsInPlace(int index)
     {
+        // paths of a phone mean something else on Windows, and the other way around
+        if (_windows != OperatingSystem.IsWindows() || _realRoot is null)
+            return false;
         var parent = _tree.Parent(index);
-        return Canonical(Real(_tree.FullPath(parent))) == Canonical(PathFrom(_realRoot, parent));
+        return Real(_tree.FullPath(parent)) is { } real && Canonical(real) == Canonical(PathFrom(_realRoot, parent));
     }
 
     private DeletionBlock CheckFlags(int index)
@@ -71,15 +88,31 @@ internal sealed class DeletionRules
     /// <summary>Windows keeps these at the top of any drive it likes, also without a rule.</summary>
     private bool IsMemoryFile(string path)
     {
+        var parts = path.Trim(_tree.Separator).Split(_tree.Separator);
+        return _windows && parts.Length == 2 && MemoryFiles.Contains(parts[1], StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>True for \\server\share and for drive letters connected to one.</summary>
+    private bool IsNetwork(string path)
+    {
         if (!_windows)
             return false;
-        var parts = path.Trim('\\').Split('\\');
-        var isVolume = parts[0].EndsWith(':') || parts[0].StartsWith("Volume{", StringComparison.OrdinalIgnoreCase);
-        return parts.Length == (isVolume ? 2 : 3) && MemoryFiles.Contains(parts[^1], StringComparer.OrdinalIgnoreCase);
+        path = path.Replace('/', '\\');
+        var plain = WithoutPrefix(path);
+        if (plain.Length < path.Length ? plain.StartsWith(@"UNC\", StringComparison.OrdinalIgnoreCase) : path.StartsWith(@"\\", StringComparison.Ordinal))
+            return true;
+        return plain.Length > 1 && char.IsAsciiLetter(plain[0]) && plain[1] == ':'
+            && OperatingSystem.IsWindows() && new DriveInfo(plain[..1]).DriveType == DriveType.Network;
     }
+
+    private static string WithoutPrefix(string path) =>
+        DevicePrefixes.Any(prefix => path.StartsWith(prefix, StringComparison.Ordinal)) ? path[4..] : path;
 
     private string PathFrom(string root, int index) =>
         root + _tree.Separator + _tree.FullPath(index)[_tree.RootPath.Length..];
+
+    private IEnumerable<string> BothPaths(string path) =>
+        new[] { path, Real(path) ?? path }.Select(Canonical).Distinct();
 
     /// <summary>
     /// One spelling per path, between separators so that C:\Windows never matches C:\Windows2.
@@ -88,17 +121,7 @@ internal sealed class DeletionRules
     private string Canonical(string path)
     {
         if (_windows)
-        {
-            path = path.Replace('/', '\\');
-            foreach (var prefix in new[] { @"\\?\UNC\", @"\\?\", @"\\.\", @"\??\" })
-            {
-                if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                {
-                    path = path[prefix.Length..];
-                    break;
-                }
-            }
-        }
+            path = WithoutPrefix(path.Replace('/', '\\'));
 
         var parts = new List<string>();
         foreach (var part in path.Split(_tree.Separator))
@@ -120,16 +143,17 @@ internal sealed class DeletionRules
         return parts.Count == 0 ? $"{_tree.Separator}" : $"{_tree.Separator}{string.Join(_tree.Separator, parts)}{_tree.Separator}";
     }
 
-    /// <summary>The path with short names written out and all links on the way followed.</summary>
-    /// <remarks>shortcut: drives made with subst and network paths to this PC stay as they are.</remarks>
-    private string Real(string path)
+    /// <summary>The path after following everything that leads somewhere else, or null when the system can't tell.</summary>
+    private string? Real(string path)
     {
         // a tree from the other system, for example a saved phone scan opened on Windows
         if (_windows != OperatingSystem.IsWindows())
             return path;
-        if (_windows && path.Contains('~'))
-            path = Path.GetFullPath(path);
+        return OperatingSystem.IsWindows() ? WindowsPath.Real(path) : FollowLinks(path);
+    }
 
+    private static string? FollowLinks(string path)
+    {
         // links can point to each other in circles
         for (var hops = 0; hops < 40; hops++)
         {
@@ -137,31 +161,28 @@ internal sealed class DeletionRules
             string? target = null;
             while (target is null && !string.IsNullOrEmpty(link))
             {
-                target = TargetOf(link);
+                try
+                {
+                    target = new DirectoryInfo(link).ResolveLinkTarget(returnFinalTarget: false)?.FullName;
+                }
+                catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+                {
+                    // nothing can be deleted at a path that doesn't exist
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    return null;
+                }
+
                 if (target is null)
                     link = Path.GetDirectoryName(link);
             }
 
             if (target is null)
-                break;
-            path = Path.Join(target, path[link!.Length..].TrimStart(_tree.Separator));
+                return path;
+            path = Path.Join(target, path[link!.Length..].TrimStart('/'));
         }
 
-        return path;
-    }
-
-    private string? TargetOf(string path)
-    {
-        // without this prefix Windows would look at "name" instead of "name."
-        if (_windows && !path.StartsWith(@"\\", StringComparison.Ordinal))
-            path = @"\\?\" + path;
-        try
-        {
-            return new DirectoryInfo(path).ResolveLinkTarget(returnFinalTarget: false)?.FullName;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
+        return null;
     }
 }
