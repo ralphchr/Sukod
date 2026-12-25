@@ -20,11 +20,11 @@ public sealed unsafe class WindowsLister : IFileLister
     private const int LastWriteTime = 24, EndOfFile = 40, AllocationSize = 48, Attributes = 56, NameLength = 60, EaSize = 64;
 
     /// <summary>The same listing with and without file ids. Not every file system knows the first ones.</summary>
-    internal static readonly (int Class, int TagAt, int IdAt, int NameAt)[] Layouts =
+    private static readonly (int Class, int TagAt, int IdAt, int NameAt)[] Layouts =
     [
-        (19, 68, 72, 88), // FILE_ID_EXTD_DIR_INFO
-        (10, EaSize, 96, 104), // FILE_ID_BOTH_DIR_INFO
-        (14, EaSize, -1, 68), // FILE_FULL_DIR_INFO
+        (60, 68, 72, 88), // FILE_ID_EXTD_DIR_INFORMATION
+        (37, EaSize, 96, 104), // FILE_ID_BOTH_DIR_INFORMATION
+        (2, EaSize, -1, 68), // FILE_FULL_DIR_INFORMATION
     ];
 
     // without this, Windows may hide from us that a file is only stored online
@@ -35,45 +35,35 @@ public sealed unsafe class WindowsLister : IFileLister
 
     public bool ReportsSizeOnDisk => true;
 
-    public void List(string folder, List<NewEntry> entries, List<ScanIssue> issues, CancellationToken cancel)
+    public void List(string folder, List<NewEntry> entries, List<ScanIssue> issues, CancellationToken cancel) =>
+        Query(folder, null, entries, issues, cancel);
+
+    public NewEntry? Read(string folder, string name, CancellationToken cancel)
     {
-        cancel.ThrowIfCancellationRequested();
-        using var handle = CreateFile(
-            LongPath(folder), FILE_LIST_DIRECTORY, FILE_SHARE_ALL, 0, OPEN_EXISTING,
-            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_NO_RECALL, 0);
-        if (handle.IsInvalid)
-            throw Failure(Marshal.GetLastPInvokeError(), folder);
-
-        var buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
-        try
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        var found = new List<NewEntry>();
+        // Windows would take these characters as wildcards
+        if (!name.AsSpan().ContainsAny("*?<>\""))
         {
-            var layout = FirstLayout;
-            var started = false;
-            fixed (byte* data = buffer)
-            {
-                while (true)
-                {
-                    cancel.ThrowIfCancellationRequested();
-                    if (GetFileInformationByHandleEx(handle, Layouts[layout].Class, data, BufferSize))
-                    {
-                        started = true;
-                        Read(data, layout, folder, entries, issues);
-                        continue;
-                    }
+            Query(folder, name, found, [], cancel);
+            if (found.Count == 0)
+                return null;
+        }
 
-                    var error = Marshal.GetLastPInvokeError();
-                    if (error == ERROR_NO_MORE_FILES || (!started && error == ERROR_FILE_NOT_FOUND))
-                        return;
-                    if (started || layout == Layouts.Length - 1 || !IsUnsupported(error))
-                        throw Failure(error, folder);
-                    layout++;
-                }
-            }
-        }
-        finally
+        if (!found.Any(entry => entry.Name == name))
         {
-            ArrayPool<byte>.Shared.Return(buffer);
+            // a short name or other letter case matched, and only the whole list tells if the exact name is there too
+            found.Clear();
+            Query(folder, null, found, [], cancel);
         }
+
+        foreach (var entry in found)
+        {
+            if (entry.Name == name)
+                return entry;
+        }
+
+        return null;
     }
 
     public Stream OpenRead(string path)
@@ -99,6 +89,58 @@ public sealed unsafe class WindowsLister : IFileLister
         throw Failure(error, path);
     }
 
+    /// <param name="name">Only this entry, or null for all.</param>
+    private void Query(
+        string folder, string? name, List<NewEntry> entries, List<ScanIssue> issues, CancellationToken cancel)
+    {
+        cancel.ThrowIfCancellationRequested();
+        using var handle = CreateFile(
+            LongPath(folder), FILE_LIST_DIRECTORY, FILE_SHARE_ALL, 0, OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_NO_RECALL, 0);
+        if (handle.IsInvalid)
+        {
+            var error = Marshal.GetLastPInvokeError();
+            throw Failure(error == ERROR_FILE_NOT_FOUND ? ERROR_PATH_NOT_FOUND : error, folder);
+        }
+
+        var buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
+        try
+        {
+            var layout = FirstLayout;
+            var started = false;
+            var outcome = stackalloc nint[2]; // required, but the return value says it all
+            fixed (byte* data = buffer)
+            fixed (char* filterText = name)
+            {
+                var filter = new UNICODE_STRING { Length = (ushort)(2 * name?.Length ?? 0), Buffer = filterText };
+                filter.MaximumLength = filter.Length;
+                while (true)
+                {
+                    cancel.ThrowIfCancellationRequested();
+                    var status = NtQueryDirectoryFile(
+                        handle, 0, 0, 0, outcome, data, BufferSize, Layouts[layout].Class, 0, name is null ? null : &filter, 0);
+                    if (status >= 0)
+                    {
+                        started = true;
+                        Read(data, layout, folder, entries, issues);
+                        continue;
+                    }
+
+                    var error = RtlNtStatusToDosError(status);
+                    if (error == ERROR_NO_MORE_FILES || (!started && error == ERROR_FILE_NOT_FOUND))
+                        return;
+                    if (started || layout == Layouts.Length - 1 || !IsUnsupported(error))
+                        throw Failure(error, folder);
+                    layout++;
+                }
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
     /// <summary>The \\?\ form: no length limit, and names ending in dots or spaces stay as they are.</summary>
     internal static string LongPath(string path) =>
         path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path
@@ -121,18 +163,14 @@ public sealed unsafe class WindowsLister : IFileLister
                 var allocated = isFolder ? 0 : *(long*)(item + AllocationSize);
                 if (allocated == 0 && size > 0 && (attributes & FILE_ATTRIBUTE_SPARSE_FILE) == 0 && !IsCloudOnly(attributes))
                     allocated = MeasureAllocated(Path.Join(folder, name), size);
-                var written = *(long*)(item + LastWriteTime);
-                if (written is < 0 or > LastValidTime)
-                {
+                if (!TryGetSeconds(*(long*)(item + LastWriteTime), out var modified))
                     issues.Add(new ScanIssue(Path.Join(folder, name), IssueReason.ReadError, "The file has an invalid date."));
-                    written = 0;
-                }
 
                 entries.Add(new NewEntry(
                     name,
                     size,
                     allocated,
-                    FileTree.ToSeconds(DateTime.FromFileTimeUtc(written)),
+                    modified,
                     flags,
                     layout switch
                     {
@@ -157,7 +195,15 @@ public sealed unsafe class WindowsLister : IFileLister
         return low == INVALID_FILE_SIZE && Marshal.GetLastPInvokeError() != ERROR_SUCCESS ? size : (long)high << 32 | low;
     }
 
-    private static EntryFlags ToFlags(uint attributes, uint tag)
+    /// <summary>False, and 0 seconds, for dates that no calendar has. They do occur on real disks.</summary>
+    internal static bool TryGetSeconds(long fileTime, out uint seconds)
+    {
+        var valid = fileTime is >= 0 and <= LastValidTime;
+        seconds = valid ? FileTree.ToSeconds(DateTime.FromFileTimeUtc(fileTime)) : 0;
+        return valid;
+    }
+
+    internal static EntryFlags ToFlags(uint attributes, uint tag)
     {
         var flags = EntryFlags.None;
         if ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
@@ -185,7 +231,7 @@ public sealed unsafe class WindowsLister : IFileLister
     private static bool IsUnsupported(int error) =>
         error is ERROR_INVALID_FUNCTION or ERROR_NOT_SUPPORTED or ERROR_INVALID_PARAMETER or ERROR_INVALID_LEVEL;
 
-    private static Exception Failure(int error, string path)
+    internal static Exception Failure(int error, string path)
     {
         var message = $"{Marshal.GetPInvokeErrorMessage(error)} ({error})";
         return error switch
