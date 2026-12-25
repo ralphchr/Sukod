@@ -124,7 +124,7 @@ public sealed class StartPage(Shell shell) : Page(shell)
         var folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Choose a folder to scan" });
         if (folders is not [var folder, ..])
             return;
-        if (folder.TryGetLocalPath() is { } path)
+        if (PickedFolder.PathOf(folder, _locations.Select(item => item.Place)) is { } path)
             await ScanAsync(path, folder.Name.Length == 0 ? path : folder.Name);
         else
             Shell.Notice = new Notice("This folder isn't stored on the device, so it can't be scanned.");
@@ -261,11 +261,13 @@ public class LocationItem(StartPage page, ScanLocation place)
 
     public double Share => Place.Usage is { } usage ? Texts.Share(usage.Used, usage.Total) : 0;
 
-    public string OfTotal => Place.Usage is { } usage ? $"used of {ByteSize.Format(usage.Total)}" : "Size unknown";
+    public string OfTotal => Place.Usage is { } usage ? $"used of {ByteSize.Format(usage.Total)}" : "";
 
-    public string FreeText => Place.Usage is { } usage ? $"{ByteSize.Format(usage.Free)} free" : "";
+    public string FreeText => Place.Usage is { } usage ? $"{ByteSize.Format(usage.Free)} free" : "Size unknown";
 
     public string ShareText => $"{Texts.Percent(Share)} full";
+
+    public string Details => HasUsage ? $"{FreeText}, {ShareText}" : FreeText;
 
     public string ScanLabel => $"Scan {Name}";
 

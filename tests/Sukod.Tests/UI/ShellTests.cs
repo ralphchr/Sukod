@@ -122,6 +122,15 @@ public sealed class ShellTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Place_without_a_known_size_says_so()
+    {
+        _platform.Locations = [new("N:\\", "Network drive", LocationKind.Drive, null), new("M:\\", "Media", LocationKind.Drive, new DriveUsage(100, 25))];
+        await Start.RefreshAsync();
+
+        Assert.Equal(["Size unknown", "25 B free, 75% full"], Start.Locations.Select(place => place.Details));
+    }
+
+    [AvaloniaFact]
     public async Task Any_error_ends_the_scan_page_and_the_next_scan_works()
     {
         foreach (var error in new Exception[] { new InvalidOperationException("No access."), new OutOfMemoryException("Memory is full.") })

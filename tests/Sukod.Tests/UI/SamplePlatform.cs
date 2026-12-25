@@ -36,7 +36,9 @@ public sealed class SamplePlatform : IPlatform, IDisposable
 
     public string? StartupScanPath { get; set; }
 
-    public IReadOnlyList<ScanLocation> GetLocations(AccessMode mode) =>
+    public IReadOnlyList<ScanLocation> GetLocations(AccessMode mode) => Locations;
+
+    public IReadOnlyList<ScanLocation> Locations { get; set; } =
     [
         new(Drive, "System drive", LocationKind.Drive, new DriveUsage(953 * GB, 407 * GB)),
         new(@"M:\", "Media", LocationKind.Drive, new DriveUsage(1863 * GB, 1210 * GB)),
