@@ -14,7 +14,7 @@ internal sealed class DuplicateRun(
     private bool _cancelled;
     private bool _closed;
 
-    public async Task<DuplicateResult> RunAsync()
+    public DuplicateResult Run()
     {
         _total = tree.FileCount(FileTree.Root);
         Report();
@@ -22,7 +22,7 @@ internal sealed class DuplicateRun(
 
         var groups = new List<DuplicateGroup>();
         var unsure = new List<int>();
-        foreach (var alike in await MatchAsync(DuplicateStage.PartialHash, files).ConfigureAwait(false))
+        foreach (var alike in Match(DuplicateStage.PartialHash, files))
         {
             if (tree.Size(alike[0]) <= ContentHash.SmallFile)
                 groups.Add(new DuplicateGroup(tree.Size(alike[0]), alike));
@@ -32,7 +32,7 @@ internal sealed class DuplicateRun(
 
         // the biggest first, so stopping early still gives the most useful groups
         unsure.Sort((a, b) => tree.Size(b).CompareTo(tree.Size(a)));
-        foreach (var same in await MatchAsync(DuplicateStage.FullHash, unsure).ConfigureAwait(false))
+        foreach (var same in Match(DuplicateStage.FullHash, unsure))
             groups.Add(new DuplicateGroup(tree.Size(same[0]), same));
 
         groups.Sort((a, b) => b.Wasted.CompareTo(a.Wasted));
@@ -69,14 +69,14 @@ internal sealed class DuplicateRun(
     }
 
     /// <summary>Hashes the files and returns those with the same size and hash together.</summary>
-    private async Task<IEnumerable<List<int>>> MatchAsync(DuplicateStage stage, List<int> files)
+    private IEnumerable<List<int>> Match(DuplicateStage stage, List<int> files)
     {
         lock (_gate)
             (_stage, _done, _total) = (stage, 0, files.Count);
 
         var hashes = new ContentHash?[files.Count];
         var next = -1;
-        await Workers.RunAsync(Threads, Work, Report, cancel).ConfigureAwait(false);
+        Workers.Run(Threads, Work, Report, cancel);
         Report();
 
         lock (_gate)

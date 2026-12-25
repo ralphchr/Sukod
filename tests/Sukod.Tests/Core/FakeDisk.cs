@@ -20,6 +20,12 @@ public sealed class FakeDisk : FakePlatform, IFileLister, IFileRemover
     /// <summary>Runs before each deletion. Can change the disk or throw.</summary>
     public Action<string>? BeforeDelete { get; set; }
 
+    /// <summary>Runs when a file was opened for reading, which still sees the old content.</summary>
+    public Action<string>? AfterOpen { get; set; }
+
+    /// <summary>Runs before a folder is listed.</summary>
+    public Action<string>? BeforeList { get; set; }
+
     public string[] Names => [.. _items.Keys];
 
     public void File(string name, string content = "x", EntryFlags flags = 0, uint modified = 1000, UInt128 id = default)
@@ -60,8 +66,9 @@ public sealed class FakeDisk : FakePlatform, IFileLister, IFileRemover
 
     void IFileLister.List(string folder, List<NewEntry> entries, List<ScanIssue> issues, CancellationToken cancel)
     {
-        cancel.ThrowIfCancellationRequested();
         var parent = Relative(folder);
+        BeforeList?.Invoke(parent);
+        cancel.ThrowIfCancellationRequested();
         if (parent != "" && !_items.ContainsKey(parent))
             throw new DirectoryNotFoundException(folder);
         foreach (var (name, item) in _items)
@@ -72,7 +79,12 @@ public sealed class FakeDisk : FakePlatform, IFileLister, IFileRemover
         }
     }
 
-    Stream IFileLister.OpenRead(string path) => new MemoryStream(_items[Relative(path)].Content);
+    Stream IFileLister.OpenRead(string path)
+    {
+        var stream = new MemoryStream(_items[Relative(path)].Content);
+        AfterOpen?.Invoke(Relative(path));
+        return stream;
+    }
 
     bool IFileRemover.CanRecycle(string path) => !NotRecyclable.Contains(Relative(path));
 
@@ -86,11 +98,19 @@ public sealed class FakeDisk : FakePlatform, IFileLister, IFileRemover
         Lose(name);
     }
 
-    void IFileRemover.DeletePermanently(string path)
+    void IFileRemover.DeletePermanently(string path, in NewEntry expected)
     {
         var name = Relative(path);
         Assert.Contains(name, _items.Keys);
         BeforeDelete?.Invoke(name);
+        var item = _items[name];
+        var isFolder = item.Flags.HasFlag(EntryFlags.Folder);
+        Assert.Equal(name.Split('\\')[^1], expected.Name);
+        // the scan adds marks for hard links, which no disk has
+        const EntryFlags marks = EntryFlags.HardLinked | EntryFlags.HardLinkCopy;
+        if ((item.Flags, item.Content.Length, item.Id) != (expected.Flags & ~marks, expected.Size, expected.FileId)
+            || (!isFolder && item.Modified != expected.Modified))
+            throw new IOException("The item is not the expected one.");
         if (_items.Keys.Any(key => Parent(key) == name))
             throw new IOException("The folder is not empty.");
         Log.Add($"delete {name}");
@@ -109,7 +129,7 @@ public sealed class DeleteOnlyIn(string folder) : FakePlatform, IFileRemover
 
     public void Recycle(string path) => throw new NotSupportedException();
 
-    public void DeletePermanently(string path)
+    public void DeletePermanently(string path, in NewEntry expected)
     {
         Assert.StartsWith(folder + @"", path);
         Assert.DoesNotContain("..", path);

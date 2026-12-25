@@ -49,6 +49,12 @@ internal sealed class DeletionRules
                 return block;
         }
 
+        for (var i = index; i != FileTree.Root; i = _tree.Parent(i))
+        {
+            if (HasUnsafeName(i))
+                return DeletionBlock.UnknownContent;
+        }
+
         var own = CheckFlags(index);
         var walk = new TreeWalk(_tree, EntryFilter.Everything, index);
         while (own == DeletionBlock.None && walk.Next(out var inside))
@@ -56,22 +62,24 @@ internal sealed class DeletionRules
         return own;
     }
 
-    /// <summary>False when a folder on the way to this entry was replaced by a link since the scan.</summary>
-    public bool IsInPlace(int index)
+    /// <summary>False when this folder, or one on the way to it, was replaced by a link since the scan.</summary>
+    public bool IsInPlace(int folder)
     {
         // paths of a phone mean something else on Windows, and the other way around
         if (_windows != OperatingSystem.IsWindows() || _realRoot is null)
             return false;
-        var parent = _tree.Parent(index);
-        return Real(_tree.FullPath(parent)) is { } real && Canonical(real) == Canonical(PathFrom(_realRoot, parent));
+        return Real(_tree.FullPath(folder)) is { } real && Canonical(real) == Canonical(PathFrom(_realRoot, folder));
     }
 
     private DeletionBlock CheckFlags(int index)
     {
         if (_tree.Has(index, EntryFlags.ViewOnly))
             return DeletionBlock.ViewOnly;
-        return _tree.Has(index, EntryFlags.Unreadable) ? DeletionBlock.UnknownContent : DeletionBlock.None;
+        return _tree.Has(index, EntryFlags.Unreadable) || HasUnsafeName(index) ? DeletionBlock.UnknownContent : DeletionBlock.None;
     }
+
+    // Windows would read "photo.jpg::$DATA" as photo.jpg; no real name contains these, but a damaged list can
+    private bool HasUnsafeName(int index) => _windows && _tree.Name(index).AsSpan().ContainsAny(":\\/");
 
     private DeletionBlock CheckPath(string path)
     {

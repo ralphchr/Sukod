@@ -85,6 +85,13 @@ public sealed unsafe partial class AndroidLister : IFileLister
                 : failure is FileNotFoundException ? IssueReason.Vanished
                 : IssueReason.ReadError,
                 failure.Message));
+            // the listing still knows the type; an unknown one counts as a folder, so that its parent can't be deleted
+            flags |= item[TypeAt] switch
+            {
+                DT_DIR or DT_UNKNOWN => EntryFlags.Folder | EntryFlags.Unreadable,
+                DT_LNK => EntryFlags.Link,
+                _ => EntryFlags.None,
+            };
             return new NewEntry(name, 0, 0, 0, flags);
         }
 
@@ -98,7 +105,7 @@ public sealed unsafe partial class AndroidLister : IFileLister
                 break;
         }
 
-        // always given, so that one file found under two paths is never taken for a duplicate
+        // the same for all hard links of a file, but not for a file that is also visible through another mount
         var id = new UInt128((ulong)status.DeviceMajor << 32 | status.DeviceMinor, status.Inode);
         return new NewEntry(name, status.Size, status.Blocks * 512, modified, flags, id);
     }

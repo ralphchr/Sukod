@@ -236,6 +236,45 @@ public class DeletionTests
     }
 
     [Fact]
+    public async Task A_file_that_is_edited_while_its_neighbours_are_deleted_survives()
+    {
+        _disk.File(@"a\1");
+        _disk.File(@"a\2");
+        _disk.NotRecyclable.Add("a");
+        var tree = await _disk.Scan();
+        _disk.BeforeDelete = name =>
+        {
+            if (name == @"a\1")
+                _disk.File(@"a\2", "edited", modified: 2000);
+        };
+
+        var report = await Delete(tree, "a");
+
+        Assert.Equal(["a", @"a\2"], _disk.Names);
+        Assert.Equal(@"X:\data\a\2", Assert.Single(report.Failed).Path);
+    }
+
+    [Theory]
+    [InlineData("content")]
+    [InlineData("date")]
+    [InlineData("other file")]
+    public async Task A_file_that_changes_right_before_its_delete_survives(string change)
+    {
+        _disk.File("file", "old", id: 1);
+        _disk.NotRecyclable.Add("file");
+        var tree = await _disk.Scan();
+        // too late for any check of the engine, so the remover has to notice
+        _disk.BeforeDelete = _ => _disk.File(
+            "file", change == "content" ? "edited" : "new", modified: change == "date" ? 2000u : 1000u, id: change == "other file" ? 2u : 1u);
+
+        var report = await Delete(tree, "file");
+
+        Assert.Equal(["file"], _disk.Names);
+        Assert.Empty(report.Deleted);
+        Assert.Single(report.Failed);
+    }
+
+    [Fact]
     public async Task A_recycle_that_fails_halfway_reports_what_is_really_gone()
     {
         _disk.File(@"a\gone1", "1");
@@ -281,6 +320,56 @@ public class DeletionTests
         Assert.Single(_disk.Log);
         Assert.Equal([$"{prefix}1"], Names(tree, report.Deleted));
         Assert.Empty(report.Failed);
+    }
+
+    [Fact]
+    public async Task A_cancel_at_any_moment_is_never_reported_as_a_failure()
+    {
+        for (var moment = 1; ; moment++)
+        {
+            using var cancel = new CancellationTokenSource();
+            var disk = new FakeDisk();
+            disk.File(@"a\copy", "same", id: 1);
+            disk.File("kept", "same", id: 2);
+            disk.NotRecyclable.Add("a");
+            var tree = await disk.Scan();
+            DuplicateGroup[] groups = [Group(tree, @"a\copy", "kept")];
+            var plan = Deletion.Plan(tree, [Find(tree, "a")], disk, groups);
+            var listed = 0;
+            disk.BeforeList = _ =>
+            {
+                if (++listed == moment)
+                    cancel.Cancel();
+            };
+
+            var report = await Deletion.ExecuteAsync(tree, plan, disk, disk, allowPermanent: true, groups, cancel.Token);
+
+            Assert.Empty(report.Failed);
+            if (report.Deleted.Count > 0)
+                break;
+            Assert.True(report.Cancelled);
+            Assert.Contains(@"a\copy", disk.Names);
+        }
+    }
+
+    [Fact]
+    public async Task A_kept_copy_that_cannot_be_checked_afterwards_is_reported()
+    {
+        _disk.File("copy", "same", id: 1);
+        _disk.File(@"b\kept", "same", id: 2);
+        var tree = await _disk.Scan();
+        DuplicateGroup[] groups = [Group(tree, "copy", @"b\kept")];
+        var plan = Deletion.Plan(tree, [Find(tree, "copy")], _disk, groups);
+        _disk.BeforeDelete = _ => _disk.BeforeList = name =>
+        {
+            if (name == "b")
+                throw new IOException("The drive is gone.");
+        };
+
+        var report = await Execute(tree, plan, duplicates: groups);
+
+        Assert.Equal(["copy"], Names(tree, report.Deleted));
+        Assert.Equal(@"X:\data\b\kept", Assert.Single(report.Failed).Path);
     }
 
     [Fact]
@@ -368,6 +457,44 @@ public class DeletionTests
 
         Assert.Empty(_disk.Log);
         Assert.Contains("No identical copy", Assert.Single(report.Failed).Detail);
+    }
+
+    [Fact]
+    public async Task A_kept_copy_that_changes_during_the_comparison_counts_no_more()
+    {
+        _disk.File("copy", "same", id: 1);
+        _disk.File("kept", "same", id: 2);
+        var tree = await _disk.Scan();
+        DuplicateGroup[] groups = [Group(tree, "copy", "kept")];
+        var plan = Deletion.Plan(tree, [Find(tree, "copy")], _disk, groups);
+        _disk.AfterOpen = name =>
+        {
+            if (name == "kept")
+                _disk.File("kept", "edited", modified: 2000, id: 2);
+        };
+
+        var report = await Execute(tree, plan, duplicates: groups);
+
+        Assert.Empty(_disk.Log);
+        Assert.Contains("kept", Assert.Single(report.Failed).Detail);
+    }
+
+    [Fact]
+    public async Task A_kept_copy_that_changes_during_a_folder_delete_saves_its_duplicate()
+    {
+        _disk.File(@"a\1", "other");
+        _disk.File(@"a\2", "same", id: 1);
+        _disk.File("kept", "same", id: 2);
+        _disk.NotRecyclable.Add("a");
+        var tree = await _disk.Scan();
+        DuplicateGroup[] groups = [Group(tree, @"a\2", "kept")];
+        var plan = Deletion.Plan(tree, [Find(tree, "a")], _disk, groups);
+        _disk.BeforeDelete = _ => _disk.File("kept", "edited", modified: 2000, id: 2);
+
+        var report = await Execute(tree, plan, allowPermanent: true, duplicates: groups);
+
+        Assert.Equal([@"delete a\1"], _disk.Log);
+        Assert.Equal(@"X:\data\a\2", Assert.Single(report.Failed).Path);
     }
 
     [Fact]
@@ -501,6 +628,101 @@ public class DeletionTests
         Assert.Equal([Path.Join(folder.Path, "stays")], Directory.GetFileSystemEntries(folder.Path));
         Assert.True(File.Exists(Path.Join(outside.Path, "target")));
     }
+
+    /// <summary>
+    /// A generated folder with a\sub\file and b\file, and another folder outside with the same file. All look alike.
+    /// </summary>
+    private static async Task WithRealFiles(Func<TestFolder, TestFolder, FileTree, IPlatform, Task> test)
+    {
+        using var folder = new TestFolder();
+        using var outside = new TestFolder();
+        foreach (var file in new[] { folder.File(@"a\sub\file", 10), folder.File(@"b\file", 10), outside.File("file", 10) })
+            File.SetLastWriteTimeUtc(file, new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        var tree = (await Scanner.ScanAsync(
+            new ScanRequest(folder.Path, AccessMode.Standard, new PortableLister()), null, TestContext.Current.CancellationToken)).Tree;
+
+        await test(folder, outside, tree, new DeleteOnlyIn(folder.Path));
+
+        Assert.True(File.Exists(Path.Join(outside.Path, "file")));
+    }
+
+    private static int Find(TestFolder folder, FileTree tree, string name) =>
+        Enumerable.Range(1, tree.Count - 1).Single(i => tree.FullPath(i) == Path.Join(folder.Path, name));
+
+    private static void ReplaceByLink(TestFolder folder, string name, string target)
+    {
+        Directory.Move(Path.Join(folder.Path, name), Path.Join(folder.Path, "moved"));
+        folder.Junction(name, target);
+    }
+
+    private static Task<DeletionReport> Execute(
+        FileTree tree, DeletionPlan plan, IPlatform platform, IFileLister lister, params DuplicateGroup[] groups) =>
+        Deletion.ExecuteAsync(
+            tree, plan, platform, lister, allowPermanent: true, groups, TestContext.Current.CancellationToken);
+
+    [Fact]
+    public Task A_kept_copy_whose_folder_became_a_link_to_the_duplicate_is_no_copy() =>
+        WithRealFiles(async (folder, _, tree, platform) =>
+        {
+            var (item, kept) = (Find(folder, tree, @"a\sub\file"), Find(folder, tree, @"b\file"));
+            var group = new DuplicateGroup(10, [item, kept]);
+            var plan = Deletion.Plan(tree, [item], platform, [group]);
+            ReplaceByLink(folder, "b", Path.Join(folder.Path, @"a\sub"));
+
+            var report = await Execute(tree, plan, platform, new PortableLister(), group);
+
+            Assert.Single(report.Failed);
+            Assert.True(File.Exists(Path.Join(folder.Path, @"a\sub\file")));
+        });
+
+    [Fact]
+    public Task A_folder_that_becomes_a_link_during_the_comparison_is_not_entered() =>
+        WithRealFiles(async (folder, outside, tree, platform) =>
+        {
+            var (item, kept) = (Find(folder, tree, @"a\sub\file"), Find(folder, tree, @"b\file"));
+            var group = new DuplicateGroup(10, [item, kept]);
+            var plan = Deletion.Plan(tree, [item], platform, [group]);
+            var real = new PortableLister();
+            var swapped = false;
+            var lister = new FakeLister(real.List)
+            {
+                Open = path =>
+                {
+                    if (!swapped && path.EndsWith(@"b\file"))
+                    {
+                        swapped = true;
+                        ReplaceByLink(folder, @"a\sub", outside.Path);
+                    }
+
+                    return real.OpenRead(path);
+                },
+            };
+
+            Assert.Single((await Execute(tree, plan, platform, lister, group)).Failed);
+            Assert.True(swapped);
+        });
+
+    [Fact]
+    public Task A_nested_folder_that_becomes_a_link_is_not_entered() =>
+        WithRealFiles(async (folder, outside, tree, platform) =>
+        {
+            var plan = Deletion.Plan(tree, [Find(folder, tree, "a")], platform);
+            var real = new PortableLister();
+            var swapped = false;
+            var lister = new FakeLister((path, entries, issues, cancel) =>
+            {
+                if (!swapped && path.EndsWith(@"a\sub"))
+                {
+                    swapped = true;
+                    ReplaceByLink(folder, @"a\sub", outside.Path);
+                }
+
+                real.List(path, entries, issues, cancel);
+            });
+
+            Assert.Single((await Execute(tree, plan, platform, lister)).Failed);
+            Assert.True(swapped);
+        });
 
     [Fact]
     public async Task A_folder_that_became_a_link_is_not_entered()

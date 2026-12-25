@@ -23,17 +23,19 @@ internal sealed class ScanRun(ScanRequest request, IProgress<ScanProgress>? prog
 
     private bool Stopped => _closed || cancel.IsCancellationRequested;
 
-    public async Task<ScanResult> RunAsync()
+    public ScanResult Run()
     {
+        // the lister would complete such a path with whatever folder is current
+        if (!(OperatingSystem.IsWindows() ? WindowsPath.IsFull(request.Root) : request.Root.StartsWith('/')))
+            throw new IOException($"{request.Root} is not a full path.");
+
         var startedAt = DateTimeOffset.Now;
         _waiting.Push((FileTree.Root, ""));
         try
         {
             using (cancel.Register(WakeAll))
             {
-                await Workers.RunAsync(
-                    Math.Clamp(Environment.ProcessorCount, 2, 8), Work, () => progress?.Report(Snapshot()), cancel)
-                    .ConfigureAwait(false);
+                Workers.Run(Math.Clamp(Environment.ProcessorCount, 2, 8), Work, () => progress?.Report(Snapshot()), cancel);
             }
         }
         finally

@@ -99,9 +99,7 @@ public static class Deletion
     public static Task<DeletionReport> ExecuteAsync(
         FileTree tree, DeletionPlan plan, IPlatform platform, IFileLister reader, bool allowPermanent,
         IReadOnlyList<DuplicateGroup>? duplicates, CancellationToken cancel) =>
-        Task.Run(
-            () => new DeletionRun(tree, plan, platform, reader, allowPermanent, duplicates, cancel).Run(),
-            CancellationToken.None);
+        Workers.Start(() => new DeletionRun(tree, plan, platform, reader, allowPermanent, duplicates, cancel).Run());
 
     /// <summary>The entry itself or the folder around it that is in the set, or -1.</summary>
     internal static int SelectedAround(FileTree tree, int index, HashSet<int> items)

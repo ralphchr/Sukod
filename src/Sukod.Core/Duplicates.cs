@@ -28,5 +28,5 @@ public static class DuplicateFinder
     /// </summary>
     public static Task<DuplicateResult> FindAsync(
         FileTree tree, IFileLister reader, IProgress<DuplicateProgress>? progress, CancellationToken cancel) =>
-        Task.Run(() => new DuplicateRun(tree, reader, progress, cancel).RunAsync(), CancellationToken.None);
+        Workers.Start(() => new DuplicateRun(tree, reader, progress, cancel).Run());
 }
