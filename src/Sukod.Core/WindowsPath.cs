@@ -37,7 +37,7 @@ internal static class WindowsPath
     }
 
     /// <summary>
-    /// False for paths such as "C:Windows" and "\\Windows" that mean something else in every folder, also behind a \\?\ prefix.
+    /// False for paths such as "C:Windows" and "\Windows" that mean something else in every folder, also behind a \\?\ prefix.
     /// Doesn't ask Windows, so it works everywhere.
     /// </summary>
     public static bool IsFull(string path)

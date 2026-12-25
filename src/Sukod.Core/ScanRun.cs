@@ -23,7 +23,7 @@ internal sealed class ScanRun(ScanRequest request, IProgress<ScanProgress>? prog
 
     private bool Stopped => _closed || cancel.IsCancellationRequested;
 
-    public async Task<ScanResult> RunAsync()
+    public ScanResult Run()
     {
         // the lister would complete such a path with whatever folder is current
         if (!request.Root.StartsWith('/') && !WindowsPath.IsFull(request.Root))
@@ -35,9 +35,7 @@ internal sealed class ScanRun(ScanRequest request, IProgress<ScanProgress>? prog
         {
             using (cancel.Register(WakeAll))
             {
-                await Workers.RunAsync(
-                    Math.Clamp(Environment.ProcessorCount, 2, 8), Work, () => progress?.Report(Snapshot()), cancel)
-                    .ConfigureAwait(false);
+                Workers.Run(Math.Clamp(Environment.ProcessorCount, 2, 8), Work, () => progress?.Report(Snapshot()), cancel);
             }
         }
         finally
