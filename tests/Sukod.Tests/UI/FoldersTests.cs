@@ -172,6 +172,17 @@ public sealed class FoldersTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Summary_tells_recycled_freed_lost_and_kept_apart()
+    {
+        var tree = (await ScanAsync()).Tree;
+        var report = new DeletionReport(
+            [1, 2], [new(tree.FullPath(1), IssueReason.ReadError, "Not in the bin."), new(tree.FullPath(3), IssueReason.InUse, "Open.")],
+            1 << 20, 1 << 30, true);
+        Assert.Equal("Stopped. 2 items deleted. 1.0 MB freed. 1.0 GB moved to the Recycle Bin. Empty it to free the space. "
+            + "1 item gone without reaching the Recycle Bin. 1 item couldn't be deleted.", DeleteFlow.Summary(tree, report));
+    }
+
+    [AvaloniaFact]
     public async Task Only_blocked_items_leave_nothing_to_confirm()
     {
         var page = await ScanAsync();

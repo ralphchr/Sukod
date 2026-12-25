@@ -2,7 +2,6 @@ using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
-using Avalonia.Input;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -41,13 +40,10 @@ internal sealed class Screen : IDisposable
 
     public Pixels Capture(string? name = null)
     {
-        // long enough for entry animations to end
-        for (var i = 0; i < 25; i++)
-        {
-            Dispatcher.UIThread.RunJobs();
-            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            Thread.Sleep(16);
-        }
+        // the entry animation would need real time to end
+        (_window.Content as Control)?.Classes.Remove("motion");
+        Settle();
+        Settle();
 
         var frame = _window.CaptureRenderedFrame() ?? throw new InvalidOperationException("Nothing was drawn.");
         if (name is not null && ShotFolder is { } folder)
@@ -79,18 +75,21 @@ internal sealed class Screen : IDisposable
                 }
             }
         }
-
-        Rect AreaOf(Control control) => new Rect(control.Bounds.Size).TransformToAABB(control.TransformToVisual(_window)!.Value);
     }
 
     /// <summary>Compares every text on screen with the pixels that are really drawn behind it.</summary>
     public void CheckText(string where)
     {
+        Settle();
+        var panels = _window.GetVisualDescendants().OfType<Glass>().Where(glass => glass.IsEffectivelyVisible)
+            .Select(glass => (Glass: glass, Area: AreaOf(glass))).ToList();
         var texts = _window.GetVisualDescendants().OfType<TextBlock>()
             .Where(text => text is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true, Bounds.Width: > 0 })
             .SelectMany(text => text.TextLayout.HitTestTextRange(0, int.MaxValue).Select(line => (Text: text, Line: line)))
             .Select(line => (line.Text, Area: line.Line.TransformToAABB(line.Text.TransformToVisual(_window)!.Value)))
-            .Where(line => new Rect(_window.ClientSize).Contains(line.Area) && IsOnTop(line.Text, line.Area))
+            // whole lines only, and nothing that lies below a floating panel
+            .Where(line => new Rect(_window.ClientSize).Contains(line.Area)
+                && !panels.Exists(panel => panel.Area.Intersects(line.Area) && !panel.Glass.IsVisualAncestorOf(line.Text)))
             .ToList();
         Assert.NotEmpty(texts);
         foreach (var (text, _) in texts)
@@ -99,6 +98,8 @@ internal sealed class Screen : IDisposable
         foreach (var (text, _) in texts)
             text.Opacity = 1;
 
+        // most pixels have the same few colours
+        var known = new Dictionary<(Color, Color), double>();
         foreach (var (text, area) in texts)
         {
             var brushes = text is SizeText size ? new[] { size.Foreground, size.UnitBrush } : [text.Foreground];
@@ -108,30 +109,18 @@ internal sealed class Screen : IDisposable
                 {
                     for (var x = (int)area.X; x < area.Right; x += 2)
                     {
-                        var contrast = Contrast.Between(colour, pixels[x, y]);
-                        Assert.True(contrast >= Contrast.Readable,
-                            $"{where}: \"{text.Text ?? text.Inlines?.Text}\" has only {contrast:0.00} at {x}, {y}, {colour} on {pixels[x, y]}");
+                        var pair = (colour, pixels[x, y]);
+                        if (!known.TryGetValue(pair, out var contrast))
+                            known[pair] = contrast = Contrast.Between(colour, pair.Item2);
+                        if (contrast < Contrast.Readable)
+                            Assert.Fail($"{where}: \"{text.Text ?? text.Inlines?.Text}\" has only {contrast:0.00} at {x}, {y}, {colour} on {pair.Item2}");
                     }
                 }
             }
         }
-
-        // a floating panel can cover any part of a line
-        bool IsOnTop(TextBlock text, Rect area)
-        {
-            for (var x = area.X; x < area.Right; x += 8)
-            {
-                foreach (var y in new[] { area.Y, area.Center.Y, area.Bottom })
-                {
-                    if ((_window.InputHitTest(new Point(x, y)) as Visual)?.FindAncestorOfType<Glass>(true) is { } glass
-                        && !glass.IsVisualAncestorOf(text))
-                        return false;
-                }
-            }
-
-            return true;
-        }
     }
+
+    private Rect AreaOf(Control control) => new Rect(control.Bounds.Size).TransformToAABB(control.TransformToVisual(_window)!.Value);
 
     public void Dispose()
     {

@@ -32,7 +32,7 @@ public static class DeleteFlow
         var report = await Deletion.ExecuteAsync(
             tree, plan, shell.Platform, shell.Platform.CreateLister(shell.Start.GrantedLike(scan.Result.Mode)),
             plan.PermanentItems.Count > 0, duplicates, cancel.Token);
-        shell.Notice = Result(shell, report);
+        shell.Notice = Result(shell, tree, report);
         if (report.Deleted.Count > 0)
             scan.ReportChange();
     }
@@ -73,8 +73,14 @@ public static class DeleteFlow
         IsDangerous = true,
     };
 
-    private static Notice Result(Shell shell, DeletionReport report)
+    /// <summary>What really happened, in a few short sentences.</summary>
+    public static string Summary(FileTree tree, DeletionReport report)
     {
+        // an item can be gone and still be listed as failed, when recycling it went wrong
+        var gone = report.Deleted.Select(tree.FullPath).ToHashSet();
+        var notRecycled = report.Failed.Count(issue => gone.Contains(issue.Path));
+        var stillThere = report.Failed.Count - notRecycled;
+
         var parts = new List<string>();
         if (report.Cancelled)
             parts.Add("Stopped.");
@@ -83,13 +89,21 @@ public static class DeleteFlow
             parts.Add($"{ByteSize.Format(report.FreedSize)} freed.");
         if (report.RecycledSize > 0)
             parts.Add($"{ByteSize.Format(report.RecycledSize)} moved to the Recycle Bin. Empty it to free the space.");
-        if (report.Failed.Count == 0)
-            return new Notice(string.Join(" ", parts));
-        parts.Add($"{Texts.Items(report.Failed.Count)} couldn't be deleted.");
-        return new Notice(string.Join(" ", parts), "Show", () =>
+        if (notRecycled > 0)
+            parts.Add($"{Texts.Items(notRecycled)} gone without reaching the Recycle Bin.");
+        if (stillThere > 0)
+            parts.Add($"{Texts.Items(stillThere)} couldn't be deleted.");
+        return string.Join(" ", parts);
+    }
+
+    private static Notice Result(Shell shell, FileTree tree, DeletionReport report)
+    {
+        var text = Summary(tree, report);
+        return report.Failed.Count == 0 ? new Notice(text) : new Notice(text, "Show", () =>
         {
             shell.Notice = null;
-            shell.Open(new IssuesPage(shell, $"{Texts.Items(report.Failed.Count)} couldn't be deleted", "They are still there.", report.Failed));
+            shell.Open(new IssuesPage(shell, "Problems while deleting", text,
+                report.Failed.Select(issue => new IssueRow(issue.Path, issue.Detail)).ToList()));
         });
     }
 

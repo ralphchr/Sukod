@@ -177,7 +177,7 @@ public sealed class TreeRow(FoldersPage page, int index, int depth) : Observable
     /// <summary>Second line on narrow screens.</summary>
     public string Details => string.Join(", ", Badges.Select(badge => badge.Text)
         .Append(IsFolder && !IsUnknown ? Texts.Files(page.Tree.FileCount(Index)) : "")
-        .Append(HasOnDisk && !IsUnknown ? $"{OnDiskText} on disk" : "")
+        .Append(HasOnDisk && !IsUnknown && OnDiskText != SizeText ? $"{OnDiskText} on disk" : "")
         .Where(part => part.Length > 0));
 
     /// <summary>What a screen reader says.</summary>

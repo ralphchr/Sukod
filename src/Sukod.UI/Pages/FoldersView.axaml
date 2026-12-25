@@ -7,6 +7,7 @@
     <Style Selector="TextBlock.cell"><Setter Property="Width" Value="96" /><Setter Property="TextAlignment" Value="Right" /></Style>
     <!-- room for texts like "unknown size" -->
     <Style Selector="TextBlock.size"><Setter Property="Width" Value="116" /></Style>
+    <Style Selector=".narrow TextBlock.size"><Setter Property="Width" Value="96" /></Style>
     <Style Selector="StackPanel.share"><Setter Property="Orientation" Value="Horizontal" /><Setter Property="Width" Value="190" /></Style>
     <Style Selector=":is(Control).small-screen"><Setter Property="IsVisible" Value="False" /></Style>
     <Style Selector=".narrow :is(Control).small-screen"><Setter Property="IsVisible" Value="True" /></Style>
@@ -74,7 +75,9 @@
                   <TextBlock Classes="strong cell size" Text="{Binding SizeText}" />
                   <TextBlock Classes="small-screen soft small cell size" Text="{Binding ShareText}" />
                 </StackPanel>
-                <TextBlock Grid.Column="4" Classes="soft cell big-screen" Text="{Binding OnDiskText}" VerticalAlignment="Center" IsVisible="{Binding HasOnDisk}" />
+                <Panel Grid.Column="4" Classes="big-screen">
+                  <TextBlock Classes="soft cell" Text="{Binding OnDiskText}" VerticalAlignment="Center" IsVisible="{Binding HasOnDisk}" />
+                </Panel>
               </Grid>
             </DataTemplate>
           </ListBox.ItemTemplate>

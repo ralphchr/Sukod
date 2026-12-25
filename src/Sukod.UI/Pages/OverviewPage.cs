@@ -94,7 +94,8 @@ public sealed class OverviewPage : Page
 
     public void ShowIssues() => Shell.Open(new IssuesPage(Shell, IssueText, _scan.Result.IsLimited
         ? "Their size is unknown and missing from all totals. A scan with more access may read them."
-        : "Their size is unknown and missing from all totals.", _scan.Result.Issues));
+        : "Their size is unknown and missing from all totals.",
+        _scan.Result.Issues.Select(issue => new IssueRow(issue.Path, Texts.Reason(issue))).ToList()));
 
     public Task ScanAgain() => Shell.Start.ScanAsync(Path, Name);
 
