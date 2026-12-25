@@ -84,6 +84,9 @@ public interface IPlatform
 
     ProtectedPaths ProtectedPaths { get; }
 
+    /// <summary>Folders that a cloud service keeps in step, such as OneDrive. Deleting in them also deletes online.</summary>
+    IReadOnlyList<string> SyncedFolders => [];
+
     /// <summary>State of the optional per-app sizes, or null when the platform has none.</summary>
     AccessState? AppUsageState { get; }
 

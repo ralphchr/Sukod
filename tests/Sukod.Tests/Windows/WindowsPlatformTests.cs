@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using Microsoft.Win32;
 using Sukod.Core;
 using Sukod.Windows;
 
@@ -105,5 +106,35 @@ public sealed class WindowsPlatformTests : IDisposable
         Assert.Contains(root + "pagefile.sys", paths.Files);
         Assert.Contains(root + "bootmgr", paths.Files);
         Assert.Contains(paths.Folders, folder => folder.EndsWith(@"\WindowsApps", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Folders_of_all_cloud_services_and_accounts_are_found()
+    {
+        var name = @"Software\sukod-test-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            using (var accounts = Registry.CurrentUser.CreateSubKey(name + @"\First!account\UserSyncRoots"))
+            {
+                accounts.SetValue("one", @"X:\one\Cloud");
+                accounts.SetValue("two", @"X:\two\Cloud\");
+                accounts.SetValue("empty", "");
+                accounts.SetValue("odd", 5);
+            }
+
+            using (var accounts = Registry.CurrentUser.CreateSubKey(name + @"\Second!account\UserSyncRoots"))
+                accounts.SetValue("one", @"X:\");
+            Registry.CurrentUser.CreateSubKey(name + @"\Unfinished").Dispose();
+
+            Assert.Equal(
+                [@"X:\", @"X:\one\Cloud", @"X:\two\Cloud"],
+                WindowsPlatform.FindSyncedFolders(Registry.CurrentUser, name).Order(StringComparer.Ordinal));
+        }
+        finally
+        {
+            Registry.CurrentUser.DeleteSubKeyTree(name, false);
+        }
+
+        Assert.Empty(WindowsPlatform.FindSyncedFolders(Registry.CurrentUser, name));
     }
 }
