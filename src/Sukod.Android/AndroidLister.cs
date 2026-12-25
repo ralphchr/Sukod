@@ -85,12 +85,11 @@ public sealed unsafe partial class AndroidLister : IFileLister
                 : failure is FileNotFoundException ? IssueReason.Vanished
                 : IssueReason.ReadError,
                 failure.Message));
-            // the listing itself still tells folders and links apart; anything unclear must not look like an empty file
+            // the listing still knows the type; an unknown one counts as a folder, so that its parent can't be deleted
             flags |= item[TypeAt] switch
             {
-                DT_DIR => EntryFlags.Folder | EntryFlags.Unreadable,
+                DT_DIR or DT_UNKNOWN => EntryFlags.Folder | EntryFlags.Unreadable,
                 DT_LNK => EntryFlags.Link,
-                DT_UNKNOWN => EntryFlags.Unreadable,
                 _ => EntryFlags.None,
             };
             return new NewEntry(name, 0, 0, 0, flags);
