@@ -21,7 +21,8 @@ public static class SavedScans
         Task.Run(() => ScanFile.Save(scan, output, cancel), cancel);
 
     /// <summary>
-    /// Throws <see cref="InvalidDataException"/> when the file is damaged or not a saved scan. Entries keep their index.
+    /// Throws <see cref="InvalidDataException"/> when the file is damaged or not a saved scan, and
+    /// <see cref="IOException"/> when it needs more memory than the device has. Entries keep their index.
     /// </summary>
     public static Task<ScanResult> LoadAsync(Stream input, CancellationToken cancel) =>
         Task.Run(() => ScanFile.Load(input, cancel), cancel);
