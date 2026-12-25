@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Sukod.Core;
 using Sukod.Windows;
 
@@ -9,15 +10,17 @@ namespace Sukod.Tests;
 /// SUKOD_BENCH_DIR=D:\new-folder dotnet test --project tests/Sukod.Tests -c Release --explicit only --filter-class "*LargeScan*"
 /// SUKOD_BENCH_FILES sets the number of files, 1,000,000 by default. The files stay, so that the next run can use them again.
 /// </summary>
-public class LargeScanTests(ITestOutputHelper output)
+public partial class LargeScanTests(ITestOutputHelper output)
 {
     private const int FilesPerFolder = 100;
+    private const int LongPaths = 100;
+    private const int Junctions = 10;
 
     private static readonly string[] Extensions = [".jpg", ".mp4", ".txt", ".cs", ".dll", ".zip", "", ".log", ".mp3", ".unknown"];
 
     private static readonly byte[] Content = new byte[1 << 20];
 
-    private sealed record Totals(int Files, int Folders, long Size, int Hidden, int System, int Protected);
+    private sealed record Totals(int Files, int Folders, long Size, int Hidden, int System, int Protected, int Links, int OtherNames);
 
     private static string BenchFolder()
     {
@@ -52,7 +55,10 @@ public class LargeScanTests(ITestOutputHelper output)
     private Totals Generate(string root, int files)
     {
         var folders = (files + FilesPerFolder - 1) / FilesPerFolder;
-        var expected = new Totals(files, folders - 1, 0, 0, 0, 0);
+        var otherNames = (files + 999) / 1000;
+        // besides the numbered folders: "extras", 8 folders inside each other, and the junctions, which count as folders
+        var expected = new Totals(
+            files + LongPaths + otherNames, folders - 1 + 1 + 8 + Junctions, LongPaths * 100, otherNames, 0, 0, Junctions, otherNames);
         for (var i = 0; i < files; i++)
         {
             var (_, size, attributes) = FileAt(i);
@@ -87,10 +93,28 @@ public class LargeScanTests(ITestOutputHelper output)
                     File.SetAttributes(file, attributes);
             }
         });
+        var extras = Directory.CreateDirectory(Path.Join(root, "extras")).FullName;
+        // every thousandth file is a big and hidden one, and both are true for its second name too
+        for (var i = 0; i < files; i += 1000)
+        {
+            Assert.True(CreateHardLink(
+                Path.Join(extras, $"other name {i}"), Path.Join(FolderAt(root, i / FilesPerFolder), FileAt(i).Name), 0));
+        }
+
+        // following one of these would count everything again, without an end
+        for (var i = 0; i < Junctions; i++)
+            Windows.TestFolder.Run("cmd", "/c", "mklink", "/J", Path.Join(extras, $"junction {i}"), root);
+        var deep = Directory.CreateDirectory(Path.Join(extras, string.Join('\\', Enumerable.Repeat(new string('d', 50), 8)))).FullName;
+        for (var i = 0; i < LongPaths; i++)
+            File.WriteAllBytes(Path.Join(deep, $"long path {i}"), Content[..100]);
         File.WriteAllText(marker, "");
         output.WriteLine($"Created {files:N0} files in {clock.Elapsed.TotalSeconds:N1} s");
         return expected;
     }
+
+    [LibraryImport("kernel32", EntryPoint = "CreateHardLinkW", StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CreateHardLink(string name, string existing, nint security);
 
     // the first run includes the time to compile the code
     private void Time<T>(string what, Func<T> work)
@@ -130,7 +154,8 @@ public class LargeScanTests(ITestOutputHelper output)
             expected,
             new Totals(
                 tree.FileCount(FileTree.Root), tree.FolderCount(FileTree.Root), tree.Size(FileTree.Root),
-                Count(EntryFlags.Hidden), Count(EntryFlags.System), Count(EntryFlags.Protected)));
+                Count(EntryFlags.Hidden), Count(EntryFlags.System), Count(EntryFlags.Protected),
+                Count(EntryFlags.Link), Count(EntryFlags.HardLinkCopy)));
 
         // the second scan has everything in the system's cache
         var again = await Scanner.ScanAsync(request, null, cancel);
