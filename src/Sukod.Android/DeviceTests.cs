@@ -127,6 +127,8 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
         Check(platform.AppUsageState == AccessState.NeedsApproval, $"usage access is {platform.AppUsageState}");
         Check(Fails<UnauthorizedAccessException>(() => platform.GetAppUsageAsync(default).GetAwaiter().GetResult()), "app sizes");
         Check(platform.GetLocations(AccessMode.Standard).Count > 0, "no locations");
+        Check(platform.RequestAccessAsync(AccessMode.Standard, null).Result == AccessRequestResult.SettingsOpened, "settings page");
+        Check(platform.RequestAppUsageAsync().Result == AccessRequestResult.SettingsOpened, "usage settings page");
 
         var issues = new List<ScanIssue>();
         var lister = platform.CreateLister(AccessMode.Standard);
@@ -138,6 +140,7 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
     private static string Granted_permissions_show_storage_and_apps(AndroidPlatform platform)
     {
         Check(platform.GetAccessModes()[0].State == AccessState.Granted, "access is not granted");
+        Check(platform.RequestAccessAsync(AccessMode.Standard, null).Result == AccessRequestResult.Granted, "asks again");
         var internalStorage = platform.GetLocations(AccessMode.Standard).Single(l => l.Kind == LocationKind.InternalStorage);
         Check(internalStorage.Path == "/storage/emulated/0" && internalStorage.Usage!.Used > 0, "internal storage is wrong");
         Check(platform.ProtectedPaths.Folders.Contains("/storage/emulated/0/Android/data"), "private folders are not protected");
