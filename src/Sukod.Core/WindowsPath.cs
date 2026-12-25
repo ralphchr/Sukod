@@ -5,7 +5,6 @@ using Microsoft.Win32.SafeHandles;
 namespace Sukod.Core;
 
 /// <summary>Asks Windows where a folder really is.</summary>
-[SupportedOSPlatform("windows")]
 internal static class WindowsPath
 {
     private const uint ShareAll = 7;
@@ -18,9 +17,12 @@ internal static class WindowsPath
     /// The path after links, mounted folders, subst drives and short names. A path that doesn't exist comes back
     /// unchanged, because nothing can be deleted there. Null when Windows can't tell.
     /// </summary>
+    [SupportedOSPlatform("windows")]
     public static string? Real(string path)
     {
         path = path.Replace('/', '\\');
+        if (!IsFull(path))
+            return null;
         if (path.Split('\\').Any(part => part is "." or ".."))
             path = Path.GetFullPath(path);
         // without this prefix Windows would open "name" instead of "name."
@@ -32,6 +34,27 @@ internal static class WindowsPath
 
         // volumes without a drive letter only have an id
         return Name(folder, DriveLetterName) ?? Name(folder, VolumeIdName);
+    }
+
+    /// <summary>
+    /// False for paths such as "C:Windows" and "\\Windows" that mean something else in every folder, also behind a \\?\ prefix.
+    /// Doesn't ask Windows, so it works everywhere.
+    /// </summary>
+    public static bool IsFull(string path)
+    {
+        path = path.Replace('/', '\\');
+        if (path.Length > 3 && path[0] == '\\' && path[1..4] is @"\?\" or @"\.\" or @"??\")
+        {
+            path = path[4..];
+            if (path.StartsWith("Volume{", StringComparison.OrdinalIgnoreCase) || path.StartsWith(@"UNC\", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        else if (path.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return path.Length > 2 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] == '\\';
     }
 
     private static string? Name(SafeFileHandle folder, uint kind)

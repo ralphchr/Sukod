@@ -167,6 +167,33 @@ public class DeletionRulesTests
         }
     }
 
+    [Theory]
+    [InlineData("Windows")]
+    [InlineData("C:Windows")]
+    [InlineData("C:")]
+    [InlineData(@"\Windows")]
+    [InlineData(@"\\?\C:Windows")]
+    [InlineData(@"\\?\GLOBALROOT\Device")]
+    public void Roots_that_depend_on_the_current_folder_are_refused(string root) =>
+        Assert.Equal(DeletionBlock.UnknownContent, Check(root, "file", new([], [])));
+
+    [Theory]
+    [InlineData("photo.jpg::$DATA")]
+    [InlineData("photo.jpg:stream")]
+    [InlineData(@"..\photo.jpg")]
+    [InlineData("../photo.jpg")]
+    public void Names_that_mean_something_else_to_Windows_are_refused(string name)
+    {
+        var tree = new FileTree(@"D:\");
+        var folder = tree.AddChildren(FileTree.Root, [new("folder", 0, 0, 0, EntryFlags.Folder), new(name, 0, 0, 0, EntryFlags.Folder)]);
+        tree.AddChildren(folder, [new(name, 1, 1, 0, 0)]);
+        var inside = tree.AddChildren(folder + 1, [new("file", 1, 1, 0, 0)]);
+        tree.Complete();
+
+        Assert.All([folder, folder + 1, folder + 2, inside], i =>
+            Assert.Equal(DeletionBlock.UnknownContent, Deletion.Check(tree, i, Windows)));
+    }
+
     private static void Run(string program, params string[] arguments)
     {
         using var process = Process.Start(new ProcessStartInfo(program, arguments)

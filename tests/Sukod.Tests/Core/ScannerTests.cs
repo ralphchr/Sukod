@@ -255,6 +255,24 @@ public class ScannerTests
         Assert.IsType<DirectoryNotFoundException>(error.InnerException);
     }
 
+    [Theory]
+    [InlineData("Windows")]
+    [InlineData("C:Windows")]
+    [InlineData("C:")]
+    [InlineData("Volume{x}")]
+    [InlineData(@"\Windows")]
+    [InlineData(@"\\?\C:Windows")]
+    public async Task A_root_that_depends_on_the_current_folder_is_refused(string root)
+    {
+        var read = false;
+        var lister = new FakeLister((_, _, _, _) => read = true);
+
+        var error = await Assert.ThrowsAsync<IOException>(() => Scan(root, lister));
+
+        Assert.Contains(root, error.Message);
+        Assert.False(read);
+    }
+
     [Fact]
     public async Task Long_paths_and_odd_names_are_read()
     {

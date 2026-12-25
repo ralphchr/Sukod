@@ -25,6 +25,10 @@ internal sealed class ScanRun(ScanRequest request, IProgress<ScanProgress>? prog
 
     public async Task<ScanResult> RunAsync()
     {
+        // the lister would complete such a path with whatever folder is current
+        if (!request.Root.StartsWith('/') && !WindowsPath.IsFull(request.Root))
+            throw new IOException($"{request.Root} is not a full path.");
+
         var startedAt = DateTimeOffset.Now;
         _waiting.Push((FileTree.Root, ""));
         try
