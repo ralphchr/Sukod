@@ -19,7 +19,7 @@ public class PieChart : EntryChart
     private const double Space = 24;
 
     private readonly Ring _ring;
-    private readonly SizeText _total = new() { Classes = { "strong" }, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly SizeText _total = new() { Classes = { "figure" }, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly TextBlock _name = new() { Classes = { "small", "soft", "cut" }, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly StackPanel _middle;
     private List<Row> _rows = [];
@@ -49,6 +49,8 @@ public class PieChart : EntryChart
         };
     }
 
+    protected override bool ShowsTotal => true;
+
     protected override ChartItem? Next(ChartItem from, Key arrow) =>
         _rows.ElementAtOrDefault(_rows.IndexOf((Row)from) + (arrow is Key.Right or Key.Down ? 1 : -1));
 
@@ -73,7 +75,7 @@ public class PieChart : EntryChart
     {
         var (ring, rows) = Places(room);
         _ring.Measure(ring.Size);
-        _total.FontSize = ring.Width / 10;
+        _total.FontSize = ring.Width / 8;
         _middle.Measure(Hole(ring).Size);
         foreach (var row in _rows)
             row.Measure(rows.Size.WithHeight(RowHeight));
@@ -159,18 +161,17 @@ public class PieChart : EntryChart
         {
             if (row.Share == 0)
                 return;
-            var (fill, text) = ChartColours.For(row.Category);
             var outer = row.IsMarked || row.IsPointed ? Outer + Grown : Outer;
-            Stroke(context, ChartColours.Brush(this, fill), outer, start, row.Share);
+            Stroke(context, ChartColours.Brush(this, row.Category), outer, start, row.Share);
             if (row.IsGroup)
-                Stroke(context, ChartColours.Stripes(this), outer, start, row.Share);
+                Stroke(context, ChartColours.Stripes(this, row.Category), outer, start, row.Share);
 
             var middle = (Inner + Outer) / 2;
             if (row.IsGroup || row.Share * Math.Tau * middle < 26)
                 return;
             var number = new FormattedText(
                 row.Number, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-                new Typeface(TextElement.GetFontFamily(this), weight: FontWeight.Medium), 15, ChartColours.Brush(this, text));
+                new Typeface(TextElement.GetFontFamily(this), weight: FontWeight.Medium), 15, ChartColours.Brush(this, ChartColours.Text(row.Category)));
             var place = At(middle, start + row.Share / 2);
             context.DrawText(number, new Point(place.X - number.Width / 2, place.Y - number.Height / 2));
         }
@@ -216,7 +217,7 @@ public class PieChart : EntryChart
                 {
                     Text = Number, Classes = { "small", "strong" }, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
                 };
-                ChartColours.SetText(text, ChartColours.For(Category).Text);
+                ChartColours.SetText(text, ChartColours.Text(Category));
                 badge.Children.Add(text);
             }
 

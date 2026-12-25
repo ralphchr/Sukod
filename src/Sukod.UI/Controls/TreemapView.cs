@@ -111,6 +111,9 @@ public class TreemapView : EntryChart
 
     private static Rect Shrink(Rect place, double by) => place.Deflate(new Thickness(Math.Min(by, place.Width / 4), Math.Min(by, place.Height / 4)));
 
+    // small tiles would look like dots
+    private static double CornerOf(Rect place, double most) => Math.Min(most, Math.Min(place.Width, place.Height) / 6);
+
     /// <summary>Draws all tiles at once, because thousands of controls would be slow.</summary>
     private sealed class Mosaic : Control
     {
@@ -118,19 +121,22 @@ public class TreemapView : EntryChart
 
         public override void Render(DrawingContext context)
         {
-            var fills = Enum.GetValues<FileCategory>().ToDictionary(category => category, category => ChartColours.Brush(this, ChartColours.For(category).Fill));
-            var stripes = ChartColours.Stripes(this);
+            var fills = Enum.GetValues<FileCategory>().ToDictionary(
+                category => category, category => (Colour: ChartColours.Brush(this, category), Stripes: ChartColours.Stripes(this, category)));
             foreach (var around in Pieces.GroupBy(piece => piece.Around))
             {
                 // clear gaps between the outer entries only, so each folder stays one shape
-                using (context.PushClip(new RoundedRect(Shrink(around.Key, Between), Corner)))
+                var outer = Shrink(around.Key, Between);
+                using (context.PushClip(new RoundedRect(outer, CornerOf(outer, Corner))))
                 {
                     foreach (var piece in around)
                     {
-                        var (place, corner) = piece.Depth == 1 ? (piece.Place, 0) : (Shrink(piece.Place, 0.5), 2);
-                        context.DrawRectangle(fills[piece.Category ?? FileCategory.Other], null, place, corner, corner);
+                        var place = piece.Depth == 1 ? piece.Place : Shrink(piece.Place, 0.5);
+                        var corner = piece.Depth == 1 ? 0 : CornerOf(place, 2);
+                        var fill = fills[piece.Category ?? FileCategory.Other];
+                        context.DrawRectangle(fill.Colour, null, place, corner, corner);
                         if (piece.IsSeveral)
-                            context.DrawRectangle(stripes, null, place, corner, corner);
+                            context.DrawRectangle(fill.Stripes, null, place, corner, corner);
                     }
                 }
             }
@@ -155,7 +161,7 @@ public class TreemapView : EntryChart
             if (room.Height >= lineHeight * 2 + 8)
                 text.Children.Add(new TextBlock { Text = ByteSize.Format(tile.Size), Classes = { "small", "cut" } });
             foreach (var line in text.Children.OfType<TextBlock>())
-                ChartColours.SetText(line, needsPlate ? "Ink" : ChartColours.For(Category).Text);
+                ChartColours.SetText(line, needsPlate ? "Ink" : ChartColours.Text(Category));
             Child = needsPlate ? Plate(text) : text;
             (Child.Margin, Child.HorizontalAlignment, Child.VerticalAlignment) =
                 (new Thickness(margin), Avalonia.Layout.HorizontalAlignment.Left, Avalonia.Layout.VerticalAlignment.Top);
@@ -166,20 +172,21 @@ public class TreemapView : EntryChart
         public override void Render(DrawingContext context)
         {
             var shape = Shrink(new Rect(Bounds.Size), Between);
+            var corner = CornerOf(shape, Corner);
             // a see-through fill also makes the whole tile react to the pointer
             context.DrawRectangle(Brushes.Transparent, null, new Rect(Bounds.Size));
             var ink = ChartColours.Brush(this, "Ink");
             if (IsPointed)
             {
                 using (context.PushOpacity(0.12))
-                    context.DrawRectangle(ink, null, shape, Corner, Corner);
+                    context.DrawRectangle(ink, null, shape, corner, corner);
             }
 
             if (!IsMarked)
                 return;
             // two lines, so one of them stands out from any colour
-            context.DrawRectangle(null, new Pen(ink, 3), Shrink(shape, 1.5), Corner, Corner);
-            context.DrawRectangle(null, new Pen(ChartColours.Brush(this, "Canvas"), 2), Shrink(shape, 4), Corner - 3, Corner - 3);
+            context.DrawRectangle(null, new Pen(ink, 3), Shrink(shape, 1.5), corner, corner);
+            context.DrawRectangle(null, new Pen(ChartColours.Brush(this, "Canvas"), 2), Shrink(shape, 4), corner * 0.6, corner * 0.6);
         }
 
         private static Border Plate(Control text) => new()

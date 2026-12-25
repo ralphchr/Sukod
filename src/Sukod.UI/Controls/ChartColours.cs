@@ -3,7 +3,6 @@ using Avalonia.Controls;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
-using Avalonia.Styling;
 using Sukod.Core;
 
 namespace Sukod.UI.Controls;
@@ -12,31 +11,46 @@ namespace Sukod.UI.Controls;
 public static class ChartColours
 {
     /// <summary>
-    /// Keys of a fill and of a text colour that is readable on it. Of all theme colours, these nine are the easiest to
-    /// tell apart in both themes, also for people who see red and green alike.
+    /// The colour of a category. Calm ones for what usually takes the most space, and the only warm one for code. Of the
+    /// calm theme colours these are the easiest to tell apart in both themes, also for people who see red and green alike.
     /// </summary>
-    public static (string Fill, string Text) For(FileCategory? category) => category switch
+    public static Color Fill(Control control, FileCategory? category) => category switch
     {
-        FileCategory.Pictures => ("VioletDeep", "OnField"),
-        FileCategory.Videos => ("EmberDeep", "OnField"),
-        FileCategory.Audio => ("EmberGlow", "OnLime"),
-        FileCategory.Documents => ("BlueDeep", "OnField"),
-        FileCategory.Archives => ("TealDrift", "OnField"),
-        FileCategory.Apps => ("VioletGlow", "OnLime"),
-        FileCategory.Code => ("BlueGlow", "OnLime"),
-        FileCategory.System => ("InkSoft", "Canvas"),
-        _ => ("Track", "Ink"),
+        FileCategory.Pictures => Of(control, "VioletDeep"),
+        FileCategory.Videos => Of(control, "BlueDeep"),
+        FileCategory.Audio => Of(control, "TealGlow"),
+        FileCategory.Documents => Of(control, "BlueGlow"),
+        FileCategory.Archives => Of(control, "TealDrift"),
+        FileCategory.Apps => Of(control, "VioletGlow"),
+        FileCategory.Code => Of(control, "EmberGlow"),
+        // InkSoft alone looks like Audio in the dark theme to people who see red and green alike
+        FileCategory.System => Halfway(Of(control, "Ink"), Of(control, "InkSoft")),
+        _ => Of(control, "Track"),
     };
 
-    internal static IBrush Brush(Control control, string key) =>
-        new ImmutableSolidColorBrush((Color)control.FindResource(control.ActualThemeVariant, key)!);
+    /// <summary>Key of a text colour that is readable on <see cref="Fill"/>.</summary>
+    public static string Text(FileCategory? category) => category switch
+    {
+        FileCategory.Pictures or FileCategory.Videos or FileCategory.Archives => "OnField",
+        FileCategory.System => "Canvas",
+        null or FileCategory.Other => "Ink",
+        _ => "OnLime",
+    };
+
+    internal static IBrush Brush(Control control, string key) => new ImmutableSolidColorBrush(Of(control, key));
+
+    internal static IBrush Brush(Control control, FileCategory? category) => new ImmutableSolidColorBrush(Fill(control, category));
+
+    private static Color Of(Control control, string key) => (Color)control.FindResource(control.ActualThemeVariant, key)!;
+
+    private static Color Halfway(Color a, Color b) =>
+        Color.FromRgb((byte)((a.R + b.R) / 2), (byte)((a.G + b.G) / 2), (byte)((a.B + b.B) / 2));
 
     /// <summary>Drawn over a colour where it stands for several entries, so they never look like a single file.</summary>
-    internal static IBrush Stripes(Control control)
+    internal static IBrush Stripes(Control control, FileCategory? category)
     {
-        var (none, line) = (Colors.Transparent, Color.FromArgb(110, 255, 255, 255));
-        if (control.ActualThemeVariant == ThemeVariant.Dark)
-            line = Color.FromArgb(110, 0, 0, 0);
+        var text = Of(control, Text(category));
+        var (none, line) = (new Color(0, text.R, text.G, text.B), new Color(40, text.R, text.G, text.B));
         return new ImmutableLinearGradientBrush(
             [new(0, none), new(0.5, none), new(0.5, line), new(1, line)], spreadMethod: GradientSpreadMethod.Repeat,
             startPoint: new RelativePoint(0, 0, RelativeUnit.Absolute), endPoint: new RelativePoint(4, 4, RelativeUnit.Absolute));
@@ -79,8 +93,8 @@ internal sealed class ChartSwatch : Control
 
     public override void Render(DrawingContext context)
     {
-        context.DrawRectangle(ChartColours.Brush(this, ChartColours.For(_category).Fill), null, new Rect(Bounds.Size), _corner, _corner);
+        context.DrawRectangle(ChartColours.Brush(this, _category), null, new Rect(Bounds.Size), _corner, _corner);
         if (_isStriped)
-            context.DrawRectangle(ChartColours.Stripes(this), null, new Rect(Bounds.Size), _corner, _corner);
+            context.DrawRectangle(ChartColours.Stripes(this, _category), null, new Rect(Bounds.Size), _corner, _corner);
     }
 }

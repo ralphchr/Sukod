@@ -234,8 +234,8 @@ public class ChartTests
         var chart = Create(kind, tree);
         using var screen = new Screen(chart, 600, 500);
         await Show(screen, chart);
-        // the pie chart has a line for them
-        var summary = @"X:\ holds 1000 B in 6 files" + (chart is PieChart ? "" : ". Too small to draw: 2 small items, 0 B");
+        // the pie chart has the total in its middle and a line for the small ones
+        var summary = chart is PieChart ? "" : @"X:\ holds 1000 B in 6 files. Too small to draw: 2 small items, 0 B";
         const string photo = "photo.jpg, Pictures, 200 B, 20% of this folder";
         Assert.Equal(summary, Details(chart));
 
@@ -305,7 +305,8 @@ public class ChartTests
         await Show(screen, chart);
 
         var list = ControlAutomationPeer.CreatePeerForElement(chart);
-        Assert.Equal((AutomationControlType.List, Details(chart)), (list.GetAutomationControlType(), list.GetName()));
+        Assert.Equal(AutomationControlType.List, list.GetAutomationControlType());
+        Assert.StartsWith(@"X:\ holds 1000 B in 6 files", list.GetName());
         var items = list.GetChildren().Where(peer => peer.GetAutomationControlType() == AutomationControlType.ListItem).ToArray();
         Assert.Equal(
             [
@@ -354,6 +355,16 @@ public class ChartTests
         await Show(screen, chart);
         Assert.Empty(Items(chart));
         Assert.Equal("films is empty", Details(chart));
+        tree.AddFlags(chart.Folder, EntryFlags.Unreadable);
+        chart.Refresh();
+        await Show(screen, chart);
+        Assert.Equal("films could not be read", Details(chart));
+
+        // the total of a folder like this is not the whole truth
+        tree.AddFlags(Find(tree, "music"), EntryFlags.Unreadable);
+        chart.Folder = Find(tree, "music");
+        await Show(screen, chart);
+        Assert.Equal("music holds 300 B in 1 file. Not everything inside could be read", Details(chart));
 
         chart.Tree = SmallTree();
         await Show(screen, chart);
@@ -385,22 +396,23 @@ public class ChartTests
         })
         {
             var place = At(turn);
-            Assert.Equal((Color)screen.Window.FindResource(ChartColours.For(category).Fill)!, pixels[(int)place.X, (int)place.Y]);
+            Assert.Equal(ChartColours.Fill(chart, category), pixels[(int)place.X, (int)place.Y]);
             screen.Window.MouseMove(place);
             Assert.StartsWith(name + ",", Details(chart));
         }
 
         screen.Window.MouseMove(At(0, 0));
-        Assert.StartsWith(@"X:\ holds", Details(chart));
-        screen.Window.MouseMove(At(0.125, 1.3));
-        Assert.StartsWith(@"X:\ holds", Details(chart));
+        Assert.Equal("", Details(chart));
+        screen.Window.MouseMove(At(0.375));
+        screen.Window.MouseMove(At(0.375, 1.3));
+        Assert.Equal("", Details(chart));
 
         screen.Window.MouseDown(At(0.5), MouseButton.Left);
         screen.Window.MouseUp(At(0.5), MouseButton.Left);
         Assert.Equal(Find(tree, "music"), chart.Folder);
         await Show(screen, chart);
         // a single entry is a whole ring
-        Assert.Equal((Color)screen.Window.FindResource("EmberGlow")!, screen.Capture()[(int)At(0.25).X, (int)At(0.25).Y]);
+        Assert.Equal(ChartColours.Fill(chart, FileCategory.Audio), screen.Capture()[(int)At(0.25).X, (int)At(0.25).Y]);
     }
 
     [AvaloniaTheory]
@@ -409,11 +421,11 @@ public class ChartTests
     public void Text_is_readable_on_every_category(bool dark)
     {
         using var screen = new Screen(new Panel(), 100, 100, dark);
-        Color Of(string key) => (Color)screen.Window.FindResource(screen.Window.ActualThemeVariant, key)!;
         Assert.All(Enum.GetValues<FileCategory>(), category =>
         {
-            var (fill, text) = ChartColours.For(category);
-            Assert.True(Contrast.Between(Of(text), Of(fill)) >= Contrast.Readable, $"{category} has {Contrast.Between(Of(text), Of(fill)):0.00}");
+            var text = (Color)screen.Window.FindResource(screen.Window.ActualThemeVariant, ChartColours.Text(category))!;
+            var contrast = Contrast.Between(text, ChartColours.Fill(screen.Window, category));
+            Assert.True(contrast >= Contrast.Readable, $"{category} has {contrast:0.00}");
         });
     }
 }

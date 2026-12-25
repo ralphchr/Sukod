@@ -34,6 +34,8 @@ public abstract class EntryChart : Panel
     private CancellationTokenSource? _cancel;
     private ChartItem? _pointed;
     private string _summary = "";
+    // the summary has more to say than the total
+    private bool _isNews;
     // the entries of the last folder are still on screen
     private bool _isStale = true;
 
@@ -118,6 +120,9 @@ public abstract class EntryChart : Panel
 
     /// <summary>False when an entry is too small for the picture, so that the line below has to mention it.</summary>
     protected virtual bool CanSee(ChartItem item) => true;
+
+    /// <summary>True when the picture itself shows the total, so that the line below doesn't have to repeat it.</summary>
+    protected virtual bool ShowsTotal => false;
 
     /// <summary>True when the entries have to be prepared again for another size.</summary>
     protected virtual bool DependsOnSize => false;
@@ -309,7 +314,7 @@ public abstract class EntryChart : Panel
             show();
             _isStale = false;
             InvalidateArrange();
-            _summary = Summary(tree, folder);
+            (_summary, _isNews) = Summary(tree, folder);
             AutomationProperties.SetName(this, _summary);
             Tell();
             // the entry that had the focus is gone
@@ -321,14 +326,20 @@ public abstract class EntryChart : Panel
         }
     }
 
-    private string Summary(FileTree tree, int folder)
+    private (string Text, bool IsNews) Summary(FileTree tree, int folder)
     {
         var name = folder == FileTree.Root ? tree.RootPath : tree.Name(folder);
+        var isUnfiltered = Filter == EntryFilter.Everything;
+        var isPartial = tree.Has(folder, EntryFlags.Unreadable);
         if (Items.Count == 0)
-            return Filter == EntryFilter.Everything ? $"{name} is empty" : $"Nothing in {name} matches the filter";
+            return (isPartial ? $"{name} could not be read" : isUnfiltered ? $"{name} is empty" : $"Nothing in {name} matches the filter", true);
         var size = ByteSize.Format(Items.Sum(item => item.Size));
-        var text = Filter == EntryFilter.Everything ? $"{name} holds {size} in {Texts.Files(tree.FileCount(folder))}" : $"{size} in {name} match the filter";
-        return Items.FirstOrDefault(item => !CanSee(item)) is { } tiny ? $"{text}. Too small to draw: {tiny.Label}, {ByteSize.Format(tiny.Size)}" : text;
+        var text = isUnfiltered ? $"{name} holds {size} in {Texts.Files(tree.FileCount(folder))}" : $"{size} in {name} match the filter";
+        if (isPartial)
+            text += ". Not everything inside could be read";
+        return Items.FirstOrDefault(item => !CanSee(item)) is { } tiny
+            ? ($"{text}. Too small to draw: {tiny.Label}, {ByteSize.Format(tiny.Size)}", true)
+            : (text, isPartial || !isUnfiltered);
     }
 
     private void Point(ChartItem? item)
@@ -342,7 +353,7 @@ public abstract class EntryChart : Panel
     private void Tell()
     {
         var item = _pointed ?? Items.FirstOrDefault(IsMarked);
-        _details.Text = item is null || _isStale ? _summary : Describe(item);
+        _details.Text = item is not null && !_isStale ? Describe(item) : ShowsTotal && !_isNews ? "" : _summary;
         MarksChanged();
     }
 
