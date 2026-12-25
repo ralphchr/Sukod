@@ -39,16 +39,24 @@ public class ContrastTests
         }
     }
 
-    [AvaloniaFact]
-    public void Text_on_glass_is_readable_over_every_colour_field()
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void All_text_on_glass_is_readable_over_every_colour_field(bool dark)
     {
-        foreach (var dark in new[] { false, true })
+        var (soft, size) = (new TextBlock { Text = "Soft", Classes = { "soft" } }, new SizeText());
+        using var screen = new Screen(new Glass { Content = new StackPanel { Children = { soft, size } } }, 200, 100, dark);
+        screen.Capture();
+        foreach (var brush in new[] { soft.Foreground, size.UnitBrush })
         {
-            foreach (var behind in new[] { "Canvas", "Card", "Active", "VioletDeep", "BlueDeep", "TealDeep", "EmberDeep" })
+            var text = Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color;
+            foreach (var fill in new[] { "GlassFill", "GlassDense" })
             {
-                var glass = Contrast.Over(Token("GlassFill", dark), Token(behind, dark));
-                var contrast = Contrast.Between(Token("Ink", dark), glass);
-                Assert.True(contrast >= Readable, $"glass over {behind}, dark {dark}: {contrast:0.00}");
+                foreach (var behind in new[] { "Canvas", "Card", "Active", "VioletDeep", "BlueDeep", "TealDeep", "EmberDeep" })
+                {
+                    var contrast = Contrast.Between(text, Contrast.Over(Token(fill, dark), Token(behind, dark)));
+                    Assert.True(contrast >= Readable, $"{text} on {fill} over {behind}: {contrast:0.00}");
+                }
             }
         }
     }

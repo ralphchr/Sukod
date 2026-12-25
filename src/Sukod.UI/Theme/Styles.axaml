@@ -145,7 +145,9 @@
   <!-- soft text on a colour field is a slightly see-through white -->
   <Style Selector="c|ColourField :is(TextBlock).soft"><Setter Property="Foreground" Value="{StaticResource OnFieldSoft}" /></Style>
   <Style Selector="c|ColourField c|SizeText"><Setter Property="UnitBrush" Value="{StaticResource OnFieldSoft}" /></Style>
+  <!-- soft text is too faint when a colour field shines through -->
   <Style Selector="c|Glass :is(TextBlock).soft"><Setter Property="Foreground" Value="{DynamicResource Ink}" /></Style>
+  <Style Selector="c|Glass c|SizeText"><Setter Property="UnitBrush" Value="{DynamicResource Ink}" /></Style>
 
   <Style Selector="Border.card">
     <Setter Property="Background" Value="{DynamicResource Card}" />

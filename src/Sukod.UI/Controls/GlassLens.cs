@@ -69,9 +69,10 @@ public class GlassLens : Control
 
         public void Render(ImmediateDrawingContext context)
         {
-            if (Lens is null || context.TryGetFeature<ISkiaSharpApiLeaseFeature>() is not { } feature)
+            using var lease = context.TryGetFeature<ISkiaSharpApiLeaseFeature>()?.Lease();
+            GlassSpeed.MeasureOnce(lease?.GrContext);
+            if (Lens is null || lease is null)
                 return;
-            using var lease = feature.Lease();
             var canvas = lease.SkCanvas;
             var toPixels = canvas.TotalMatrix;
             var area = SKRectI.Ceiling(toPixels.MapRect(new SKRect(0, 0, (float)bounds.Width, (float)bounds.Height)));
@@ -79,7 +80,6 @@ public class GlassLens : Control
             if (lease.SkSurface is not { } surface || area.IsEmpty || !toPixels.TryInvert(out var toLocal))
                 return;
 
-            GlassSpeed.MeasureOnce(lease.GrContext, area.Size);
             using var behind = surface.Snapshot(area);
             if (behind is null)
                 return;
@@ -94,7 +94,7 @@ public class GlassLens : Control
             };
             using var children = new SKRuntimeEffectChildren(Lens) { ["behind"] = pixels };
             using var shader = Lens.ToShader(uniforms, children);
-            using var paint = new SKPaint { Shader = shader };
+            using var paint = new SKPaint { Shader = shader, ColorF = new SKColorF(1, 1, 1, (float)lease.CurrentOpacity) };
             canvas.DrawRect(0, 0, (float)bounds.Width, (float)bounds.Height, paint);
         }
     }
