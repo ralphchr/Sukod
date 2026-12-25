@@ -65,18 +65,26 @@ internal sealed class DeletionRun(
             throw new IOException("It can't go to the Recycle Bin.");
 
         // comparing content can take long, so it comes before the last look at the item itself
-        KeepCopies(item);
+        var kept = FindKeptCopies(item);
         CheckEntry(item, List(tree.Parent(item), cancel));
         var folders = KnownFolders(item);
         foreach (var folder in folders)
             CheckContent(folder);
 
-        if (recycle)
-            Recycle(item, path, folders);
-        else if (folders.Count == 0)
-            DeleteForGood(item);
-        else
-            DeleteFolderForGood(folders);
+        try
+        {
+            if (recycle)
+                Recycle(item, path, folders);
+            else if (folders.Count == 0)
+                DeleteForGood(item);
+            else
+                DeleteFolderForGood(folders);
+        }
+        finally
+        {
+            foreach (var copy in kept)
+                CheckStillThere(copy);
+        }
     }
 
     /// <summary>The folder and all folders in it, parents first. Nothing for files and links.</summary>
@@ -257,39 +265,74 @@ internal sealed class DeletionRun(
     private void Fail(int index, Exception error) =>
         _failed.Add(new ScanIssue(tree.FullPath(index), ScanRun.ReasonOf(error), error.Message));
 
-    /// <summary>Throws unless every duplicate in this item has an identical copy that stays.</summary>
-    private void KeepCopies(int item)
+    /// <summary>
+    /// Throws unless every duplicate in this item has an identical copy that stays. Returns those copies.
+    /// </summary>
+    private HashSet<int> FindKeptCopies(int item)
     {
+        var kept = new HashSet<int>();
         if (_groups.Count == 0)
-            return;
-        var files = tree.IsFolder(item) ? tree.Descendants(item) : [item];
-        foreach (var file in files)
+            return kept;
+
+        var listed = new Dictionary<int, Dictionary<string, NewEntry>>();
+        var unproven = new HashSet<DuplicateGroup>(ReferenceEqualityComparer.Instance);
+        foreach (var file in tree.IsFolder(item) ? tree.Descendants(item) : [item])
         {
             if (!_groups.TryGetValue(file, out var group))
                 continue;
+            var id = Now(file).FileId;
             var hash = Hash(file);
-            if (!group.Files.Any(other => IsKept(other) && IsSame(other, hash)))
+            // one file can show up under two paths, and then deleting one deletes "both"
+            var copies = group.Files.Where(IsKept).Select(copy => (Index: copy, Id: IdIfSame(copy, hash)))
+                .Where(copy => copy.Id is { } other && (other == 0 || other != id)).ToArray();
+            if (copies.Length == 0)
                 throw new IOException($"No identical copy of {tree.FullPath(file)} would be left.");
+            var proven = Array.FindIndex(copies, copy => id != 0 && copy.Id != 0);
+            // without ids only one can go at a time, so that the kept copy can be checked in between
+            if (proven < 0 && !unproven.Add(group))
+                throw new IOException($"Several copies like {tree.FullPath(file)} would go at once, and they may be the only ones.");
+            kept.Add(copies[Math.Max(proven, 0)].Index);
         }
+
+        return kept;
+
+        NewEntry Now(int file)
+        {
+            var parent = tree.Parent(file);
+            if (!listed.TryGetValue(parent, out var found))
+                listed[parent] = found = List(parent, cancel);
+            CheckEntry(file, found);
+            return found[tree.Name(file)];
+        }
+
+        // the file id, or null when this isn't an unchanged, identical copy
+        UInt128? IdIfSame(int copy, ContentHash hash)
+        {
+            try
+            {
+                var id = Now(copy).FileId;
+                if (!_keptHashes.TryGetValue(copy, out var known))
+                    _keptHashes[copy] = known = Hash(copy);
+                return known == hash ? id : null;
+            }
+            catch (Exception) when (!cancel.IsCancellationRequested)
+            {
+                return null;
+            }
+        }
+    }
+
+    private void CheckStillThere(int copy)
+    {
+        if (!IsGone(copy, TryList(tree.Parent(copy)), false))
+            return;
+        Fail(copy, new FileNotFoundException("It went together with its duplicate, so both were the same file."));
+        tree.Remove(copy);
+        _gone.Add(copy);
     }
 
     private bool IsKept(int file) =>
         !tree.Has(file, EntryFlags.Removed) && Deletion.SelectedAround(tree, file, _items) < 0;
-
-    private bool IsSame(int copy, ContentHash hash)
-    {
-        try
-        {
-            CheckEntry(copy, List(tree.Parent(copy), cancel));
-            if (!_keptHashes.TryGetValue(copy, out var kept))
-                _keptHashes[copy] = kept = Hash(copy);
-            return kept == hash;
-        }
-        catch (Exception) when (!cancel.IsCancellationRequested)
-        {
-            return false;
-        }
-    }
 
     private ContentHash Hash(int file) =>
         ContentHash.Of(reader, tree.FullPath(file), tree.Size(file), endsOnly: false, new byte[1 << 20], null, cancel);

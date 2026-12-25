@@ -4,7 +4,7 @@ using Sukod.Core;
 namespace Sukod.Tests;
 
 /// <summary>A disk in memory that can be scanned, read and deleted from. Names are relative to the root.</summary>
-public sealed class FakeDisk : IPlatform, IFileLister, IFileRemover
+public sealed class FakeDisk : FakePlatform, IFileLister, IFileRemover
 {
     public const string Root = @"X:\data";
 
@@ -19,8 +19,6 @@ public sealed class FakeDisk : IPlatform, IFileLister, IFileRemover
 
     /// <summary>Runs before each deletion. Can change the disk or throw.</summary>
     public Action<string>? BeforeDelete { get; set; }
-
-    public ProtectedPaths ProtectedPaths { get; set; } = new([], []);
 
     public string[] Names => [.. _items.Keys];
 
@@ -99,25 +97,54 @@ public sealed class FakeDisk : IPlatform, IFileLister, IFileRemover
         _items.Remove(name);
     }
 
-    IFileRemover IPlatform.Remover => this;
+    public override IFileRemover Remover => this;
+}
 
-    IFileLister IPlatform.CreateLister(AccessMode mode) => this;
+/// <summary>Really deletes, but only inside one generated folder.</summary>
+public sealed class DeleteOnlyIn(string folder) : FakePlatform, IFileRemover
+{
+    public override IFileRemover Remover => this;
 
-    IReadOnlyList<AccessModeInfo> IPlatform.GetAccessModes() => throw new NotSupportedException();
+    public bool CanRecycle(string path) => false;
 
-    Task<AccessRequestResult> IPlatform.RequestAccessAsync(AccessMode mode, string? scanPath) => throw new NotSupportedException();
+    public void Recycle(string path) => throw new NotSupportedException();
 
-    string? IPlatform.StartupScanPath => null;
+    public void DeletePermanently(string path)
+    {
+        Assert.StartsWith(folder + @"", path);
+        Assert.DoesNotContain("..", path);
+        var exact = @"\\?\" + path;
+        if (System.IO.File.GetAttributes(exact).HasFlag(FileAttributes.Directory))
+            Directory.Delete(exact, recursive: false);
+        else
+            System.IO.File.Delete(exact);
+    }
+}
 
-    IReadOnlyList<ScanLocation> IPlatform.GetLocations(AccessMode mode) => throw new NotSupportedException();
+/// <summary>Only the parts of a platform that deleting needs.</summary>
+public abstract class FakePlatform : IPlatform
+{
+    public ProtectedPaths ProtectedPaths { get; set; } = new([], []);
 
-    DriveUsage? IPlatform.GetUsage(string path) => null;
+    public abstract IFileRemover Remover { get; }
 
-    AccessState? IPlatform.AppUsageState => null;
+    public string? StartupScanPath => null;
 
-    Task<AccessRequestResult> IPlatform.RequestAppUsageAsync() => throw new NotSupportedException();
+    public AccessState? AppUsageState => null;
 
-    Task<IReadOnlyList<AppUsage>> IPlatform.GetAppUsageAsync(CancellationToken cancel) => throw new NotSupportedException();
+    public string DataFolder => throw new NotSupportedException();
 
-    string IPlatform.DataFolder => throw new NotSupportedException();
+    public IFileLister CreateLister(AccessMode mode) => throw new NotSupportedException();
+
+    public IReadOnlyList<AccessModeInfo> GetAccessModes() => throw new NotSupportedException();
+
+    public Task<AccessRequestResult> RequestAccessAsync(AccessMode mode, string? scanPath) => throw new NotSupportedException();
+
+    public IReadOnlyList<ScanLocation> GetLocations(AccessMode mode) => throw new NotSupportedException();
+
+    public DriveUsage? GetUsage(string path) => throw new NotSupportedException();
+
+    public Task<AccessRequestResult> RequestAppUsageAsync() => throw new NotSupportedException();
+
+    public Task<IReadOnlyList<AppUsage>> GetAppUsageAsync(CancellationToken cancel) => throw new NotSupportedException();
 }
