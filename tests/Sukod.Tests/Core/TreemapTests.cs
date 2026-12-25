@@ -35,7 +35,7 @@ public class TreemapTests
     private static void Check(FileTree tree, IReadOnlyList<TreemapTile> tiles, double width, double height, EntryFilter filter)
     {
         var sizes = TreeQueries.FilteredSizes(tree, filter);
-        var frame = new TreemapTile(FileTree.Root, 0, 0, 0, width, height, sizes[FileTree.Root], 0);
+        var frame = new TreemapTile(FileTree.Root, 0, 0, 0, width, height, sizes[FileTree.Root], 0, null);
         var folders = tiles.Where(tile => !tile.IsGroup).Append(frame).ToDictionary(tile => tile.Index);
         foreach (var inFolder in tiles.GroupBy(tile => tile.IsGroup ? tile.Index : tree.Parent(tile.Index)))
         {
@@ -112,7 +112,7 @@ public class TreemapTests
     {
         // nothing else to show, so they fill the frame
         var all = Assert.Single(LayOut(Flat(File("a", 0), File("b", 0), Folder("c"))));
-        Assert.Equal(new TreemapTile(FileTree.Root, 1, 0, 0, 1000, 600, 0, 3), all);
+        Assert.Equal(new TreemapTile(FileTree.Root, 1, 0, 0, 1000, 600, 0, 3, null), all);
 
         var tiles = LayOut(Flat(File("a", 0), File("big", 7), File("b", 0)));
         Assert.Equal((2, 1000d, 600d), (tiles[0].Index, tiles[0].Width, tiles[0].Height));
@@ -126,7 +126,7 @@ public class TreemapTests
     {
         var tree = Flat([.. Enumerable.Range(0, 5).Select(i => File($"{i}", 1))]);
 
-        Assert.Equal(new TreemapTile(FileTree.Root, 1, 0, 0, width, height, 5, 5), Assert.Single(LayOut(tree, width, height)));
+        Assert.Equal(new TreemapTile(FileTree.Root, 1, 0, 0, width, height, 5, 5, FileCategory.Other), Assert.Single(LayOut(tree, width, height)));
     }
 
     [Fact]
@@ -136,6 +136,28 @@ public class TreemapTests
 
         Assert.Equal([1, 2, 3], LayOut(tree).Select(tile => tile.Index));
         Assert.Equal([2, 3], LayOut(tree, filter: new EntryFilter { Exclude = EntryFlags.Hidden }).Select(tile => tile.Index));
+    }
+
+    [Fact]
+    public void Tiles_say_what_most_of_their_content_is()
+    {
+        var tree = new FileTree("/");
+        var first = tree.AddChildren(FileTree.Root,
+            [Folder("large"), Folder("small"), File("film.mp4", 3000), File("a.txt", 40), File("b.jpg", 20), File("c.jpg", 90, EntryFlags.HardLinkCopy)]);
+        tree.AddChildren(first, [File("photo.jpg", 1600), File("song.mp3", 900)]);
+        // less than twice the smallest tile, so it stays closed
+        tree.AddChildren(first + 1, [File("song.mp3", 200), File("photo.jpg", 100), File("photo2.jpg", 150), File("other.jpg", 50, EntryFlags.Hidden)]);
+        tree.Complete();
+
+        (string, FileCategory?)[] Categories(EntryFilter filter) =>
+            [.. LayOut(tree, 100, 60, filter).Select(tile => (tile.IsGroup ? "group" : tree.Name(tile.Index), tile.Category))];
+        Assert.Equal(
+            [
+                ("film.mp4", FileCategory.Videos), ("large", null), ("small", FileCategory.Pictures), ("group", FileCategory.Documents),
+                ("photo.jpg", FileCategory.Pictures), ("song.mp3", FileCategory.Audio),
+            ],
+            Categories(EntryFilter.Everything));
+        Assert.Contains(("small", FileCategory.Audio), Categories(new EntryFilter { Exclude = EntryFlags.Hidden, MinSize = 101 }));
     }
 
     [Fact]
@@ -160,7 +182,7 @@ public class TreemapTests
         clock.Stop();
 
         Assert.Equal((1, 3L * count, 750d), (tiles[0].Index, tiles[0].Size, tiles[0].Width));
-        Assert.Equal(new TreemapTile(FileTree.Root, 1, 750, 0, 250, 600, count, count), tiles[1]);
+        Assert.Equal(new TreemapTile(FileTree.Root, 1, 750, 0, 250, 600, count, count, FileCategory.Other), tiles[1]);
         Assert.InRange(clock.ElapsedMilliseconds, 0, 1000);
 
         using var cancel = new CancellationTokenSource(1);
@@ -185,7 +207,7 @@ public class TreemapTests
         var tiles = LayOut(tree);
 
         Assert.Equal(levels + 1, tiles.Count);
-        Assert.Equal(new TreemapTile(levels + 1, levels + 1, 0, 0, 1000, 600, 1, 0), tiles[^1]);
+        Assert.Equal(new TreemapTile(levels + 1, levels + 1, 0, 0, 1000, 600, 1, 0, FileCategory.Other), tiles[^1]);
     }
 
     [Fact]
@@ -202,7 +224,7 @@ public class TreemapTests
         Assert.Equal(
             [
                 new(first, 400, 0, FileCategory.Videos), new(first + 1, 50, 0, FileCategory.Pictures),
-                new(FileTree.Root, 30, 3, null),
+                new(FileTree.Root, 30, 3, FileCategory.Audio),
             ],
             Shares(2));
         // the empty folder is counted, whatever the number of parts

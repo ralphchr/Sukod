@@ -26,4 +26,30 @@ internal sealed class FolderContent(FileTree tree, EntryFilter filter)
 
         return entries;
     }
+
+    /// <summary>The category with the most bytes in these entries and everything inside them, or null when nothing has a size.</summary>
+    public FileCategory? MainCategory(IEnumerable<int> entries, CancellationToken cancel)
+    {
+        var sizes = new long[Enum.GetValues<FileCategory>().Length];
+        foreach (var entry in entries)
+        {
+            Count(entry);
+            if (!tree.IsFolder(entry))
+                continue;
+            var walk = new TreeWalk(tree, filter, entry);
+            while (walk.Next(out var index))
+                Count(index);
+        }
+
+        var most = Array.IndexOf(sizes, sizes.Max());
+        return sizes[most] == 0 ? null : (FileCategory)most;
+
+        void Count(int index)
+        {
+            if ((index & 0xFFF) == 0)
+                cancel.ThrowIfCancellationRequested();
+            if (!tree.IsFolder(index) && !tree.Has(index, EntryFlags.HardLinkCopy) && _matcher.Matches(index))
+                sizes[(int)TreeQueries.CategoryOf(tree.Name(index))] += tree.Size(index);
+        }
+    }
 }

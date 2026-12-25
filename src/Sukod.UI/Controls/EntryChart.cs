@@ -1,0 +1,366 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
+using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.VisualTree;
+using Sukod.Core;
+
+namespace Sukod.UI.Controls;
+
+/// <summary>
+/// A picture of one folder. Folders open with a click or Enter, Backspace goes back, and the arrow keys move between
+/// entries. A line below always says in words what is under the pointer or marked.
+/// </summary>
+public abstract class EntryChart : Panel
+{
+    public static readonly StyledProperty<FileTree?> TreeProperty = AvaloniaProperty.Register<EntryChart, FileTree?>(nameof(Tree));
+
+    public static readonly StyledProperty<int> FolderProperty = AvaloniaProperty.Register<EntryChart, int>(nameof(Folder));
+
+    public static readonly StyledProperty<int?> SelectedProperty = AvaloniaProperty.Register<EntryChart, int?>(nameof(Selected));
+
+    public static readonly StyledProperty<EntryFilter> FilterProperty =
+        AvaloniaProperty.Register<EntryChart, EntryFilter>(nameof(Filter), EntryFilter.Everything);
+
+    private const double Gap = 12;
+
+    private readonly TextBlock _details = new() { Classes = { "small", "cut" } };
+    private CancellationTokenSource? _cancel;
+    private ChartItem? _pointed;
+    private string _summary = "";
+    // the entries of the last folder are still on screen
+    private bool _isStale = true;
+
+    protected EntryChart()
+    {
+        Focusable = true;
+        FocusAdorner = new FuncTemplate<Control>(() => new Border
+        {
+            Margin = new Thickness(-4), BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(12),
+            [!Border.BorderBrushProperty] = new DynamicResourceExtension("Ink"),
+        });
+        Children.Add(_details);
+        AddHandler(TappedEvent, (_, e) =>
+        {
+            if (ItemAt(e) is { } item)
+                Activate(item);
+        });
+    }
+
+    /// <summary>Raised after the user opened a folder, went back or marked an entry.</summary>
+    public event EventHandler? PlaceChanged;
+
+    /// <summary>Setting it goes to its root, so set the folder after it.</summary>
+    public FileTree? Tree
+    {
+        get => GetValue(TreeProperty);
+        set => SetValue(TreeProperty, value);
+    }
+
+    /// <summary>The folder whose content is shown.</summary>
+    public int Folder
+    {
+        get => GetValue(FolderProperty);
+        set => SetValue(FolderProperty, value);
+    }
+
+    /// <summary>The marked entry directly inside <see cref="Folder"/>, if any.</summary>
+    public int? Selected
+    {
+        get => GetValue(SelectedProperty);
+        set => SetValue(SelectedProperty, value);
+    }
+
+    public EntryFilter Filter
+    {
+        get => GetValue(FilterProperty);
+        set => SetValue(FilterProperty, value);
+    }
+
+    public bool CanGoBack => Folder != FileTree.Root;
+
+    /// <summary>Completes when the current folder is on screen.</summary>
+    public Task Ready { get; private set; } = Task.CompletedTask;
+
+    protected abstract IReadOnlyList<ChartItem> Items { get; }
+
+    /// <summary>Room for the picture, without the line below it.</summary>
+    protected Rect Area { get; private set; }
+
+    /// <summary>Goes to the folder around this one and marks where the user came from.</summary>
+    public void Back()
+    {
+        if (CanGoBack)
+            GoTo(Tree!.Parent(Folder), Folder);
+    }
+
+    /// <summary>Call it after entries were deleted.</summary>
+    public void Refresh() => Ready = UpdateAsync();
+
+    /// <summary>Runs in the background. The result puts everything on screen.</summary>
+    protected abstract Action Prepare(FileTree tree, int folder, EntryFilter filter, Size area, CancellationToken cancel);
+
+    /// <summary>The entry an arrow key leads to, or null at the edge.</summary>
+    protected abstract ChartItem? Next(ChartItem from, Key arrow);
+
+    protected virtual ChartItem? ItemAt(RoutedEventArgs e) => (e.Source as Visual)?.FindAncestorOfType<ChartItem>(true);
+
+    protected virtual void MarksChanged()
+    {
+        foreach (var item in Items)
+            item.InvalidateVisual();
+    }
+
+    internal bool IsMarked(ChartItem item) => item.IsFocused || (!item.IsGroup && item.Index == Selected);
+
+    internal bool IsPointed(ChartItem item) => item == _pointed;
+
+    internal void Activate(ChartItem item)
+    {
+        if (_isStale)
+            return;
+        if (!item.IsGroup && Tree!.Children(item.Index).Count > 0)
+            GoTo(item.Index, null);
+        else
+            item.Focus();
+    }
+
+    /// <summary>Everything the picture shows about an entry, in words.</summary>
+    internal string Describe(ChartItem item)
+    {
+        var tree = Tree!;
+        var size = $"{ByteSize.Format(item.Size)}, {Texts.Percent(item.Share)} of this folder";
+        if (!item.IsGroup && !tree.IsFolder(item.Index))
+            return $"{item.Label}, {TreeQueries.CategoryOf(item.Label)}, {size}";
+        // an open folder shows its colours itself, so it has no single one
+        var mostly = item.Category is { } category ? $", mostly {category}" : "";
+        if (item.IsGroup)
+            return $"{item.Label}{mostly}, {size}";
+        if (tree.Has(item.Index, EntryFlags.Unreadable))
+            size = $"at least {size}, not everything inside could be read";
+        var files = Filter == EntryFilter.Everything ? $" with {Texts.Files(tree.FileCount(item.Index))}" : "";
+        return $"{item.Label}, folder{files}{mostly}, {size}";
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == TreeProperty)
+        {
+            SetCurrentValue(FolderProperty, FileTree.Root);
+            SetCurrentValue(SelectedProperty, null);
+        }
+
+        if (change.Property == TreeProperty || change.Property == FolderProperty || change.Property == FilterProperty)
+        {
+            _isStale = true;
+            Refresh();
+        }
+        else if (change.Property == SelectedProperty)
+        {
+            Tell();
+        }
+    }
+
+    protected override void OnGotFocus(FocusChangedEventArgs e)
+    {
+        base.OnGotFocus(e);
+        if (e.Source is not ChartItem item)
+            return;
+        int? selected = item.IsGroup ? null : item.Index;
+        if (selected != Selected)
+        {
+            SetCurrentValue(SelectedProperty, selected);
+            PlaceChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        Tell();
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Handled || e.KeyModifiers != KeyModifiers.None || _isStale)
+            return;
+        var current = Items.FirstOrDefault(item => item.IsFocused);
+        switch (e.Key)
+        {
+            case Key.Enter when current is not null:
+                Activate(current);
+                break;
+            case Key.Back when CanGoBack:
+                Back();
+                break;
+            case Key.Left or Key.Right or Key.Up or Key.Down:
+                // at the edge the page may scroll
+                if ((current is null ? Items.FirstOrDefault() : Next(current, e.Key)) is not { } next)
+                    return;
+                next.Focus(NavigationMethod.Directional);
+                break;
+            default:
+                return;
+        }
+
+        e.Handled = true;
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        Point(ItemAt(e));
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        Point(null);
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        var width = double.IsFinite(availableSize.Width) ? availableSize.Width : 640;
+        _details.Measure(new Size(width, double.PositiveInfinity));
+        var below = _details.DesiredSize.Height + Gap;
+        var height = availableSize.Height - below;
+        return new Size(width, MeasurePicture(new Size(width, Math.Max(height, 0))) + below);
+    }
+
+    /// <summary>Returns the height the picture wants. The room can be endless.</summary>
+    protected abstract double MeasurePicture(Size room);
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        var line = _details.DesiredSize.Height;
+        _details.Arrange(new Rect(0, finalSize.Height - line, finalSize.Width, line));
+        Area = new Rect(0, 0, finalSize.Width, Math.Max(finalSize.Height - line - Gap, 0));
+        ArrangePicture(Area);
+        return finalSize;
+    }
+
+    protected abstract void ArrangePicture(Rect area);
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
+
+    private void GoTo(int folder, int? selected)
+    {
+        SetCurrentValue(FolderProperty, folder);
+        SetCurrentValue(SelectedProperty, selected);
+        PlaceChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private async Task UpdateAsync()
+    {
+        _cancel?.Cancel();
+        if (Tree is not { } tree)
+            return;
+        var cancel = _cancel = new CancellationTokenSource();
+        var (folder, filter, area) = (Folder, Filter, Area.Size);
+        try
+        {
+            var show = await Task.Run(() => Prepare(tree, folder, filter, area, cancel.Token), cancel.Token);
+            if (cancel.IsCancellationRequested)
+                return;
+            var hadFocus = IsKeyboardFocusWithin;
+            _pointed = null;
+            show();
+            _isStale = false;
+            _summary = Summary(tree, folder);
+            AutomationProperties.SetName(this, _summary);
+            Tell();
+            // the entry that had the focus is gone
+            if (hadFocus)
+                (Items.FirstOrDefault(item => !item.IsGroup && item.Index == Selected) ?? (Control)this).Focus(NavigationMethod.Directional);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private string Summary(FileTree tree, int folder)
+    {
+        var name = folder == FileTree.Root ? tree.RootPath : tree.Name(folder);
+        if (Items.Count == 0)
+            return Filter == EntryFilter.Everything ? $"{name} is empty" : $"Nothing in {name} matches the filter";
+        var size = ByteSize.Format(Items.Sum(item => item.Size));
+        var text = Filter == EntryFilter.Everything ? $"{name} holds {size} in {Texts.Files(tree.FileCount(folder))}" : $"{size} in {name} match the filter";
+        // these have no place in the picture
+        return Items is [.., { IsGroup: true, Size: 0 } empty] ? $"{text}, and {empty.Label} without a size" : text;
+    }
+
+    private void Point(ChartItem? item)
+    {
+        if (item == _pointed)
+            return;
+        _pointed = item;
+        Tell();
+    }
+
+    private void Tell()
+    {
+        var item = _pointed ?? Items.FirstOrDefault(IsMarked);
+        _details.Text = item is null || _isStale ? _summary : Describe(item);
+        MarksChanged();
+    }
+
+    private sealed class Peer(EntryChart owner) : ControlAutomationPeer(owner)
+    {
+        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.List;
+
+        protected override string GetClassNameCore() => nameof(EntryChart);
+    }
+}
+
+/// <summary>One entry in a chart, or all small ones of a folder together.</summary>
+public abstract class ChartItem : Decorator
+{
+    private readonly EntryChart _chart;
+
+    protected ChartItem(EntryChart chart, int index, long size, int grouped, double share, FileCategory? category, string label)
+    {
+        (_chart, Index, Size, IsGroup, Share, Category, Label) = (chart, index, size, grouped > 0, share, category, label);
+        Focusable = true;
+        // one stop for the whole chart, and the arrow keys inside it
+        IsTabStop = false;
+        FocusAdorner = null;
+    }
+
+    /// <summary>The entry, or for a group the folder around it.</summary>
+    public int Index { get; }
+
+    public long Size { get; }
+
+    public bool IsGroup { get; }
+
+    /// <summary>Part of the folder that is shown, from 0 to 1.</summary>
+    public double Share { get; }
+
+    public FileCategory? Category { get; }
+
+    /// <summary>The name, or how many entries a group has.</summary>
+    public string Label { get; }
+
+    protected bool IsMarked => _chart.IsMarked(this);
+
+    protected bool IsPointed => _chart.IsPointed(this);
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
+
+    private sealed class Peer(ChartItem owner) : ControlAutomationPeer(owner), IInvokeProvider
+    {
+        public void Invoke() => owner._chart.Activate(owner);
+
+        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.ListItem;
+
+        protected override string GetClassNameCore() => nameof(ChartItem);
+
+        protected override string GetNameCore() => owner._chart.Describe(owner);
+
+        // the name already says everything
+        protected override IReadOnlyList<AutomationPeer> GetChildrenCore() => [];
+    }
+}
