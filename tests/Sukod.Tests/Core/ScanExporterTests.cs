@@ -16,7 +16,8 @@ public class ScanExporterTests
             new("a, \"b\"", 1000, 4096, 1_700_000_000, EntryFlags.Hidden | EntryFlags.System),
             new("gone", 5, 5, 0, EntryFlags.None),
         ]);
-        tree.AddChildren(first, [new("half \uD800", 5, 8, 0, EntryFlags.None), new("link", 0, 0, 0, EntryFlags.Folder | EntryFlags.Link)]);
+        tree.AddChildren(first, [new("half \uD800", 5, 8, 0, EntryFlags.None), new("link", 0, 0, 0, EntryFlags.Folder | EntryFlags.Link),
+            new("x;=HYPERLINK(1)", 0, 0, 0, 0), new("tab\t=1", 0, 0, 0, 0)]);
         tree.Complete();
         tree.Remove(first + 2);
         return SavedScansTests.Result(
@@ -47,6 +48,9 @@ public class ScanExporterTests
                 "\"C:\\a, \"\"b\"\"\",File,1000,4096,2023-11-14T22:13:20Z,\"Hidden, System\",",
                 "C:\\Folder\\half \uFFFD,File,5,8,,,",
                 @"C:\Folder\link,Link,0,0,,Link,",
+                // where the comma is the decimal sign, spreadsheets split at semicolons
+                "\"C:\\Folder\\x;=HYPERLINK(1)\",File,0,0,,,",
+                "\"C:\\Folder\\tab\t=1\",File,0,0,,,",
                 @"C:\secret,Unreadable,,,,AccessDenied,'=1+1",
                 "'@odd,Unreadable,,,,ReadError,\"line 1\r\nline 2\"",
                 ""),
@@ -64,11 +68,11 @@ public class ScanExporterTests
         Assert.False(root.GetProperty("limited").GetBoolean());
         Assert.True(root.GetProperty("cancelled").GetBoolean());
         Assert.False(root.GetProperty("complete").GetBoolean());
-        Assert.Equal((1005, 2), (root.GetProperty("size").GetInt64(), root.GetProperty("files").GetInt32()));
+        Assert.Equal((1005, 4), (root.GetProperty("size").GetInt64(), root.GetProperty("files").GetInt32()));
         Assert.Equal(["C:\\secret|AccessDenied|=1+1", "@odd|ReadError|line 1\r\nline 2"], root.GetProperty("issues").EnumerateArray()
             .Select(i => $"{i.GetProperty("path")}|{i.GetProperty("reason")}|{i.GetProperty("detail")}"));
         var entries = root.GetProperty("entries").EnumerateArray().ToDictionary(e => e.GetProperty("path").GetString()!);
-        Assert.Equal([@"C:\Folder", "C:\\Folder\\half \uFFFD", @"C:\Folder\link", "C:\\a, \"b\""], entries.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal([@"C:\Folder", "C:\\Folder\\half \uFFFD", @"C:\Folder\link", "C:\\Folder\\tab\t=1", @"C:\Folder\x;=HYPERLINK(1)", "C:\\a, \"b\""], entries.Keys.Order(StringComparer.Ordinal));
         var file = entries["C:\\a, \"b\""];
         Assert.Equal(
             ("file", 1000, 4096, "2023-11-14T22:13:20Z", "Hidden, System"),

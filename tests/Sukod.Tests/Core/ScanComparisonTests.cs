@@ -13,7 +13,7 @@ public class ScanComparisonTests
 
     private static string Size(int size) => new('x', size);
 
-    private static IReadOnlyList<ScanChange> Compare(FileTree older, FileTree newer) =>
+    private static ComparisonResult Compare(FileTree older, FileTree newer) =>
         ScanComparison.Compare(older, newer, TestContext.Current.CancellationToken);
 
     [Fact]
@@ -52,8 +52,9 @@ public class ScanComparisonTests
                 new("was a file", true, ChangeKind.Added, 0, 2),
                 new("empty", false, ChangeKind.Added, 0, 0),
             ],
-            Compare(older, newer));
-        Assert.Empty(Compare(older, older));
+            Compare(older, newer).Changes);
+        Assert.Empty(Compare(older, newer).NotCompared);
+        Assert.Empty(Compare(older, older).Changes);
     }
 
     [Fact]
@@ -64,17 +65,21 @@ public class ScanComparisonTests
         newer.Remove(FakeDisk.Find(newer, @"a\file"));
 
         Assert.Equal(
-            [new("a", true, ChangeKind.Shrunk, 5, 0), new(@"a\file", false, ChangeKind.Removed, 5, 0)], Compare(older, newer));
+            [new("a", true, ChangeKind.Shrunk, 5, 0), new(@"a\file", false, ChangeKind.Removed, 5, 0)], Compare(older, newer).Changes);
     }
 
-    [Fact]
-    public async Task Folders_that_only_one_scan_could_read_are_not_compared()
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Folders_with_unknown_content_are_listed_instead_of_compared(bool inOlder, bool inNewer)
     {
         void Fill(FakeDisk disk)
         {
             disk.File(@"users\me\file", Size(10));
             disk.File(@"users\private\file", Size(1000));
-            disk.File(@"both\private\file", Size(1));
+            disk.File(@"other\private\same", Size(1));
+            disk.File(@"other\file", Size(5));
         }
 
         var older = await Tree(Fill);
@@ -83,16 +88,68 @@ public class ScanComparisonTests
             Fill(disk);
             disk.Lose(@"users\private\file");
             disk.File(@"users\me\file", Size(12));
-            disk.File(@"both\private\file", Size(2));
+            disk.File(@"other\file", Size(6));
         });
-        newer.AddFlags(FakeDisk.Find(newer, @"users\private"), EntryFlags.Unreadable);
-        newer.AddFlags(FakeDisk.Find(newer, @"both\private"), EntryFlags.Unreadable);
-        older.AddFlags(FakeDisk.Find(older, @"both\private"), EntryFlags.Unreadable);
+        foreach (var name in new[] { @"users\private", @"other\private" })
+        {
+            if (inOlder)
+                older.AddFlags(FakeDisk.Find(older, name), EntryFlags.Unreadable);
+            if (inNewer)
+                newer.AddFlags(FakeDisk.Find(newer, name), EntryFlags.Unreadable);
+        }
 
-        // the folder "users" seems to have lost 998 bytes, but nobody knows
-        Assert.Equal(
-            [@"users\me", @"users\me\file", "both", @"both\private", @"both\private\file"],
-            Compare(older, newer).Select(change => change.Path));
+        var result = Compare(older, newer);
+
+        Assert.Equal([@"other\private", @"users\private"], result.NotCompared);
+        // "users" seems to have lost 998 bytes, but nobody knows; the unknown part of "other" is as big as before
+        Assert.Equal([@"users\me", @"users\me\file", "other", @"other\file"], result.Changes.Select(change => change.Path));
+    }
+
+    [Fact]
+    public async Task Unknown_folders_show_up_wherever_they_are()
+    {
+        var older = await Tree(disk => disk.File(@"old\deep\file"));
+        var newer = await Tree(disk => disk.File(@"new\deep\file"));
+        older.AddFlags(FakeDisk.Find(older, @"old\deep"), EntryFlags.Unreadable);
+        newer.AddFlags(FakeDisk.Find(newer, @"new\deep"), EntryFlags.Unreadable);
+        Assert.Equal([@"new\deep", @"old\deep"], Compare(older, newer).NotCompared);
+
+        newer.AddFlags(FileTree.Root, EntryFlags.Unreadable);
+        var result = Compare(older, newer);
+        Assert.Equal(["", @"new\deep", @"old\deep"], result.NotCompared);
+        Assert.Empty(result.Changes);
+    }
+
+    [Fact]
+    public async Task Files_that_a_stopped_scan_never_reached_are_not_missing()
+    {
+        async Task<FileTree> Stopped(string reached)
+        {
+            using var cancel = new CancellationTokenSource();
+            var lister = new FakeLister((path, entries, _, token) =>
+            {
+                if (path == @"X:\")
+                {
+                    entries.AddRange([new("a", 0, 0, 0, EntryFlags.Folder), new("b", 0, 0, 0, EntryFlags.Folder)]);
+                    return;
+                }
+
+                if (!path.EndsWith(reached))
+                {
+                    token.WaitHandle.WaitOne();
+                    token.ThrowIfCancellationRequested();
+                }
+
+                entries.Add(new("file", 5, 5, 0, 0));
+                cancel.CancelAfter(100);
+            });
+            return (await Scanner.ScanAsync(new ScanRequest(@"X:\", AccessMode.Standard, lister), null, cancel.Token)).Tree;
+        }
+
+        var result = Compare(await Stopped("a"), await Stopped("b"));
+
+        Assert.Empty(result.Changes);
+        Assert.Equal(["a", "b"], result.NotCompared);
     }
 
     [Fact]
@@ -105,7 +162,7 @@ public class ScanComparisonTests
             disk.File("b", Size(10), id: 1);
         });
 
-        Assert.Equal([new ScanChange("b", false, ChangeKind.Added, 0, 0)], Compare(older, newer));
+        Assert.Equal([new ScanChange("b", false, ChangeKind.Added, 0, 0)], Compare(older, newer).Changes);
     }
 
     [Fact]

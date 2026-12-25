@@ -38,7 +38,7 @@ internal sealed class DeletionRun(
             {
                 Delete(item);
             }
-            catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+            catch (Exception ex) when (IsCancel(ex))
             {
                 cancelled = true;
                 break;
@@ -53,6 +53,8 @@ internal sealed class DeletionRun(
         var deleted = _gone.Where(index => !tree.Has(tree.Parent(index), EntryFlags.Removed)).ToArray();
         return new DeletionReport(deleted, _failed, _freed, _recycled, cancelled);
     }
+
+    private bool IsCancel(Exception error) => error is OperationCanceledException && cancel.IsCancellationRequested;
 
     private void Delete(int item)
     {
@@ -244,7 +246,7 @@ internal sealed class DeletionRun(
                 {
                     DeleteForGood(child, Expect(child, found));
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (!IsCancel(ex))
                 {
                     Fail(child, ex);
                     emptied = false;
@@ -258,7 +260,7 @@ internal sealed class DeletionRun(
                 // its size is 0 on disk, whatever the scan added up
                 DeleteForGood(folder, new NewEntry(tree.Name(folder), 0, 0, 0, tree.Flags(folder), _folderIds[folder]));
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!IsCancel(ex))
             {
                 Fail(folder, ex);
             }
@@ -332,7 +334,10 @@ internal sealed class DeletionRun(
 
     private void CheckStillThere(int copy)
     {
-        if (!IsGone(copy, TryList(tree.Parent(copy)), false))
+        var found = TryList(tree.Parent(copy));
+        if (found is null)
+            Fail(copy, new IOException("This copy was kept, but it can't be checked whether it is still there."));
+        if (!IsGone(copy, found, false))
             return;
         Fail(copy, new FileNotFoundException("It went together with its duplicate, so both were the same file."));
         tree.Remove(copy);
