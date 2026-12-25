@@ -91,12 +91,18 @@ public class LargeScanTests(ITestOutputHelper output)
         return expected;
     }
 
-    private T Time<T>(string what, Func<T> work)
+    // the first run includes the time to compile the code
+    private void Time<T>(string what, Func<T> work)
     {
-        var clock = Stopwatch.StartNew();
-        var result = work();
-        output.WriteLine($"{what}: {clock.Elapsed.TotalMilliseconds:N0} ms");
-        return result;
+        var times = new double[5];
+        for (var i = 0; i < times.Length; i++)
+        {
+            var clock = Stopwatch.StartNew();
+            work();
+            times[i] = clock.Elapsed.TotalMilliseconds;
+        }
+
+        output.WriteLine($"{what}: {times.Min():N1} ms, first time {times[0]:N0} ms");
     }
 
     [Fact(Explicit = true)]
@@ -183,8 +189,7 @@ public class LargeScanTests(ITestOutputHelper output)
         var tree = (await Scanner.ScanAsync(new ScanRequest(root, AccessMode.Standard, lister), null, cancel)).Tree;
         var platform = new DeleteOnlyIn(root);
 
-        var plan = Time($"Plan for {deleted:N0} of {files:N0}", () =>
-            Deletion.Plan(tree, Enumerable.Range(0, deleted).Select(i => 1 + i * (files / deleted)), platform));
+        var plan = Deletion.Plan(tree, Enumerable.Range(0, deleted).Select(i => 1 + i * (files / deleted)), platform);
         var clock = Stopwatch.StartNew();
         var report = await Deletion.ExecuteAsync(tree, plan, platform, lister, allowPermanent: true, null, cancel);
 
