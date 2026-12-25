@@ -15,9 +15,10 @@ internal sealed class ScanRun(ScanRequest request, IProgress<ScanProgress>? prog
     private readonly object _gate = new();
     private readonly FileTree _tree = new(request.Root);
     private readonly List<ScanIssue> _issues = [];
-    private readonly FileIdSet _seen = new();
+    private readonly FileIdMap _seen = new();
+    private readonly List<(int First, int Other)> _hardLinks = [];
     // last in, first out: finishing one branch before the next keeps this short
-    private readonly Stack<int> _waiting = new();
+    private readonly Stack<(int Folder, string ParentPath)> _waiting = new();
     private readonly HashSet<int> _busy = [];
     private readonly TaskCompletionSource _finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -33,7 +34,7 @@ internal sealed class ScanRun(ScanRequest request, IProgress<ScanProgress>? prog
     public async Task<ScanResult> RunAsync()
     {
         var startedAt = DateTimeOffset.Now;
-        _waiting.Push(FileTree.Root);
+        _waiting.Push((FileTree.Root, ""));
         for (var i = _workers; i > 0; i--)
             new Thread(Work) { IsBackground = true, Name = "Scan" }.Start();
 
@@ -54,13 +55,14 @@ internal sealed class ScanRun(ScanRequest request, IProgress<ScanProgress>? prog
             _closed = true;
             if (_failure is not null)
                 throw _failure;
-            foreach (var folder in _waiting.Concat(_busy))
+            foreach (var folder in _waiting.Select(next => next.Folder).Concat(_busy))
             {
                 _interrupted = true;
                 _tree.AddFlags(folder, EntryFlags.Unreadable);
             }
         }
 
+        SettleHardLinks();
         _tree.Complete();
         progress?.Report(Snapshot());
         return new ScanResult
@@ -73,6 +75,7 @@ internal sealed class ScanRun(ScanRequest request, IProgress<ScanProgress>? prog
             Cancelled = _interrupted,
             HasSizeOnDisk = request.Lister.ReportsSizeOnDisk,
             Usage = request.Usage,
+            FoundOnDisk = _tree.Allocated(FileTree.Root),
         };
     }
 
@@ -82,9 +85,9 @@ internal sealed class ScanRun(ScanRequest request, IProgress<ScanProgress>? prog
         var issues = new List<ScanIssue>();
         try
         {
-            while (TryTake(out var folder))
+            while (TryTake(out var folder, out var parentPath))
             {
-                var path = _tree.FullPath(folder);
+                var path = PathOf(folder, parentPath);
                 Volatile.Write(ref _currentFolder, path);
                 Exception? error = null;
                 try
@@ -118,14 +121,27 @@ internal sealed class ScanRun(ScanRequest request, IProgress<ScanProgress>? prog
         }
     }
 
-    private bool TryTake(out int folder)
+    // same as FileTree.FullPath, but without walking up every time, which takes minutes in very deep folders
+    private string PathOf(int folder, string parentPath)
+    {
+        if (folder == FileTree.Root)
+            return _tree.RootPath;
+        return parentPath[^1] == _tree.Separator
+            ? parentPath + _tree.Name(folder)
+            : $"{parentPath}{_tree.Separator}{_tree.Name(folder)}";
+    }
+
+    private bool TryTake(out int folder, out string parentPath)
     {
         lock (_gate)
         {
             while (_waiting.Count == 0 && _busy.Count > 0 && !Stopped)
                 Monitor.Wait(_gate);
-            folder = 0;
-            return !Stopped && _waiting.TryPop(out folder) && _busy.Add(folder);
+            (folder, parentPath) = (0, "");
+            if (Stopped || !_waiting.TryPop(out var next))
+                return false;
+            (folder, parentPath) = next;
+            return _busy.Add(folder);
         }
     }
 
@@ -151,33 +167,47 @@ internal sealed class ScanRun(ScanRequest request, IProgress<ScanProgress>? prog
             if (error is not null || issues.Exists(issue => issue.Path == path))
                 _tree.AddFlags(folder, EntryFlags.Unreadable);
             _issues.AddRange(issues);
-            Add(folder, CollectionsMarshal.AsSpan(entries));
+            Add(folder, path, CollectionsMarshal.AsSpan(entries));
             Monitor.PulseAll(_gate);
         }
     }
 
-    private void Add(int folder, Span<NewEntry> entries)
+    private void Add(int folder, string path, ReadOnlySpan<NewEntry> entries)
     {
-        foreach (ref var entry in entries)
+        var first = _tree.AddChildren(folder, entries);
+        for (var i = entries.Length - 1; i >= 0; i--)
         {
+            ref readonly var entry = ref entries[i];
             if ((entry.Flags & EntryFlags.Folder) != 0)
             {
                 _folders++;
+                if ((entry.Flags & EntryFlags.Link) == 0)
+                    _waiting.Push((first + i, path));
                 continue;
             }
 
             _files++;
-            if (entry.FileId != 0 && !_seen.Add(entry.FileId))
-                entry = entry with { Flags = entry.Flags | EntryFlags.HardLinkCopy };
-            else
+            var known = entry.FileId == 0 ? first + i : _seen.GetOrAdd(entry.FileId, first + i);
+            if (known == first + i)
                 _bytes += entry.Size;
+            else
+                _hardLinks.Add((known, first + i));
         }
+    }
 
-        var first = _tree.AddChildren(folder, entries);
-        for (var i = entries.Length - 1; i >= 0; i--)
+    /// <summary>Counts the name whose path sorts first, because which one a worker saw first is chance.</summary>
+    private void SettleHardLinks()
+    {
+        var counted = new Dictionary<int, (int Index, string Path)>();
+        foreach (var (first, other) in _hardLinks)
         {
-            if ((entries[i].Flags & (EntryFlags.Folder | EntryFlags.Link)) == EntryFlags.Folder)
-                _waiting.Push(first + i);
+            if (!counted.TryGetValue(first, out var best))
+                best = (first, _tree.FullPath(first));
+            var next = (Index: other, Path: _tree.FullPath(other));
+            if (string.CompareOrdinal(next.Path, best.Path) < 0)
+                (best, next) = (next, best);
+            _tree.AddFlags(next.Index, EntryFlags.HardLinkCopy);
+            counted[first] = best;
         }
     }
 
