@@ -1,8 +1,11 @@
 using System.IO.Enumeration;
+using System.Runtime.Versioning;
 
 namespace Sukod.Core;
 
 /// <summary>Reads folders with the standard library only, so without sizes on disk and file ids.</summary>
+/// <remarks>Not for Android: there, the library reports a file whose details can't be read as empty, without an error.</remarks>
+[SupportedOSPlatform("windows")]
 public sealed class PortableLister : IFileLister
 {
     // recall on data access, recall on open and offline: opening any of these would start a download
@@ -41,7 +44,7 @@ public sealed class PortableLister : IFileLister
     /// <summary>Stops Windows from changing names that end with a dot or space, and lifts its path length limit.</summary>
     private static string ExactPath(string path)
     {
-        if (!OperatingSystem.IsWindows() || path.StartsWith(@"\\?\", StringComparison.Ordinal))
+        if (path.StartsWith(@"\\?\", StringComparison.Ordinal))
             return path;
         path = Path.IsPathFullyQualified(path) ? path.Replace('/', '\\') : Path.GetFullPath(path);
         return path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
@@ -69,7 +72,20 @@ public sealed class PortableLister : IFileLister
                 flags |= EntryFlags.Link;
 
             var size = entry.IsDirectory ? 0 : entry.Length;
-            return new NewEntry(name, size, size, FileTree.ToSeconds(entry.LastWriteTimeUtc.UtcDateTime), flags);
+            return new NewEntry(name, size, size, Modified(ref entry, name), flags);
+        }
+
+        private uint Modified(ref FileSystemEntry entry, string name)
+        {
+            try
+            {
+                return FileTree.ToSeconds(entry.LastWriteTimeUtc.UtcDateTime);
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                issues.Add(new ScanIssue(Path.Join(folder, name), IssueReason.ReadError, "The file has an invalid date."));
+                return 0;
+            }
         }
 
         // deduplicated and cloud files are reparse points too, but only links have a target
@@ -77,7 +93,8 @@ public sealed class PortableLister : IFileLister
         {
             try
             {
-                return entry.ToFileSystemInfo().LinkTarget is not null;
+                // unlike LinkTarget, this throws when the link can't be opened
+                return entry.ToFileSystemInfo().ResolveLinkTarget(returnFinalTarget: false) is not null;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
