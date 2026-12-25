@@ -149,25 +149,36 @@ public sealed class WindowsPlatform(string? startupScanPath) : IPlatform
     /// </summary>
     internal static IReadOnlyList<string> FindSyncedFolders(RegistryKey hive, string path)
     {
-        try
+        var folders = new List<string>();
+        Try(() =>
         {
-            var folders = new List<string>();
             using var services = hive.OpenSubKey(path);
             foreach (var service in services?.GetSubKeyNames() ?? [])
             {
-                using var accounts = services!.OpenSubKey(service + @"\UserSyncRoots");
-                foreach (var account in accounts?.GetValueNames() ?? [])
+                // one unreadable service must not hide the others
+                Try(() =>
                 {
-                    if (accounts!.GetValue(account) is string { Length: > 0 } folder)
-                        folders.Add(Path.TrimEndingDirectorySeparator(folder));
-                }
+                    using var accounts = services!.OpenSubKey(service + @"\UserSyncRoots");
+                    foreach (var account in accounts?.GetValueNames() ?? [])
+                    {
+                        if (accounts!.GetValue(account) is string { Length: > 0 } folder)
+                            folders.Add(Path.TrimEndingDirectorySeparator(folder));
+                    }
+                });
             }
+        });
+        return folders;
 
-            return folders;
-        }
-        catch (Exception e) when (e is SecurityException or UnauthorizedAccessException or IOException)
+        static void Try(Action read)
         {
-            return [];
+            try
+            {
+                read();
+            }
+            catch (Exception e) when (e is SecurityException or UnauthorizedAccessException or IOException)
+            {
+                // what was found so far still counts
+            }
         }
     }
 

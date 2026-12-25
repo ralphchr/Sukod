@@ -13,11 +13,13 @@ namespace Sukod.Droid;
 public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : Instrumentation(reference, transfer)
 {
     private string _folder = "";
+    private bool _refused;
 
     public override void OnCreate(Bundle? arguments)
     {
         base.OnCreate(arguments);
         _folder = arguments?.GetString("folder") ?? "";
+        _refused = arguments?.GetString("permissions") == "refused";
         Start();
     }
 
@@ -27,9 +29,21 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
         var results = new Bundle();
         try
         {
-            results.PutString("walk", Walk(new AndroidLister(), _folder));
-            Old_kernels_give_the_same_result(_folder);
-            Odd_names_and_unreadable_entries_are_kept();
+            var platform = new AndroidPlatform(Application.Context);
+            if (_refused)
+            {
+                Refused_permissions_are_explained(platform, _folder);
+            }
+            else
+            {
+                results.PutString("walk", Walk(new AndroidLister(), _folder));
+                Old_kernels_give_the_same_result(_folder);
+                Odd_names_and_unreadable_entries_are_kept();
+                Reading_one_entry_gives_the_same_as_the_list(_folder);
+                Changed_files_are_not_deleted(_folder);
+                results.PutString("platform", Granted_permissions_show_storage_and_apps(platform));
+            }
+
             results.PutString("passed", "yes");
         }
         catch (Exception e)
@@ -50,6 +64,7 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
 
     private static void Old_kernels_give_the_same_result(string root)
     {
+        File.WriteAllText(Application.Context.FilesDir!.Path + "/not-empty", "");
         // app storage has a different file system than shared storage; /system has links, and dates in 2009
         foreach (var folder in (string[])[root, root + "/plain", Application.Context.FilesDir!.Path, "/system", "/system/lib64"])
         {
@@ -102,6 +117,125 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
             foreach (var folder in folders.Reverse())
                 fixed (byte* path = Libc.PathBytes(folder))
                     _ = rmdir(path);
+        }
+    }
+
+    private static void Refused_permissions_are_explained(AndroidPlatform platform, string root)
+    {
+        var mode = platform.GetAccessModes().Single(mode => mode.Mode == AccessMode.Standard);
+        Check(mode.State == AccessState.NeedsApproval, $"access is {mode.State}");
+        Check(platform.AppUsageState == AccessState.NeedsApproval, $"usage access is {platform.AppUsageState}");
+        Check(Fails<UnauthorizedAccessException>(() => platform.GetAppUsageAsync(default).GetAwaiter().GetResult()), "app sizes");
+        Check(platform.GetLocations(AccessMode.Standard).Count > 0, "no locations");
+        Check(platform.RequestAccessAsync(AccessMode.Standard, null).Result == AccessRequestResult.SettingsOpened, "settings page");
+        Check(platform.RequestAppUsageAsync().Result == AccessRequestResult.SettingsOpened, "usage settings page");
+
+        var issues = new List<ScanIssue>();
+        var lister = platform.CreateLister(AccessMode.Standard);
+        lister.List(root, [], issues, default);
+        Check(issues is [{ Reason: IssueReason.BlockedBySystem }] && issues[0].Path == root, "hidden files are not reported");
+        Check(Fails<UnauthorizedAccessException>(() => lister.Read(root, ".dotfile", default)), "a hidden file looks gone");
+    }
+
+    private static string Granted_permissions_show_storage_and_apps(AndroidPlatform platform)
+    {
+        Check(platform.GetAccessModes()[0].State == AccessState.Granted, "access is not granted");
+        Check(platform.RequestAccessAsync(AccessMode.Standard, null).Result == AccessRequestResult.Granted, "asks again");
+        var internalStorage = platform.GetLocations(AccessMode.Standard).Single(l => l.Kind == LocationKind.InternalStorage);
+        Check(internalStorage.Path == "/storage/emulated/0" && internalStorage.Usage!.Used > 0, "internal storage is wrong");
+        Check(platform.ProtectedPaths.Folders.Contains("/storage/emulated/0/Android/data"), "private folders are not protected");
+        Check(platform.GetUsage("/storage/emulated/0/Android") is null, "a folder has the usage of a volume");
+
+        var apps = platform.GetAppUsageAsync(default).GetAwaiter().GetResult();
+        var own = apps.Single(app => app.Package == Application.Context.PackageName);
+        Check(own is { Name: "Sukod", AppBytes: > 0, DataBytes: >= 0, CacheBytes: >= 0 }, $"own size is {own}");
+        return $"locations={platform.GetLocations(AccessMode.Standard).Count} apps={apps.Count}";
+    }
+
+    private static void Reading_one_entry_gives_the_same_as_the_list(string root)
+    {
+        var lister = new AndroidLister();
+        foreach (var folder in (string[])[root, root + "/plain", root + "/.hidden/deep"])
+            foreach (var entry in List(folder))
+                Check(lister.Read(folder, entry.Name, default) == entry, "an entry differs when read alone");
+
+        // shared storage ignores letter case, so asking the system for this name would find the file
+        Check(File.Exists(root + "/.DOTFILE"), "this storage tells letter case apart");
+        foreach (var name in (string[])[".DOTFILE", "missing", ".", "plain/big"])
+            Check(lister.Read(root, name, default) is null, $"{name} was found");
+        Check(Fails<IOException>(() => lister.Read(root + "/missing", "x", default)), "a missing folder looks empty");
+        Check(Fails<UnauthorizedAccessException>(
+            () => lister.Read("/storage/emulated/0/Android/data", "missing", default)), "a private file looks gone");
+    }
+
+    private static void Changed_files_are_not_deleted(string root)
+    {
+        var folder = Directory.CreateDirectory(root + "/delete").FullName;
+        var remover = new AndroidRemover();
+        var lister = new AndroidLister();
+        NewEntry Listed(string name) => lister.Read(folder, name, default)!.Value;
+        void Refused(string name, NewEntry expected)
+        {
+            Check(Fails<IOException>(() => remover.DeletePermanently($"{folder}/{name}", expected)), $"{name} was deleted");
+            Check(Path.Exists($"{folder}/{name}"), $"{name} is gone");
+        }
+
+        foreach (var name in (string[])["content", "date", "replaced", "now a folder", "unchanged"])
+            File.WriteAllText($"{folder}/{name}", "12345");
+        Directory.CreateDirectory(folder + "/full/inside");
+        Directory.CreateDirectory(folder + "/empty");
+        var before = List(folder).ToDictionary(entry => entry.Name);
+
+        File.AppendAllText(folder + "/content", "more");
+        File.SetLastWriteTimeUtc(folder + "/content", DateTime.UnixEpoch.AddSeconds(before["content"].Modified));
+        File.SetLastWriteTimeUtc(folder + "/date", new DateTime(2020, 1, 2, 0, 0, 0, DateTimeKind.Utc));
+        // the same size and date, so only the id gives it away
+        File.Move(folder + "/replaced", folder + "/replaced before");
+        File.WriteAllText(folder + "/replaced", "12345");
+        File.SetLastWriteTimeUtc(folder + "/replaced", DateTime.UnixEpoch.AddSeconds(before["replaced"].Modified));
+        File.Delete(folder + "/now a folder");
+        Directory.CreateDirectory(folder + "/now a folder");
+        Check(Listed("replaced") with { FileId = 0 } == before["replaced"] with { FileId = 0 }, "the copy isn't alike");
+
+        foreach (var name in (string[])["content", "date", "replaced", "now a folder"])
+            Refused(name, before[name]);
+        Refused("full", before["full"]);
+        Check(Fails<IOException>(() => remover.Recycle(folder + "/unchanged")) && !remover.CanRecycle(folder + "/unchanged"), "recycled");
+        Check(Fails<FileNotFoundException>(() => remover.DeletePermanently(folder + "/missing", before["date"])), "missing");
+
+        remover.DeletePermanently(folder + "/unchanged", before["unchanged"]);
+        remover.DeletePermanently(folder + "/empty", before["empty"]);
+        Check(!Path.Exists(folder + "/unchanged") && !Path.Exists(folder + "/empty"), "nothing was deleted");
+        Links_are_deleted_without_their_target(remover, lister);
+        Directory.Delete(folder, true);
+    }
+
+    // shared storage has no links, so this one is in the app's own folder
+    private static void Links_are_deleted_without_their_target(AndroidRemover remover, AndroidLister lister)
+    {
+        var root = Directory.CreateDirectory(Application.Context.FilesDir!.Path + "/link-test").FullName;
+        Directory.CreateDirectory(root + "/target");
+        File.WriteAllText(root + "/target/file", "x");
+        File.CreateSymbolicLink(root + "/link", root + "/target");
+        var link = lister.Read(root, "link", default)!.Value;
+        var file = lister.Read(root + "/target", "file", default)!.Value;
+
+        Check(Fails<IOException>(() => remover.DeletePermanently(root + "/link/file", file)), "a link was followed");
+        remover.DeletePermanently(root + "/link", link);
+        Check(File.Exists(root + "/target/file") && !Path.Exists(root + "/link"), "the target of a link is gone");
+        Directory.Delete(root, true);
+    }
+
+    private static bool Fails<T>(Action action) where T : Exception
+    {
+        try
+        {
+            action();
+            return false;
+        }
+        catch (T)
+        {
+            return true;
         }
     }
 
