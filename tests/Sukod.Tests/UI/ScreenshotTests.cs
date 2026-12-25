@@ -40,7 +40,9 @@ public class ScreenshotTests
 
         gate.Reset();
         var scan = shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);
-        await Task.Delay(250);
+        var scanning = Assert.IsType<ScanningPage>(shell.Page);
+        while (!scanning.HasShare || scanning.Found == 0)
+            await Task.Delay(20);
         Capture("scanning");
         gate.Set();
         await scan;
