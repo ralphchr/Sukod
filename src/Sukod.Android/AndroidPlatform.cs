@@ -80,13 +80,14 @@ public sealed class AndroidPlatform(Context context) : IPlatform
     public IFileLister CreateLister(AccessMode mode) =>
         mode == AccessMode.Standard ? new AndroidLister() : throw new InvalidOperationException("This access was not granted.");
 
-    public Task<IReadOnlyList<AppUsage>> GetAppUsageAsync(CancellationToken cancel) => Task.Run<IReadOnlyList<AppUsage>>(() =>
+    public Task<AppUsageList> GetAppUsageAsync(CancellationToken cancel) => Task.Run(() =>
     {
         if (AppUsageState != AccessState.Granted)
             throw new UnauthorizedAccessException("Usage access is turned off.");
         var packages = context.PackageManager!;
         var stats = (StorageStatsManager)context.GetSystemService(Context.StorageStatsService)!;
         var apps = new List<AppUsage>();
+        var missing = 0;
         foreach (var app in packages.GetInstalledApplications(PackageInfoFlags.MatchAll))
         {
             cancel.ThrowIfCancellationRequested();
@@ -101,9 +102,14 @@ public sealed class AndroidPlatform(Context context) : IPlatform
             {
                 // removed in the meantime
             }
+            catch (Exception)
+            {
+                // one app must not cost the user the whole list
+                missing++;
+            }
         }
 
-        return apps;
+        return new AppUsageList(apps, missing);
     }, cancel);
 
     /// <summary>Opens this app's own page, or the list of all apps where a phone doesn't have one.</summary>

@@ -68,7 +68,7 @@ public sealed class SamplePlatform : IPlatform, IDisposable
 
     public Task<AccessRequestResult> RequestAppUsageAsync() => throw new NotSupportedException();
 
-    public Task<IReadOnlyList<AppUsage>> GetAppUsageAsync(CancellationToken cancel) => throw new NotSupportedException();
+    public Task<AppUsageList> GetAppUsageAsync(CancellationToken cancel) => throw new NotSupportedException();
 
     public string DataFolder { get; } = Path.Combine(Path.GetTempPath(), "sukod-test-" + Guid.NewGuid().ToString("N"));
 
