@@ -4,11 +4,17 @@ using SkiaSharp;
 
 namespace Sukod.UI.Controls;
 
-/// <summary>Measures once, with the first panel that is drawn, whether this device can blur in time.</summary>
+/// <summary>Measures once, when the first panel is drawn, whether this device can blur in time.</summary>
 public static class GlassSpeed
 {
     /// <summary>Half a frame at 60 Hz. The rest is left for everything else on screen.</summary>
     private static readonly TimeSpan Budget = TimeSpan.FromMilliseconds(8);
+
+    /// <summary>The first frame waits for the measurement, so it ends after about this long.</summary>
+    private static readonly TimeSpan Patience = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>Pixels of a large panel: a question on a phone, or on a desktop at 200%.</summary>
+    private static readonly SKImageInfo LargePanel = new(1100, 800);
 
     private static int _started;
 
@@ -24,11 +30,35 @@ public static class GlassSpeed
     public static GlassLevel LevelFor(TimeSpan? blurTime) =>
         blurTime <= Budget ? GlassLevel.Blur : GlassLevel.Translucent;
 
-    internal static void MeasureOnce(GRContext? graphics, SKSizeI size)
+    /// <summary>Time of the fastest round, or null when blurring fails.</summary>
+    /// <remarks>The first round also compiles shaders, and apps start while the device is busy, so one slow round proves little.</remarks>
+    public static TimeSpan? Fastest(Func<TimeSpan> blurOnce)
+    {
+        var (fastest, spent) = (TimeSpan.MaxValue, TimeSpan.Zero);
+        try
+        {
+            for (var round = 0; round < 6 && fastest > Budget && spent < Patience; round++)
+            {
+                var time = blurOnce();
+                spent += time;
+                if (time < fastest)
+                    fastest = time;
+            }
+        }
+        catch (Exception)
+        {
+            // whatever the graphics driver throws, a panel without blur always works
+            return null;
+        }
+
+        return fastest;
+    }
+
+    internal static void MeasureOnce(GRContext? graphics)
     {
         if (Interlocked.Exchange(ref _started, 1) != 0)
             return;
-        var time = graphics is null ? null : MeasureBlur(graphics, size);
+        var time = graphics is null ? null : MeasureBlur(graphics);
         Dispatcher.UIThread.Post(() =>
         {
             BlurTime = time;
@@ -37,25 +67,25 @@ public static class GlassSpeed
         });
     }
 
-    private static TimeSpan? MeasureBlur(GRContext graphics, SKSizeI size)
+    private static TimeSpan? MeasureBlur(GRContext graphics)
     {
-        using var surface = SKSurface.Create(graphics, true, new SKImageInfo(size.Width, size.Height));
-        if (surface is null)
-            return null;
-        using var blur = SKImageFilter.CreateBlur(12, 12);
-        using var paint = new SKPaint { ImageFilter = blur, Color = SKColors.Gray };
-        // the first round also compiles shaders, and apps start while the device is busy, so the fastest round counts
-        var fastest = TimeSpan.MaxValue;
-        for (var round = 0; round < 6; round++)
+        SKSurface? surface = null;
+        try
         {
-            var start = Stopwatch.GetTimestamp();
-            surface.Canvas.DrawRect(0, 0, size.Width, size.Height, paint);
-            graphics.Flush(true, true);
-            var time = Stopwatch.GetElapsedTime(start);
-            if (time < fastest)
-                fastest = time;
+            return Fastest(() =>
+            {
+                surface ??= SKSurface.Create(graphics, true, LargePanel) ?? throw new InvalidOperationException("No room for a surface.");
+                using var blur = SKImageFilter.CreateBlur(12, 12);
+                using var paint = new SKPaint { ImageFilter = blur, Color = SKColors.Gray };
+                var start = Stopwatch.GetTimestamp();
+                surface.Canvas.DrawRect(0, 0, LargePanel.Width, LargePanel.Height, paint);
+                graphics.Flush(true, true);
+                return Stopwatch.GetElapsedTime(start);
+            });
         }
-
-        return fastest;
+        finally
+        {
+            surface?.Dispose();
+        }
     }
 }

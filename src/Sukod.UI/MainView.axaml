@@ -1,5 +1,89 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             x:Class="Sukod.UI.MainView">
-  <TextBlock Text="Sukod" FontFamily="{StaticResource AppFont}" FontWeight="Light" FontSize="44" HorizontalAlignment="Center" VerticalAlignment="Center" />
+             xmlns:c="using:Sukod.UI.Controls"
+             xmlns:p="using:Sukod.UI.Pages"
+             xmlns:ui="using:Sukod.UI"
+             x:Class="Sukod.UI.MainView" x:DataType="ui:Shell"
+             Background="{DynamicResource Canvas}" Foreground="{DynamicResource Ink}"
+             FontFamily="{StaticResource AppFont}" FontSize="{StaticResource TextBody}" FontFeatures="tnum">
+  <UserControl.DataTemplates>
+    <DataTemplate DataType="p:StartPage"><p:StartView /></DataTemplate>
+    <DataTemplate DataType="p:ScanningPage"><p:ScanningView /></DataTemplate>
+    <DataTemplate DataType="p:OverviewPage"><p:OverviewView /></DataTemplate>
+    <DataTemplate DataType="p:IssuesPage"><p:IssuesView /></DataTemplate>
+    <DataTemplate DataType="p:SettingsPage"><p:SettingsView /></DataTemplate>
+  </UserControl.DataTemplates>
+
+  <UserControl.Styles>
+    <Style Selector="c|FloatingBar"><Setter Property="MaxWidth" Value="1280" /><Setter Property="Margin" Value="32,20" /></Style>
+    <Style Selector="c|FloatingBar > c|Glass"><Setter Property="Height" Value="56" /></Style>
+    <Style Selector="c|Glass#Message"><Setter Property="Margin" Value="24" /></Style>
+    <Style Selector="c|Glass#Message.stacked"><Setter Property="Margin" Value="12,12,12,88" /></Style>
+    <Style Selector="ui|MainView.narrow">
+      <Style Selector="^ c|FloatingBar"><Setter Property="Margin" Value="12" /></Style>
+      <Style Selector="^ c|Glass#Logo TextBlock"><Setter Property="IsVisible" Value="False" /></Style>
+    </Style>
+  </UserControl.Styles>
+
+  <Panel>
+    <Panel Name="Below">
+      <ContentControl Name="Body" Content="{Binding Page}" Classes.stacked="{Binding #Bar.IsStacked}"
+                      Focusable="True" IsTabStop="False" AutomationProperties.Name="{Binding Page.Title}" />
+
+      <!-- three floating parts, so the page stays visible between them -->
+      <c:FloatingBar Name="Bar" Classes="bar">
+        <c:Glass Name="Logo" CornerRadius="{StaticResource PillRadius}" Padding="12,0">
+          <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+            <c:Mark />
+            <TextBlock Classes="title" Text="Sukod" VerticalAlignment="Center" Margin="0,0,8,0" />
+          </StackPanel>
+        </c:Glass>
+        <c:Glass CornerRadius="{StaticResource PillRadius}" Padding="6">
+          <TabStrip ItemsSource="{Binding Tabs}" SelectedItem="{Binding CurrentTab}" AutomationProperties.Name="Pages">
+            <TabStrip.ItemTemplate>
+              <DataTemplate DataType="ui:Tab"><TextBlock Text="{Binding Name}" /></DataTemplate>
+            </TabStrip.ItemTemplate>
+          </TabStrip>
+        </c:Glass>
+        <c:Glass CornerRadius="{StaticResource PillRadius}" Padding="14,6,6,6">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Border Classes="chip" Classes.warning="{Binding IsIncomplete}" ToolTip.Tip="{Binding AccessHint}">
+              <TextBlock Text="{Binding AccessText}" />
+            </Border>
+            <Button Classes="round" Command="{Binding OpenSettings}" AutomationProperties.Name="Settings" ToolTip.Tip="Settings">
+              <c:Icon Data="{StaticResource IconSettings}" />
+            </Button>
+          </StackPanel>
+        </c:Glass>
+      </c:FloatingBar>
+
+      <c:Glass Name="Message" Classes.stacked="{Binding #Bar.IsStacked}" CornerRadius="{StaticResource PillRadius}" VerticalAlignment="Bottom" HorizontalAlignment="Center"
+               MaxWidth="720" Padding="24,8,8,8" DataContext="{Binding Notice}"
+               IsVisible="{Binding Converter={x:Static ObjectConverters.IsNotNull}}" x:DataType="ui:Notice">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Classes="round plain" Command="{Binding $parent[ui:MainView].((ui:Shell)DataContext).DismissNotice}"
+                  AutomationProperties.Name="Close" ToolTip.Tip="Close">
+            <c:Icon Data="{StaticResource IconClose}" />
+          </Button>
+          <Button DockPanel.Dock="Right" Content="{Binding ActionText}" Command="{Binding Act}" IsVisible="{Binding HasAction}" Margin="8,0" />
+          <TextBlock Classes="wrap" Text="{Binding Text}" VerticalAlignment="Center" Margin="0,0,8,0" AutomationProperties.LiveSetting="Polite" />
+        </DockPanel>
+      </c:Glass>
+    </Panel>
+
+    <Border Name="Scrim" Background="{DynamicResource Scrim}" IsVisible="{Binding Dialog, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <c:Glass Name="Question" MaxWidth="520" Margin="24" Padding="32" HorizontalAlignment="Center" VerticalAlignment="Center"
+               DataContext="{Binding Dialog}" x:DataType="ui:Dialog" KeyboardNavigation.TabNavigation="Cycle"
+               AutomationProperties.Name="{Binding Title}">
+        <StackPanel Spacing="16">
+          <TextBlock Classes="title wrap" Text="{Binding Title}" />
+          <TextBlock Classes="wrap" Text="{Binding Text}" />
+          <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,8,0,0">
+            <Button Name="No" Content="Cancel" Command="{Binding No}" IsCancel="True" />
+            <Button Classes="primary" Classes.danger="{Binding IsDangerous}" Content="{Binding Confirm}" Command="{Binding Yes}" />
+          </StackPanel>
+        </StackPanel>
+      </c:Glass>
+    </Border>
+  </Panel>
 </UserControl>

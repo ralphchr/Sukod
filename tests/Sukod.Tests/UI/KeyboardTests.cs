@@ -1,0 +1,74 @@
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.VisualTree;
+using Sukod.UI;
+using Sukod.UI.Pages;
+
+namespace Sukod.Tests;
+
+public sealed class KeyboardTests : IDisposable
+{
+    private readonly ManualResetEventSlim _gate = new(true);
+    private readonly SamplePlatform _platform;
+    private readonly Shell _shell;
+    private readonly MainView _view;
+    private readonly Screen _screen;
+
+    public KeyboardTests()
+    {
+        _platform = new SamplePlatform { Files = new SampleDrive { Gate = _gate } };
+        _shell = new Shell(_platform);
+        _view = new MainView(_shell);
+        _screen = new Screen(_view, 1280, 820);
+    }
+
+    private Control? Focused => _screen.Window.FocusManager.GetFocusedElement() as Control;
+
+    public void Dispose()
+    {
+        _screen.Dispose();
+        _platform.Dispose();
+        _gate.Dispose();
+    }
+
+    [AvaloniaFact]
+    public async Task Scan_can_be_started_and_cancelled_with_the_keyboard_alone()
+    {
+        await _shell.Start.RefreshAsync();
+        _screen.Capture();
+        _view.GetVisualDescendants().OfType<Button>().First(button => button.Content is "Scan").Focus();
+        _gate.Reset();
+
+        Press(Key.Enter);
+        Assert.IsType<ScanningPage>(_shell.Page);
+        _screen.Capture();
+        Press(Key.Tab);
+        Assert.Equal("Cancel", Assert.IsType<Button>(Focused).Content);
+
+        Press(Key.Escape);
+        while (_shell.Page is ScanningPage)
+            await Task.Delay(20);
+        Assert.True(_shell.IsCancelled);
+        _screen.Capture();
+        Press(Key.Tab);
+        Assert.Equal("Scan again", Assert.IsType<Button>(Focused).Content);
+    }
+
+    [AvaloniaFact]
+    public async Task Escape_works_before_anything_has_the_focus()
+    {
+        _shell.OpenSettings();
+        _screen.Window.FocusManager.Focus(null);
+        Press(Key.Escape);
+        Assert.Same(_shell.Start, _shell.Page);
+        await _shell.Start.RefreshAsync();
+    }
+
+    private void Press(Key key)
+    {
+        _screen.Window.KeyPress(key, RawInputModifiers.None, PhysicalKey.None, null);
+        _screen.Window.KeyRelease(key, RawInputModifiers.None, PhysicalKey.None, null);
+    }
+}

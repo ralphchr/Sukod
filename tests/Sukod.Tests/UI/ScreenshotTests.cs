@@ -1,0 +1,108 @@
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.VisualTree;
+using Sukod.Core;
+using Sukod.UI;
+using Sukod.UI.Controls;
+using Sukod.UI.Pages;
+
+namespace Sukod.Tests;
+
+/// <summary>Draws every screen in light and dark, on a desktop and on a phone. Set SUKOD_SHOTS to a folder to keep the images.</summary>
+public class ScreenshotTests
+{
+    [AvaloniaTheory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task All_screens_can_be_drawn(bool dark, bool phone)
+    {
+        var suffix = (phone ? "-phone" : "-desktop") + (dark ? "-dark" : "");
+        using var gate = new ManualResetEventSlim(true);
+        using var platform = new SamplePlatform { Files = new SampleDrive { Gate = gate } };
+        var shell = new Shell(platform);
+        var view = new MainView(shell);
+        using var screen = new Screen(view, phone ? 412 : 1280, phone ? 915 : 820, dark);
+
+        void Capture(string name)
+        {
+            // the test machine draws without a graphics card, where the app itself leaves blur out
+            Glass.SetLevel(view, GlassLevel.Blur);
+            screen.Capture(name + suffix);
+            screen.CheckNames(name + suffix);
+            screen.CheckText(name + suffix);
+            Glass.SetLevel(view, GlassLevel.Translucent);
+            screen.CheckText(name + suffix + ", no blur");
+        }
+
+        await shell.Start.RefreshAsync();
+        Capture("start");
+
+        gate.Reset();
+        var scan = shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);
+        var scanning = Assert.IsType<ScanningPage>(shell.Page);
+        while (!scanning.HasShare || scanning.Found == 0)
+            await Task.Delay(20);
+        Capture("scanning");
+        gate.Set();
+        await scan;
+        var overview = Assert.IsType<OverviewPage>(shell.Page);
+        await overview.Loaded;
+        Capture("overview");
+        var scroll = view.GetVisualDescendants().OfType<ScrollViewer>().First();
+        scroll.ScrollToEnd();
+        Capture("overview-end");
+
+        overview.ShowIssues();
+        Capture("issues");
+        Assert.IsType<IssuesPage>(shell.Page);
+        Assert.Equal("Overview", shell.CurrentTab?.Name);
+
+        await overview.Save();
+        shell.Show(shell.Start);
+        await shell.Start.RefreshAsync();
+        Capture("start-saved");
+
+        var question = shell.Start.Saved[0].Remove();
+        Capture("question");
+        shell.Back();
+        await question;
+
+        shell.OpenSettings();
+        Capture("settings");
+    }
+
+    [AvaloniaTheory]
+    [InlineData(360, false)]
+    [InlineData(360, true)]
+    [InlineData(720, true)]
+    [InlineData(1280, true)]
+    public async Task Nothing_in_the_header_is_cut_off(int width, bool cancel)
+    {
+        using var gate = new ManualResetEventSlim(!cancel);
+        using var platform = new SamplePlatform
+        {
+            Files = new SampleDrive { Gate = gate },
+            // the longest name there is, on Android
+            Modes = [new(AccessMode.Standard, "All files access", AccessState.Granted, "Everything except the private folders of other apps.")],
+        };
+        var shell = new Shell(platform);
+        using var screen = new Screen(new MainView(shell), width, 700);
+        await shell.Start.RefreshAsync();
+        screen.Capture();
+        screen.CheckFits("bar", "actions");
+
+        var scan = shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);
+        if (cancel)
+        {
+            await Task.Delay(100);
+            shell.Back();
+        }
+
+        await scan;
+        Assert.Equal((cancel, true), (shell.IsCancelled, shell.IsLimited));
+        screen.Capture($"header-{width}{(cancel ? "-cancelled" : "")}");
+        screen.CheckFits("bar", "actions");
+    }
+}

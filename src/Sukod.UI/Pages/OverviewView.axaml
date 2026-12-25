@@ -1,0 +1,128 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:Sukod.UI.Controls"
+             xmlns:p="using:Sukod.UI.Pages"
+             x:Class="Sukod.UI.Pages.OverviewView" x:DataType="p:OverviewPage" Classes="page">
+  <UserControl.DataTemplates>
+    <DataTemplate DataType="p:ShareRow">
+      <Grid ColumnDefinitions="*,Auto,64" RowDefinitions="Auto,Auto" RowSpacing="6">
+        <TextBlock Classes="cut" Margin="0,0,16,0">
+          <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  " /><Run Classes="soft" FontSize="13" Text="{Binding Details, Mode=OneWay}" />
+        </TextBlock>
+        <TextBlock Grid.Column="1" Classes="strong" Text="{Binding SizeText}" />
+        <TextBlock Grid.Column="2" Classes="soft" Text="{Binding ShareText}" TextAlignment="Right" />
+        <c:TickMeter Grid.Row="1" Grid.ColumnSpan="3" Height="10" Value="{Binding Share}" />
+      </Grid>
+    </DataTemplate>
+  </UserControl.DataTemplates>
+
+  <ScrollViewer>
+    <StackPanel Classes="body" Spacing="24">
+      <DockPanel>
+        <StackPanel Classes="actions">
+          <Button Content="Scan again" Command="{Binding ScanAgain}" IsVisible="{Binding CanScanAgain}" />
+          <Button Content="Save scan" Command="{Binding Save}" IsVisible="{Binding !IsSaved}" />
+          <Button Classes="round" AutomationProperties.Name="Export" ToolTip.Tip="Export">
+            <c:Icon Data="{StaticResource IconExport}" />
+            <Button.Flyout>
+              <MenuFlyout Placement="BottomEdgeAlignedRight">
+                <MenuItem Header="Table as CSV" Command="{Binding ExportCsv}" />
+                <MenuItem Header="Everything as JSON" Command="{Binding ExportJson}" />
+                <MenuItem Header="Saved scan for Sukod" Command="{Binding ExportScan}" />
+              </MenuFlyout>
+            </Button.Flyout>
+          </Button>
+        </StackPanel>
+        <StackPanel>
+          <TextBlock Classes="heading cut" Text="{Binding Title}" />
+          <TextBlock Classes="soft cut" Text="{Binding ScannedText}" />
+        </StackPanel>
+      </DockPanel>
+
+      <Border Classes="strip warning" IsVisible="{Binding IsCancelled}">
+        <DockPanel>
+          <c:Icon Data="{StaticResource IconWarning}" />
+          <TextBlock Classes="wrap" Text="This scan was cancelled. Folders that weren't reached have an unknown size, so the real totals are larger." />
+        </DockPanel>
+      </Border>
+      <Border Classes="strip warning" IsVisible="{Binding IsSaved}">
+        <DockPanel>
+          <c:Icon Data="{StaticResource IconWarning}" />
+          <TextBlock Classes="wrap" Text="This is a saved scan. Files may have changed since then." />
+        </DockPanel>
+      </Border>
+
+      <c:TilePanel>
+        <c:ColourField c:TilePanel.Span="7" Tone="Blue">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Bottom" Spacing="12" Margin="0,24,0,0" IsVisible="{Binding HasUsage}">
+              <c:TickMeter Height="48" Value="{Binding DriveShare}" />
+              <TextBlock Classes="soft small wrap" Text="{Binding DriveText}" />
+            </StackPanel>
+            <StackPanel>
+              <TextBlock Classes="title" Text="Total found" />
+              <c:SizeText Classes="figure" FontSize="72" Bytes="{Binding Total}" />
+              <TextBlock Text="{Binding CountText}" />
+              <TextBlock Classes="soft" Text="{Binding OnDiskText}" IsVisible="{Binding HasSizeOnDisk}" />
+            </StackPanel>
+          </DockPanel>
+        </c:ColourField>
+
+        <c:ColourField c:TilePanel.Span="5" Tone="Violet">
+          <StackPanel Spacing="20">
+            <StackPanel>
+              <TextBlock Classes="title" Text="Hidden and system" />
+              <c:SizeText Classes="figure" Bytes="{Binding HiddenSize}" IsVisible="{Binding IsLoaded}" />
+              <TextBlock Classes="soft wrap" Text="{Binding HiddenText}" IsVisible="{Binding IsLoaded}" />
+              <TextBlock Classes="soft wrap" Text="Adding up the files" IsVisible="{Binding !IsLoaded}" />
+            </StackPanel>
+            <ItemsControl ItemsSource="{Binding Attributes}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="12" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            </ItemsControl>
+          </StackPanel>
+        </c:ColourField>
+
+        <Border Classes="card" c:TilePanel.Span="7">
+          <StackPanel Spacing="20">
+            <TextBlock Classes="title" Text="File types" />
+            <ItemsControl ItemsSource="{Binding Types}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="16" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+
+        <c:ColourField c:TilePanel.Span="5" Tone="Teal" IsVisible="{Binding HasUsage}">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Bottom" Spacing="12" Margin="0,24,0,0" IsVisible="{Binding HasIssues}">
+              <TextBlock Classes="strong wrap" Text="{Binding IssueText}" />
+              <Button Classes="light" Content="Show the list" Command="{Binding ShowIssues}" />
+            </StackPanel>
+            <StackPanel>
+              <TextBlock Classes="title" Text="Unaccounted" />
+              <c:SizeText Classes="figure" Bytes="{Binding Unaccounted}" IsVisible="{Binding KnowsUnaccounted}" />
+              <TextBlock Classes="figure" Text="Unknown" IsVisible="{Binding !KnowsUnaccounted}" />
+              <TextBlock Classes="soft wrap" Text="{Binding UnaccountedText}" />
+            </StackPanel>
+          </DockPanel>
+        </c:ColourField>
+
+        <Border Classes="card" c:TilePanel.Span="5" IsVisible="{Binding !HasUsage}">
+          <StackPanel Spacing="12">
+            <TextBlock Classes="title" Text="Not readable" />
+            <TextBlock Classes="wrap" Text="{Binding IssueText}" />
+            <Button Content="Show the list" Command="{Binding ShowIssues}" IsVisible="{Binding HasIssues}" />
+          </StackPanel>
+        </Border>
+
+        <Border Classes="card">
+          <StackPanel Spacing="20">
+            <TextBlock Classes="title" Text="Largest folders" />
+            <ItemsControl ItemsSource="{Binding LargestFolders}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="16" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+      </c:TilePanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

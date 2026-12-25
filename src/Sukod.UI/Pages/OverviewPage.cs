@@ -1,0 +1,168 @@
+using Avalonia.Platform.Storage;
+using Sukod.Core;
+
+namespace Sukod.UI.Pages;
+
+/// <summary>A row with a bar: a category or a folder.</summary>
+public sealed record ShareRow(string Name, string Details, long Size, double Share)
+{
+    public string ShareText => Texts.Percent(Share);
+
+    public string SizeText => ByteSize.Format(Size);
+}
+
+/// <summary>The totals of a scan.</summary>
+public sealed class OverviewPage : Page
+{
+    private const int Rows = 6;
+
+    private readonly OpenScan _scan;
+    private long _hiddenSize, _hiddenFiles;
+    private bool _isLoaded;
+
+    public OverviewPage(Shell shell, OpenScan scan) : base(shell)
+    {
+        _scan = scan;
+        scan.Changed += () => _ = LoadAsync();
+        _ = LoadAsync();
+    }
+
+    /// <summary>Completes when the numbers are ready.</summary>
+    public Task Loaded { get; private set; } = Task.CompletedTask;
+
+    public override string Title => _scan.Name;
+
+    public string Path => _scan.Tree.RootPath;
+
+    public string ScannedText => _scan.SavedAt is { } saved
+        ? $"Saved scan from {Texts.Date(_scan.Result.StartedAt)}, opened from a file of {Texts.Date(saved)}"
+        : $"Scanned {Texts.Date(_scan.Result.StartedAt)} in {Texts.Time(_scan.Result.Duration)}";
+
+    public bool IsSaved => _scan.SavedAt is not null;
+
+    public long Total => _scan.Tree.Size(FileTree.Root);
+
+    public string CountText =>
+        $"{Texts.Files(_scan.Tree.FileCount(FileTree.Root))} in {Texts.Folders(_scan.Tree.FolderCount(FileTree.Root))}";
+
+    public bool HasSizeOnDisk => _scan.Result.HasSizeOnDisk;
+
+    public string OnDiskText => $"{ByteSize.Format(_scan.Tree.Allocated(FileTree.Root))} on disk";
+
+    public bool HasUsage => _scan.Result.Usage is not null;
+
+    public double DriveShare => _scan.Result.Usage is { } usage ? Texts.Share(usage.Used, usage.Total) : 0;
+
+    public string DriveText => _scan.Result.Usage is { } usage
+        ? $"{ByteSize.Format(usage.Used)} of {ByteSize.Format(usage.Total)} on this drive is used, {ByteSize.Format(usage.Free)} is free"
+        : "";
+
+    /// <summary>False while the numbers below are being added up.</summary>
+    public bool IsLoaded => _isLoaded;
+
+    public long HiddenSize => _hiddenSize;
+
+    public string HiddenText => $"{Texts.Files(_hiddenFiles)}, {Texts.Percent(Texts.Share(_hiddenSize, Total))} of what was found";
+
+    public IReadOnlyList<ShareRow> Attributes { get; private set; } = [];
+
+    public IReadOnlyList<ShareRow> Types { get; private set; } = [];
+
+    public IReadOnlyList<ShareRow> LargestFolders { get; private set; } = [];
+
+    public bool KnowsUnaccounted => _scan.Result.Unaccounted is not null;
+
+    /// <summary>Can come out below zero when files changed during the scan.</summary>
+    public long Unaccounted => Math.Max(_scan.Result.Unaccounted ?? 0, 0);
+
+    public string UnaccountedText => _scan.Result switch
+    {
+        { Cancelled: true } => "Not known, because the scan was cancelled",
+        { HasSizeOnDisk: false } => "Not known, because this access can't tell sizes on disk",
+        { IsLimited: true } => "Used on the drive but not found. A scan with more access can show more of it.",
+        _ => "Used on the drive but not found. File system data, snapshots and files that changed during the scan end up here.",
+    };
+
+    public int IssueCount => _scan.Result.Issues.Count;
+
+    public bool HasIssues => IssueCount > 0;
+
+    public string IssueText => HasIssues ? $"{Texts.Items(IssueCount)} couldn't be read"
+        : IsCancelled ? "Nothing failed until the scan was cancelled. What comes after that is not known."
+        : "Everything in this folder was read.";
+
+    public bool IsCancelled => _scan.Result.Cancelled;
+
+    public bool CanScanAgain => !IsSaved;
+
+    public void ShowIssues() => Shell.Open(new IssuesPage(Shell, _scan));
+
+    public Task ScanAgain() => Shell.Start.ScanAsync(Path, Title);
+
+    public Task Save() => WriteAsync("Saving the scan", "Scan saved. It is listed under Saved scans.",
+        cancel => Shell.SavedScans.SaveAsync(_scan, cancel));
+
+    public Task ExportCsv() => ExportAsync("CSV table", ".csv", ScanExporter.WriteCsvAsync);
+
+    public Task ExportJson() => ExportAsync("JSON file", ".json", ScanExporter.WriteJsonAsync);
+
+    public Task ExportScan() => ExportAsync("Sukod scan", SavedScans.Extension, SavedScans.SaveAsync);
+
+    private async Task ExportAsync(string type, string extension, Func<ScanResult, Stream, CancellationToken, Task> write)
+    {
+        if (Shell.Storage is not { CanSave: true } storage)
+            return;
+        var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Export the scan",
+            SuggestedFileName = SavedScanFolder.FileName(_scan) + extension,
+            FileTypeChoices = [new FilePickerFileType(type) { Patterns = ["*" + extension] }],
+        });
+        if (file is null)
+            return;
+        await WriteAsync("Exporting the scan", $"Exported to {file.Name}",
+            cancel => WholeFile.WriteAsync(file, output => write(_scan.Result, output, cancel)));
+    }
+
+    private async Task WriteAsync(string doing, string done, Func<CancellationToken, Task> write)
+    {
+        using var cancel = new CancellationTokenSource();
+        Shell.Notice = new Notice(doing, "Cancel", cancel.Cancel);
+        try
+        {
+            await Task.Run(() => write(cancel.Token));
+            Shell.Notice = new Notice(done);
+        }
+        catch (OperationCanceledException)
+        {
+            Shell.Notice = null;
+        }
+        catch (Exception e)
+        {
+            // any error at all, because Android has its own kinds and the first message would stay on screen
+            Shell.Notice = new Notice($"This couldn't be written. {e.Message}");
+        }
+    }
+
+    private Task LoadAsync() => Loaded = LoadCoreAsync();
+
+    private async Task LoadCoreAsync()
+    {
+        var tree = _scan.Tree;
+        var (types, attributes, plain, folders) = await Task.Run(() => (
+            TreeQueries.ByCategory(tree, EntryFilter.Everything),
+            TreeQueries.ByAttribute(tree),
+            TreeQueries.ByCategory(tree, new EntryFilter { Exclude = EntryFlags.Hidden | EntryFlags.System }),
+            TreeQueries.ChildrenBySize(tree, FileTree.Root).Where(tree.IsFolder).Take(Rows).ToArray()));
+
+        _hiddenSize = Total - plain.Sum(row => row.Size);
+        _hiddenFiles = tree.FileCount(FileTree.Root) - plain.Sum(row => row.Files);
+        Attributes = attributes.Where(row => row.Files > 0).Select(row => Row(row.Label, Texts.Items(row.Files), row.Size)).ToList();
+        Types = types.Select(row => Row(row.Label, Texts.Files(row.Files), row.Size)).ToList();
+        LargestFolders = folders.Select(index => Row(tree.Name(index), Texts.Files(tree.FileCount(index)), tree.Size(index))).ToList();
+        _isLoaded = true;
+        Changed("");
+    }
+
+    private ShareRow Row(string name, string details, long size) => new(name, details, size, Texts.Share(size, Total));
+}

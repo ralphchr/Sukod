@@ -1,0 +1,33 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:Sukod.UI.Controls"
+             xmlns:p="using:Sukod.UI.Pages"
+             x:Class="Sukod.UI.Pages.SettingsView" x:DataType="p:SettingsPage" Classes="page">
+  <ScrollViewer>
+    <StackPanel Classes="body" Spacing="24">
+      <StackPanel Orientation="Horizontal" Spacing="16">
+        <Button Classes="round" Command="{Binding Shell.Back}" AutomationProperties.Name="Back" ToolTip.Tip="Back">
+          <c:Icon Data="{StaticResource IconBack}" />
+        </Button>
+        <TextBlock Classes="heading" Text="Settings" VerticalAlignment="Center" />
+      </StackPanel>
+      <Border Classes="card">
+        <DockPanel>
+          <ToggleSwitch DockPanel.Dock="Right" IsChecked="{Binding Settings.ReduceEffects}" OnContent="" OffContent=""
+                        AutomationProperties.Name="Reduce transparency and motion" Margin="24,0,0,0" />
+          <StackPanel>
+            <TextBlock Classes="strong wrap" Text="Reduce transparency and motion" />
+            <TextBlock Classes="soft wrap" Text="Panels get a solid colour and nothing is animated." />
+          </StackPanel>
+        </DockPanel>
+      </Border>
+      <Border Classes="card">
+        <StackPanel Spacing="4">
+          <TextBlock Classes="strong" Text="Sukod" />
+          <TextBlock Classes="soft" Text="{Binding Version}" />
+          <TextBlock Classes="soft wrap" Text="Free and open source. Sukod never connects to the internet." />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

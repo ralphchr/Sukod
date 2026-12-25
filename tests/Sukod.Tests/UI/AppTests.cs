@@ -21,6 +21,8 @@ public class AppTests
     [AvaloniaFact]
     public void Main_window_opens()
     {
+        using var platform = new SamplePlatform();
+        App.Platform = platform;
         var window = new MainWindow();
         window.Show();
         Assert.True(window.IsVisible);

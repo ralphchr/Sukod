@@ -1,0 +1,33 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:Sukod.UI.Controls"
+             xmlns:p="using:Sukod.UI.Pages"
+             x:Class="Sukod.UI.Pages.ScanningView" x:DataType="p:ScanningPage" Classes="page">
+  <ScrollViewer>
+    <Panel Classes="body">
+      <c:ColourField Tone="Violet" MaxWidth="860" VerticalAlignment="Center">
+        <StackPanel Spacing="28">
+          <StackPanel>
+            <TextBlock Classes="title cut" Text="{Binding Title}" />
+            <TextBlock Classes="soft" Text="{Binding DetailText}" />
+          </StackPanel>
+          <StackPanel>
+            <c:SizeText Classes="figure" FontSize="72" Bytes="{Binding Found}" />
+            <TextBlock Classes="soft" Text="found so far" IsVisible="{Binding !HasShare}" />
+            <TextBlock Classes="soft" Text="{Binding ShareText}" IsVisible="{Binding HasShare}" />
+          </StackPanel>
+          <c:TickMeter Height="56" Value="{Binding Share}" IsVisible="{Binding HasShare}" />
+          <UniformGrid Columns="3">
+            <StackPanel><TextBlock Classes="title" Text="{Binding FilesText}" /><TextBlock Classes="soft" Text="files" /></StackPanel>
+            <StackPanel><TextBlock Classes="title" Text="{Binding FoldersText}" /><TextBlock Classes="soft" Text="folders" /></StackPanel>
+            <StackPanel><TextBlock Classes="title" Text="{Binding IssuesText}" /><TextBlock Classes="soft" Text="not readable" /></StackPanel>
+          </UniformGrid>
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Classes="light" Content="Cancel" Command="{Binding Cancel}" IsEnabled="{Binding !IsCancelling}" Margin="24,0,0,0" />
+            <TextBlock Classes="soft small cut" Text="{Binding CurrentFolder}" VerticalAlignment="Center" TextTrimming="PrefixCharacterEllipsis" />
+          </DockPanel>
+        </StackPanel>
+      </c:ColourField>
+    </Panel>
+  </ScrollViewer>
+</UserControl>

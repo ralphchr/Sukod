@@ -7,13 +7,19 @@
       <Color x:Key="CardRaised">#FFFFFF</Color>
       <Color x:Key="Track">#E2E3E3</Color>
       <Color x:Key="Ink">#141A19</Color>
-      <Color x:Key="InkSoft">#5A6261</Color>
+      <Color x:Key="InkSoft">#545C5B</Color>
       <Color x:Key="Active">#14171A</Color>
       <Color x:Key="OnActive">#FFFFFF</Color>
+      <Color x:Key="Hairline">#14141A19</Color>
       <Color x:Key="Danger">#B3261E</Color>
+      <Color x:Key="DangerFill">#B3261E</Color>
+      <Color x:Key="WarningFill">#FBEBCF</Color>
+      <Color x:Key="LimeTick">#A3AB0A</Color>
+      <Color x:Key="Scrim">#59111414</Color>
       <Color x:Key="Warning">#8A5200</Color>
       <Color x:Key="Good">#1B6E43</Color>
       <Color x:Key="GlassFill">#A6FFFFFF</Color>
+      <Color x:Key="GlassDense">#F2FBFBFB</Color>
       <Color x:Key="GlassSolid">#F7F7F7</Color>
       <Color x:Key="GlassEdge">#E6FFFFFF</Color>
       <Color x:Key="GlassShade">#1F0E1A22</Color>
@@ -25,10 +31,8 @@
         <GradientStop Offset="0.7" Color="#140E1A22" />
         <GradientStop Offset="1" Color="#CCFFFFFF" />
       </LinearGradientBrush>
-      <!-- rim of the colour fields: how strong the light is and how wide it fades into the canvas -->
-      <x:Double x:Key="FieldGlow">0.9</x:Double>
-      <x:Double x:Key="FieldHaze">0.95</x:Double>
-      <x:Double x:Key="FieldMelt">14</x:Double>
+      <!-- strength of the light clouds on colour fields -->
+      <x:Double x:Key="FieldLight">1</x:Double>
     </ResourceDictionary>
     <ResourceDictionary x:Key="Dark">
       <Color x:Key="Canvas">#111414</Color>
@@ -39,10 +43,16 @@
       <Color x:Key="InkSoft">#A3ACAA</Color>
       <Color x:Key="Active">#F1F3F2</Color>
       <Color x:Key="OnActive">#14171A</Color>
+      <Color x:Key="Hairline">#14F1F3F2</Color>
       <Color x:Key="Danger">#FF9C93</Color>
+      <Color x:Key="DangerFill">#B3261E</Color>
+      <Color x:Key="WarningFill">#3D3115</Color>
+      <Color x:Key="LimeTick">#E7E943</Color>
+      <Color x:Key="Scrim">#99000000</Color>
       <Color x:Key="Warning">#F2BC6B</Color>
       <Color x:Key="Good">#7FD6A4</Color>
       <Color x:Key="GlassFill">#B3262C2C</Color>
+      <Color x:Key="GlassDense">#F2262C2C</Color>
       <Color x:Key="GlassSolid">#262B2B</Color>
       <Color x:Key="GlassEdge">#40FFFFFF</Color>
       <Color x:Key="GlassShade">#66000000</Color>
@@ -54,9 +64,7 @@
         <GradientStop Offset="0.7" Color="#0DFFFFFF" />
         <GradientStop Offset="1" Color="#47FFFFFF" />
       </LinearGradientBrush>
-      <x:Double x:Key="FieldGlow">0.5</x:Double>
-      <x:Double x:Key="FieldHaze">0.15</x:Double>
-      <x:Double x:Key="FieldMelt">26</x:Double>
+      <x:Double x:Key="FieldLight">0.45</x:Double>
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 
@@ -67,24 +75,29 @@
   <!-- text on colour fields -->
   <Color x:Key="OnField">#FFFFFF</Color>
   <Color x:Key="OnFieldSoft">#E6FFFFFF</Color>
+  <Color x:Key="FieldTrack">#4DFFFFFF</Color>
 
-  <!-- colour fields: Deep and Drift sit behind white text, Glow and Haze only near the soft edges -->
+  <!-- colour fields: Deep and Drift lie behind white text, the others only where there is no text -->
   <Color x:Key="VioletDeep">#6A53A8</Color>
-  <Color x:Key="VioletDrift">#4A5CB4</Color>
-  <Color x:Key="VioletGlow">#A2A1D3</Color>
-  <Color x:Key="VioletHaze">#E3D2D4</Color>
+  <Color x:Key="VioletDrift">#4F5DB8</Color>
+  <Color x:Key="VioletGlow">#A596D6</Color>
+  <Color x:Key="VioletHaze">#EAD7D8</Color>
+  <Color x:Key="VioletBlush">#C3CDF2</Color>
   <Color x:Key="BlueDeep">#1C63CF</Color>
-  <Color x:Key="BlueDrift">#0F6E9C</Color>
-  <Color x:Key="BlueGlow">#3A97F5</Color>
-  <Color x:Key="BlueHaze">#88D9ED</Color>
+  <Color x:Key="BlueDrift">#2460C6</Color>
+  <Color x:Key="BlueGlow">#4C9FFB</Color>
+  <Color x:Key="BlueHaze">#8FE0EA</Color>
+  <Color x:Key="BlueBlush">#EBCBD7</Color>
   <Color x:Key="TealDeep">#17766C</Color>
   <Color x:Key="TealDrift">#2F7443</Color>
-  <Color x:Key="TealGlow">#5FB9A6</Color>
-  <Color x:Key="TealHaze">#CDE3A8</Color>
+  <Color x:Key="TealGlow">#5DBBA8</Color>
+  <Color x:Key="TealHaze">#BDE6CC</Color>
+  <Color x:Key="TealBlush">#E7E6A4</Color>
   <Color x:Key="EmberDeep">#B4451F</Color>
   <Color x:Key="EmberDrift">#A3304A</Color>
-  <Color x:Key="EmberGlow">#E0744A</Color>
-  <Color x:Key="EmberHaze">#ECC3BE</Color>
+  <Color x:Key="EmberGlow">#EB8C62</Color>
+  <Color x:Key="EmberHaze">#F6D2AE</Color>
+  <Color x:Key="EmberBlush">#EFC2D0</Color>
 
   <CornerRadius x:Key="CardRadius">28</CornerRadius>
   <CornerRadius x:Key="InnerRadius">18</CornerRadius>
