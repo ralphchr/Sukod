@@ -36,6 +36,19 @@ internal static unsafe partial class Native
     public const int ERROR_INVALID_PARAMETER = 87;
     public const int ERROR_INVALID_LEVEL = 124;
     public const int ERROR_CLOUD_FILE_ACCESS_DENIED = 395;
+    public const int ERROR_CANCELLED = 1223;
+    public const int ERROR_NOT_ALL_ASSIGNED = 1300;
+
+    public const uint TOKEN_ADJUST_PRIVILEGES = 0x20;
+    public const uint SE_PRIVILEGE_ENABLED = 2;
+
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    public struct TOKEN_PRIVILEGES
+    {
+        public uint Count;
+        public long Luid;
+        public uint Attributes;
+    }
 
     [StructLayout(LayoutKind.Sequential, Pack = 4)]
     public struct WIN32_FIND_DATA
@@ -72,4 +85,29 @@ internal static unsafe partial class Native
 
     [LibraryImport("ntdll")]
     public static partial int RtlSetProcessPlaceholderCompatibilityMode(int mode);
+
+    [LibraryImport("kernel32", EntryPoint = "GetVolumeNameForVolumeMountPointW", StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetVolumeNameForVolumeMountPoint(string root, char* name, int size);
+
+    [LibraryImport("kernel32", EntryPoint = "GetDiskFreeSpaceExW", StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetDiskFreeSpaceEx(string folder, nint freeForUser, out long total, out long free);
+
+    [LibraryImport("kernel32")]
+    public static partial nint GetCurrentProcess();
+
+    [LibraryImport("advapi32")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool OpenProcessToken(nint process, uint access, out SafeAccessTokenHandle token);
+
+    [LibraryImport("advapi32", EntryPoint = "LookupPrivilegeValueW", StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool LookupPrivilegeValue(string? system, string name, out long luid);
+
+    [LibraryImport("advapi32", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool AdjustTokenPrivileges(
+        SafeAccessTokenHandle token, [MarshalAs(UnmanagedType.Bool)] bool disableAll, in TOKEN_PRIVILEGES change,
+        int size, nint previous, nint previousSize);
 }
