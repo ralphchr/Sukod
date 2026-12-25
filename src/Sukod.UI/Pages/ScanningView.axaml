@@ -8,7 +8,7 @@
       <c:ColourField Tone="Violet" MaxWidth="860" VerticalAlignment="Center">
         <StackPanel Spacing="28">
           <StackPanel>
-            <TextBlock Classes="title cut" Text="{Binding Name, StringFormat='Scanning {0}'}" />
+            <TextBlock Classes="title cut" Text="{Binding Title}" />
             <TextBlock Classes="soft" Text="{Binding DetailText}" />
           </StackPanel>
           <StackPanel>

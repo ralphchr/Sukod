@@ -176,8 +176,26 @@ public class SavedScansTests
         bad.Position = 0;
         using var cancel = new CancellationTokenSource(20);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SavedScans.LoadAsync(bad, cancel.Token));
-        await Assert.ThrowsAsync<InvalidDataException>(() =>
+        AssertTooBig(bad.ToArray());
+        var error = await Assert.ThrowsAsync<IOException>(() =>
             SavedScans.LoadAsync(new NoMemory(good), TestContext.Current.CancellationToken));
+        Assert.Contains("too big for this device", error.Message);
+    }
+
+    [Fact]
+    public async Task Good_scans_that_need_too_much_memory_are_not_called_damaged()
+    {
+        var tree = new FileTree("/");
+        tree.AddChildren(FileTree.Root, [.. Enumerable.Range(0, 1000).Select(i => new NewEntry($"{i}", 0, 0, 0, EntryFlags.None))]);
+        tree.Complete();
+        AssertTooBig(await Save(Result(tree)));
+    }
+
+    private static void AssertTooBig(byte[] file)
+    {
+        var error = Assert.Throws<IOException>(() =>
+            ScanFile.Load(new MemoryStream(file), TestContext.Current.CancellationToken, memoryLimit: 1));
+        Assert.Contains("too big for this device", error.Message);
     }
 
     private sealed class NoMemory(byte[] content) : MemoryStream(content)

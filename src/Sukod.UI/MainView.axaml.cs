@@ -27,6 +27,8 @@ public partial class MainView : UserControl
         _shell = shell;
         DataContext = shell;
         InitializeComponent();
+        // reachable with Tab only when there is something to scroll
+        Details.ScrollChanged += (_, _) => Details.Focusable = Details.Extent.Height > Details.Viewport.Height;
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -47,6 +49,8 @@ public partial class MainView : UserControl
             lifetime.Activated += Activated;
         var top = TopLevel.GetTopLevel(this)!;
         top.BackRequested += BackRequested;
+        // on the window, because without a focused control no key ever reaches this view
+        top.KeyDown += KeyPressed;
         _shell.Storage = top.StorageProvider;
         UpdateEffects();
         if (_started)
@@ -64,14 +68,17 @@ public partial class MainView : UserControl
         if (Application.Current?.TryGetFeature<IActivatableLifetime>() is { } lifetime)
             lifetime.Activated -= Activated;
         if (e.RootVisual is TopLevel top)
+        {
             top.BackRequested -= BackRequested;
+            top.KeyDown -= KeyPressed;
+        }
+
         base.OnDetachedFromVisualTree(e);
     }
 
-    protected override void OnKeyDown(KeyEventArgs e)
+    private void KeyPressed(object? sender, KeyEventArgs e)
     {
-        base.OnKeyDown(e);
-        if (!e.Handled && e.Key is Key.Escape)
+        if (e.Key is Key.Escape)
             e.Handled = _shell.Back();
     }
 
@@ -87,6 +94,8 @@ public partial class MainView : UserControl
     {
         if (e.PropertyName == nameof(Shell.Dialog))
             MoveFocus();
+        else if (e.PropertyName == nameof(Shell.Page))
+            KeepFocus();
     }
 
     private void UpdateEffects()
@@ -113,5 +122,13 @@ public partial class MainView : UserControl
 
         (_focusBefore as Control)?.Focus();
         _focusBefore = null;
+        KeepFocus();
     }
+
+    /// <summary>The focused control left with its page, so Tab goes on from the start of the new one.</summary>
+    private void KeepFocus() => Dispatcher.UIThread.Post(() =>
+    {
+        if (_shell.Dialog is null && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is null)
+            Body.Focus();
+    }, DispatcherPriority.Loaded);
 }

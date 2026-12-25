@@ -1,5 +1,8 @@
+using System.ComponentModel;
+using System.Security;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using Microsoft.Win32;
 using Sukod.Core;
 using Sukod.Windows;
 
@@ -66,6 +69,17 @@ public sealed class WindowsPlatformTests : IDisposable
         Assert.Equal(path, WindowsPlatform.FromArguments([.. info.ArgumentList]).StartupScanPath);
     }
 
+    [Theory]
+    [InlineData(1223)] // the user clicked No
+    [InlineData(1260)] // blocked by a policy
+    public async Task A_refused_restart_is_declined(int error)
+    {
+        Assert.SkipWhen(Environment.IsPrivilegedProcess, "Never asks when it already has the rights.");
+        var platform = new WindowsPlatform(null) { Start = _ => throw new Win32Exception(error) };
+
+        Assert.Equal(AccessRequestResult.Declined, await platform.RequestAccessAsync(AccessMode.Full, null));
+    }
+
     [Fact]
     public void The_system_drive_is_a_location_with_its_usage()
     {
@@ -93,5 +107,51 @@ public sealed class WindowsPlatformTests : IDisposable
         Assert.Contains(root + "pagefile.sys", paths.Files);
         Assert.Contains(root + "bootmgr", paths.Files);
         Assert.Contains(paths.Folders, folder => folder.EndsWith(@"\WindowsApps", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Folders_of_all_cloud_services_and_accounts_are_found()
+    {
+        var name = @"Software\sukod-test-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            using (var accounts = Registry.CurrentUser.CreateSubKey(name + @"\First!account\UserSyncRoots"))
+            {
+                accounts.SetValue("one", @"X:\one\Cloud");
+                accounts.SetValue("two", @"X:\two\Cloud\");
+                accounts.SetValue("empty", "");
+                accounts.SetValue("odd", 5);
+            }
+
+            using (var accounts = Registry.CurrentUser.CreateSubKey(name + @"\Second!account\UserSyncRoots"))
+                accounts.SetValue("one", @"X:\");
+            Registry.CurrentUser.CreateSubKey(name + @"\Unfinished").Dispose();
+            using var closed = Registry.CurrentUser.CreateSubKey(name + @"\Closed!account\UserSyncRoots");
+            closed.SetValue("one", @"X:\closed");
+            var rule = new RegistryAccessRule(
+                WindowsIdentity.GetCurrent().User!, RegistryRights.QueryValues, AccessControlType.Deny);
+            var security = closed.GetAccessControl();
+            security.AddAccessRule(rule);
+            closed.SetAccessControl(security);
+            try
+            {
+                Assert.Throws<SecurityException>(
+                    () => Registry.CurrentUser.OpenSubKey(name + @"\Closed!account\UserSyncRoots"));
+                Assert.Equal(
+                    [@"X:\", @"X:\one\Cloud", @"X:\two\Cloud"],
+                    WindowsPlatform.FindSyncedFolders(Registry.CurrentUser, name).Order(StringComparer.Ordinal));
+            }
+            finally
+            {
+                security.RemoveAccessRule(rule);
+                closed.SetAccessControl(security);
+            }
+        }
+        finally
+        {
+            Registry.CurrentUser.DeleteSubKeyTree(name, false);
+        }
+
+        Assert.Empty(WindowsPlatform.FindSyncedFolders(Registry.CurrentUser, name));
     }
 }

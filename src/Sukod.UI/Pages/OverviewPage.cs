@@ -8,7 +8,10 @@ public sealed record ShareRow(string Name, string Details, long Size, double Sha
 {
     public string ShareText => Texts.Percent(Share);
 
-    public string SizeText => ByteSize.Format(Size);
+    /// <summary>Something inside has an unknown size.</summary>
+    public bool IsIncomplete { get; init; }
+
+    public string SizeText => Texts.Size(Size, IsIncomplete);
 }
 
 /// <summary>The totals of a scan.</summary>
@@ -30,7 +33,7 @@ public sealed class OverviewPage : Page
     /// <summary>Completes when the numbers are ready.</summary>
     public Task Loaded { get; private set; } = Task.CompletedTask;
 
-    public string Name => _scan.Name;
+    public override string Title => _scan.Name;
 
     public string Path => _scan.Tree.RootPath;
 
@@ -57,6 +60,7 @@ public sealed class OverviewPage : Page
         ? $"{ByteSize.Format(usage.Used)} of {ByteSize.Format(usage.Total)} on this drive is used, {ByteSize.Format(usage.Free)} is free"
         : "";
 
+    /// <summary>False while the numbers below are being added up.</summary>
     public bool IsLoaded => _isLoaded;
 
     public long HiddenSize => _hiddenSize;
@@ -86,18 +90,20 @@ public sealed class OverviewPage : Page
 
     public bool HasIssues => IssueCount > 0;
 
-    public string IssueText => $"{Texts.Items(IssueCount)} couldn't be read";
+    public string IssueText => HasIssues ? $"{Texts.Items(IssueCount)} couldn't be read"
+        : IsCancelled ? "Nothing failed until the scan was cancelled. What comes after that is not known."
+        : "Everything in this folder was read.";
 
     public bool IsCancelled => _scan.Result.Cancelled;
 
     public bool CanScanAgain => !IsSaved;
 
-    public void ShowIssues() => Shell.Open(new IssuesPage(Shell, IssueText, _scan.Result.IsLimited
-        ? "Their size is unknown and missing from all totals. A scan with more access may read them."
-        : "Their size is unknown and missing from all totals.",
+    public void ShowIssues() => Shell.Open(new IssuesPage(Shell, IssueText,
+        "Whatever has an unknown size is missing from all totals. Files where only the date is invalid are counted."
+        + (_scan.Result.IsLimited ? " A scan with more access may read more." : ""),
         _scan.Result.Issues.Select(issue => new IssueRow(issue.Path, Texts.Reason(issue))).ToList()));
 
-    public Task ScanAgain() => Shell.Start.ScanAsync(Path, Name);
+    public Task ScanAgain() => Shell.Start.ScanAsync(Path, Title);
 
     public Task Save() => WriteAsync("Saving the scan", "Scan saved. It is listed under Saved scans.",
         cancel => Shell.SavedScans.SaveAsync(_scan, cancel));
@@ -120,39 +126,18 @@ public sealed class OverviewPage : Page
         });
         if (file is null)
             return;
-        await WriteAsync("Exporting the scan", $"Exported to {file.Name}", async cancel =>
-        {
-            try
-            {
-                await using var output = await file.OpenWriteAsync();
-                await write(_scan.Result, output, cancel);
-            }
-            catch
-            {
-                // half a file would look like a complete export
-                await file.DeleteAsync();
-                throw;
-            }
-        });
+        await WriteAsync("Exporting the scan", $"Exported to {file.Name}",
+            cancel => WholeFile.WriteAsync(file, output => write(_scan.Result, output, cancel)));
     }
 
-    private async Task WriteAsync(string doing, string done, Func<CancellationToken, Task> write)
+    private Task WriteAsync(string doing, string done, Func<CancellationToken, Task> write)
     {
-        using var cancel = new CancellationTokenSource();
-        Shell.Notice = new Notice(doing, "Cancel", cancel.Cancel);
-        try
+        var work = new Work(doing) { FitsWithScan = true };
+        return Shell.RunAsync(work, async () =>
         {
-            await Task.Run(() => write(cancel.Token));
+            await Task.Run(() => write(work.Token));
             Shell.Notice = new Notice(done);
-        }
-        catch (OperationCanceledException)
-        {
-            Shell.Notice = null;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            Shell.Notice = new Notice($"This couldn't be written. {e.Message}");
-        }
+        }, "This couldn't be written.");
     }
 
     private Task LoadAsync() => Loaded = LoadCoreAsync();
@@ -169,8 +154,8 @@ public sealed class OverviewPage : Page
         _hiddenSize = Total - plain.Sum(row => row.Size);
         _hiddenFiles = tree.FileCount(FileTree.Root) - plain.Sum(row => row.Files);
         Attributes = attributes.Where(row => row.Files > 0).Select(row => Row(row.Label, Texts.Items(row.Files), row.Size)).ToList();
-        Types = types.Take(Rows).Select(row => Row(row.Label, Texts.Files(row.Files), row.Size)).ToList();
-        LargestFolders = folders.Select(index => Row(tree.Name(index), Texts.Files(tree.FileCount(index)), tree.Size(index))).ToList();
+        Types = types.Select(row => Row(row.Label, Texts.Files(row.Files), row.Size)).ToList();
+        LargestFolders = folders.Select(index => Row(tree.Name(index), Texts.Files(tree.FileCount(index)), tree.Size(index)) with { IsIncomplete = _scan.IsIncomplete(index) }).ToList();
         _isLoaded = true;
         Changed("");
     }

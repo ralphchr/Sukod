@@ -5,9 +5,9 @@
              x:Class="Sukod.UI.Pages.FoldersView" x:DataType="p:FoldersPage" Classes="page">
   <UserControl.Styles>
     <Style Selector="TextBlock.cell"><Setter Property="Width" Value="96" /><Setter Property="TextAlignment" Value="Right" /></Style>
-    <!-- room for texts like "unknown size" -->
-    <Style Selector="TextBlock.size"><Setter Property="Width" Value="116" /></Style>
-    <Style Selector=".narrow TextBlock.size"><Setter Property="Width" Value="96" /></Style>
+    <!-- room for texts like "at least 999.9 GB" -->
+    <Style Selector="TextBlock.size"><Setter Property="Width" Value="136" /></Style>
+    <Style Selector=".narrow TextBlock.size"><Setter Property="Width" Value="124" /></Style>
     <Style Selector="StackPanel.share"><Setter Property="Orientation" Value="Horizontal" /><Setter Property="Width" Value="190" /></Style>
     <Style Selector=":is(Control).small-screen"><Setter Property="IsVisible" Value="False" /></Style>
     <Style Selector=".narrow :is(Control).small-screen"><Setter Property="IsVisible" Value="True" /></Style>
@@ -20,12 +20,14 @@
   <DockPanel Classes="body">
     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,24">
       <StackPanel Classes="actions">
-        <Button Name="Delete" IsVisible="{Binding CanDelete}" IsEnabled="{Binding HasSelection}">
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <c:Icon Data="{StaticResource IconDelete}" />
-            <TextBlock Text="{Binding DeleteText}" VerticalAlignment="Center" />
-          </StackPanel>
-        </Button>
+        <Panel Classes="waits">
+          <Button Name="Delete" IsVisible="{Binding CanDelete}" IsEnabled="{Binding HasSelection}">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <c:Icon Data="{StaticResource IconDelete}" />
+              <TextBlock Text="{Binding DeleteText}" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </Panel>
       </StackPanel>
       <StackPanel>
         <TextBlock Classes="heading cut" Text="{Binding Title}" />
@@ -35,7 +37,7 @@
 
     <Border Classes="card" Padding="12">
       <DockPanel>
-        <Grid DockPanel.Dock="Top" Classes="big-screen" ColumnDefinitions="*,Auto,Auto,Auto,Auto" Margin="12,4,20,8">
+        <Grid DockPanel.Dock="Top" Classes="big-screen" ColumnDefinitions="*,Auto,Auto,Auto,Auto" Margin="12,4,12,8">
           <TextBlock Classes="soft small" Text="Name" Margin="44,0,0,0" />
           <StackPanel Grid.Column="1" Classes="share"><TextBlock Classes="soft small" Text="Part of its folder" /></StackPanel>
           <TextBlock Grid.Column="2" Classes="soft small cell" Text="Files" />

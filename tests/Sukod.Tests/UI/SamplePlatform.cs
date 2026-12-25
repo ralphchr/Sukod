@@ -1,3 +1,4 @@
+using Avalonia.Threading;
 using Sukod.Core;
 
 namespace Sukod.Tests;
@@ -15,6 +16,9 @@ public sealed class SamplePlatform : IPlatform, IDisposable
 
     public AccessRequestResult Answer { get; set; } = AccessRequestResult.Declined;
 
+    /// <summary>Replaces <see cref="Answer"/> to hold back the answer or to fail.</summary>
+    public Func<Task<AccessRequestResult>>? Ask { get; set; }
+
     public List<AccessMode> Requests { get; } = [];
 
     public IReadOnlyList<AccessModeInfo> Modes { get; set; } =
@@ -28,12 +32,14 @@ public sealed class SamplePlatform : IPlatform, IDisposable
     public Task<AccessRequestResult> RequestAccessAsync(AccessMode mode, string? scanPath)
     {
         Requests.Add(mode);
-        return Task.FromResult(Answer);
+        return Ask?.Invoke() ?? Task.FromResult(Answer);
     }
 
     public string? StartupScanPath { get; set; }
 
-    public IReadOnlyList<ScanLocation> GetLocations(AccessMode mode) =>
+    public IReadOnlyList<ScanLocation> GetLocations(AccessMode mode) => Locations;
+
+    public IReadOnlyList<ScanLocation> Locations { get; set; } =
     [
         new(Drive, "System drive", LocationKind.Drive, new DriveUsage(953 * GB, 407 * GB)),
         new(@"M:\", "Media", LocationKind.Drive, new DriveUsage(1863 * GB, 1210 * GB)),
@@ -42,11 +48,35 @@ public sealed class SamplePlatform : IPlatform, IDisposable
 
     public DriveUsage? GetUsage(string path) => GetLocations(AccessMode.Standard).FirstOrDefault(place => place.Path == path)?.Usage;
 
-    public IFileLister CreateLister(AccessMode mode) => Files;
+    /// <summary>Thrown when a scan starts.</summary>
+    public Exception? Failure { get; set; }
+
+    public int Scans { get; private set; }
+
+    public IFileLister CreateLister(AccessMode mode)
+    {
+        Scans++;
+        return Failure is null ? Files : throw Failure;
+    }
 
     public IFileRemover Remover => Files;
 
     public ProtectedPaths ProtectedPaths { get; } = new([@"S:\Windows"], [@"S:\pagefile.sys"]);
+
+    public string[] Synced { get; set; } = [];
+
+    /// <summary>The real list is read from the registry every time.</summary>
+    public int SyncedReads { get; private set; }
+
+    public IReadOnlyList<string> SyncedFolders
+    {
+        get
+        {
+            Assert.False(Dispatcher.UIThread.CheckAccess());
+            SyncedReads++;
+            return Synced;
+        }
+    }
 
     public AccessState? AppUsageState => null;
 
@@ -111,11 +141,18 @@ public sealed class SampleDrive : IFileLister, IFileRemover
     /// <summary>A path that refuses to be deleted.</summary>
     public string? Locked { get; set; }
 
-    public bool CanRecycle(string path) => HasRecycleBin;
+    /// <summary>Items that this refuses are permanent. It may take its time, as the real check does for large folders.</summary>
+    public Func<string, bool>? FitsInBin { get; set; }
+
+    public bool CanRecycle(string path)
+    {
+        Assert.False(Dispatcher.UIThread.CheckAccess());
+        return HasRecycleBin && FitsInBin?.Invoke(path) != false;
+    }
 
     public void Recycle(string path)
     {
-        Assert.True(HasRecycleBin);
+        Assert.True(HasRecycleBin && FitsInBin?.Invoke(path) != false);
         TakeOut(path);
         foreach (var inside in _folders.Keys.Where(folder => folder == path || folder.StartsWith(path + '\\')).ToArray())
             _folders.Remove(inside);

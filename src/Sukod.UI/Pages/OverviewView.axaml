@@ -7,9 +7,9 @@
     <StackPanel Classes="body" Spacing="24">
       <DockPanel>
         <StackPanel Classes="actions">
-          <Button Content="Scan again" Command="{Binding ScanAgain}" IsVisible="{Binding CanScanAgain}" />
-          <Button Content="Save scan" Command="{Binding Save}" IsVisible="{Binding !IsSaved}" />
-          <Button Classes="round" AutomationProperties.Name="Export" ToolTip.Tip="Export">
+          <Button Classes="waits" Content="Scan again" Command="{Binding ScanAgain}" IsVisible="{Binding CanScanAgain}" />
+          <Button Classes="waits" Content="Save scan" Command="{Binding Save}" IsVisible="{Binding !IsSaved}" />
+          <Button Classes="round waits" AutomationProperties.Name="Export" ToolTip.Tip="Export">
             <c:Icon Data="{StaticResource IconExport}" />
             <Button.Flyout>
               <MenuFlyout Placement="BottomEdgeAlignedRight">
@@ -21,7 +21,8 @@
           </Button>
         </StackPanel>
         <StackPanel>
-          <TextBlock Classes="heading cut" Text="{Binding Name}" />
+          <TextBlock Classes="heading cut" Text="{Binding Title}" />
+          <TextBlock Classes="soft cut" Text="{Binding Path}" />
           <TextBlock Classes="soft cut" Text="{Binding ScannedText}" />
         </StackPanel>
       </DockPanel>
@@ -59,8 +60,9 @@
           <StackPanel Spacing="20">
             <StackPanel>
               <TextBlock Classes="title" Text="Hidden and system" />
-              <c:SizeText Classes="figure" Bytes="{Binding HiddenSize}" />
-              <TextBlock Classes="soft wrap" Text="{Binding HiddenText}" />
+              <c:SizeText Classes="figure" Bytes="{Binding HiddenSize}" IsVisible="{Binding IsLoaded}" />
+              <TextBlock Classes="soft wrap" Text="{Binding HiddenText}" IsVisible="{Binding IsLoaded}" />
+              <TextBlock Classes="soft wrap" Text="Adding up the files" IsVisible="{Binding !IsLoaded}" />
             </StackPanel>
             <ItemsControl ItemsSource="{Binding Attributes}">
               <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="12" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -95,8 +97,7 @@
         <Border Classes="card" c:TilePanel.Span="5" IsVisible="{Binding !HasUsage}">
           <StackPanel Spacing="12">
             <TextBlock Classes="title" Text="Not readable" />
-            <TextBlock Classes="soft wrap" Text="Everything in this folder was read." IsVisible="{Binding !HasIssues}" />
-            <TextBlock Classes="wrap" Text="{Binding IssueText}" IsVisible="{Binding HasIssues}" />
+            <TextBlock Classes="wrap" Text="{Binding IssueText}" />
             <Button Content="Show the list" Command="{Binding ShowIssues}" IsVisible="{Binding HasIssues}" />
           </StackPanel>
         </Border>

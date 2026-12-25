@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Avalonia;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Markup.Xaml.MarkupExtensions;
@@ -74,6 +75,17 @@ internal sealed class Screen : IDisposable
                     }
                 }
             }
+        }
+    }
+
+    /// <summary>Everything the keyboard can reach needs words for a screen reader, not the name of a class.</summary>
+    public void CheckNames(string where)
+    {
+        foreach (var control in _window.GetVisualDescendants().OfType<Control>().Where(control => control is { Focusable: true, IsEffectivelyVisible: true }))
+        {
+            var name = ControlAutomationPeer.CreatePeerForElement(control).GetName();
+            Assert.False(string.IsNullOrWhiteSpace(name), $"{where}: {control} has no name");
+            Assert.False(name.Contains(" { ") || name.StartsWith("Sukod."), $"{where}: {control} is called \"{name}\"");
         }
     }
 

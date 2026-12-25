@@ -13,6 +13,8 @@ public sealed class StartPage(Shell shell) : Page(shell)
     private (string Path, string Name)? _waiting;
     private bool _choseMode;
 
+    public override string Title => "Choose what to scan";
+
     public IReadOnlyList<ModeItem> Modes => _modes;
 
     /// <summary>The first location is shown larger.</summary>
@@ -29,6 +31,9 @@ public sealed class StartPage(Shell shell) : Page(shell)
     /// complete and empty. No scan is offered until access is there.
     /// </summary>
     public bool CanScan => _modes.Any(mode => mode.Info is { Mode: AccessMode.Standard, State: AccessState.Granted });
+
+    /// <summary>A request for access is open. The app may restart after it.</summary>
+    public bool IsAsking { get; private set; }
 
     /// <summary>The access that has to be allowed first.</summary>
     public AccessModeInfo? Missing => _modes.FirstOrDefault(mode => mode.Info is { Mode: AccessMode.Standard, State: AccessState.NeedsApproval })?.Info;
@@ -64,11 +69,13 @@ public sealed class StartPage(Shell shell) : Page(shell)
     /// <summary>Continues the scan the app restarted for.</summary>
     public async Task ContinueAsync()
     {
+        _ = Task.Run(Shell.SavedScans.RemoveLeftovers);
         await RefreshAsync();
         if (Shell.Platform.StartupScanPath is not { } path || BestGranted() is not { } mode)
             return;
         Select(mode);
-        await Shell.ScanAsync(path, _locations.FirstOrDefault(item => item.Place.Path == path)?.Name ?? path, mode.Info.Mode);
+        var name = _locations.FirstOrDefault(item => item.Place.Path == path)?.Name ?? Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
+        await Shell.ScanAsync(path, name.Length == 0 ? path : name, mode.Info.Mode);
     }
 
     public void Choose(ModeItem mode)
@@ -82,7 +89,7 @@ public sealed class StartPage(Shell shell) : Page(shell)
     {
         if (Missing is not { } missing)
             return;
-        var answer = await Shell.Platform.RequestAccessAsync(missing.Mode, null);
+        var answer = await RequestAsync(missing.Mode, null);
         await RefreshAsync();
         if (answer == AccessRequestResult.Restarting)
             Shell.Close();
@@ -93,12 +100,14 @@ public sealed class StartPage(Shell shell) : Page(shell)
     /// <summary>Asks for the chosen access if needed. When it is declined, the scan still runs with what is allowed.</summary>
     public async Task ScanAsync(string path, string name)
     {
-        if (!CanScan || _selectedMode is not { } chosen)
+        if (Shell.ShowRunning() || IsAsking || !CanScan || _selectedMode is not { } chosen)
             return;
         if (chosen.Info.State == AccessState.NeedsApproval)
         {
-            switch (await Shell.Platform.RequestAccessAsync(chosen.Info.Mode, path))
+            switch (await RequestAsync(chosen.Info.Mode, path))
             {
+                case null:
+                    return;
                 case AccessRequestResult.Restarting:
                     Shell.Close();
                     return;
@@ -122,10 +131,10 @@ public sealed class StartPage(Shell shell) : Page(shell)
         var folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Choose a folder to scan" });
         if (folders is not [var folder, ..])
             return;
-        if (folder.TryGetLocalPath() is { } path)
+        if (PickedFolder.PathOf(folder, _locations.Select(item => item.Place)) is { } path)
             await ScanAsync(path, folder.Name.Length == 0 ? path : folder.Name);
         else
-            Shell.Notice = new Notice("This folder isn't stored on the device, so it can't be scanned.");
+            Shell.Notice = new Notice("This folder can't be scanned from here. Choose it under the device's own storage.");
     }
 
     public async Task PickSavedScan()
@@ -140,34 +149,47 @@ public sealed class StartPage(Shell shell) : Page(shell)
     }
 
     /// <summary>Loads a saved scan and shows it.</summary>
-    public async Task OpenAsync(Func<Task<Stream>> open, string name, DateTimeOffset? savedAt)
+    public Task OpenAsync(Func<Task<Stream>> open, string name, DateTimeOffset? savedAt)
     {
-        using var cancel = new CancellationTokenSource();
-        Shell.Notice = new Notice($"Opening {name}", "Cancel", cancel.Cancel);
-        try
+        var work = new Work($"Opening {name}");
+        return Shell.RunAsync(work, async () =>
         {
-            await using var input = await open();
-            var scan = await SavedScanFolder.LoadAsync(input, name, savedAt ?? DateTimeOffset.Now, cancel.Token);
-            Shell.Notice = null;
-            Shell.Use(scan);
-        }
-        catch (OperationCanceledException)
-        {
-            Shell.Notice = null;
-        }
-        catch (InvalidDataException)
-        {
-            Shell.Notice = new Notice($"{name} is damaged or isn't a saved scan.");
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            Shell.Notice = new Notice($"{name} couldn't be opened. {e.Message}");
-        }
+            try
+            {
+                await using var input = await open();
+                Shell.Use(await SavedScanFolder.LoadAsync(input, name, savedAt ?? DateTimeOffset.Now, work.Token));
+            }
+            catch (InvalidDataException)
+            {
+                Shell.Notice = new Notice($"{name} is damaged or isn't a saved scan.");
+            }
+        }, $"{name} couldn't be opened.");
     }
 
     /// <summary>The access of an earlier scan when it is still allowed, otherwise the normal one.</summary>
     public AccessMode GrantedLike(AccessMode mode) =>
         _modes.Any(item => item.Info.Mode == mode && item.Info.State == AccessState.Granted) ? mode : AccessMode.Standard;
+
+    /// <summary>One request at a time. Null when it couldn't be made, and the reason is on screen.</summary>
+    private async Task<AccessRequestResult?> RequestAsync(AccessMode mode, string? path)
+    {
+        if (IsAsking)
+            return null;
+        IsAsking = true;
+        try
+        {
+            return await Shell.Platform.RequestAccessAsync(mode, path);
+        }
+        catch (Exception e)
+        {
+            Shell.Notice = new Notice($"Sukod couldn't ask for access. {e.Message}");
+            return null;
+        }
+        finally
+        {
+            IsAsking = false;
+        }
+    }
 
     private ModeItem? BestGranted() => _modes.LastOrDefault(mode => mode.Info.State == AccessState.Granted);
 
@@ -242,11 +264,13 @@ public class LocationItem(StartPage page, ScanLocation place)
 
     public double Share => Place.Usage is { } usage ? Texts.Share(usage.Used, usage.Total) : 0;
 
-    public string OfTotal => Place.Usage is { } usage ? $"used of {ByteSize.Format(usage.Total)}" : "Size unknown";
+    public string OfTotal => Place.Usage is { } usage ? $"used of {ByteSize.Format(usage.Total)}" : "";
 
-    public string FreeText => Place.Usage is { } usage ? $"{ByteSize.Format(usage.Free)} free" : "";
+    public string FreeText => Place.Usage is { } usage ? $"{ByteSize.Format(usage.Free)} free" : "Size unknown";
 
     public string ShareText => $"{Texts.Percent(Share)} full";
+
+    public string Details => HasUsage ? $"{FreeText}, {ShareText}" : FreeText;
 
     public string ScanLabel => $"Scan {Name}";
 

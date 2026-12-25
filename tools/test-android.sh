@@ -11,10 +11,13 @@ folder=/storage/emulated/0/SukodDeviceTest
 root=$(dirname "${BASH_SOURCE[0]}")/..
 run() { "$adb" -s "$serial" "$@"; }
 
-dotnet build "$root/src/Sukod.Android" -c Debug -p:EmbedAssembliesIntoApk=true
-run install -r -g "$(cygpath -w "$root/src/Sukod.Android/bin/Debug/net10.0-android/$app-Signed.apk" 2>/dev/null \
-    || echo "$root/src/Sukod.Android/bin/Debug/net10.0-android/$app-Signed.apk")" > /dev/null
-run shell appops set $app MANAGE_EXTERNAL_STORAGE allow
+cpu=$(run shell getprop ro.product.cpu.abi | tr -d '\r')
+[ "$cpu" = x86_64 ] && cpu=android-x64 || cpu=android-arm64
+dotnet build "$root/src/Sukod.Android" -c Debug -r $cpu -p:EmbedAssembliesIntoApk=true
+run install -r -g "$(cygpath -w "$root/src/Sukod.Android/bin/Debug/net10.0-android/$cpu/$app-Signed.apk" 2>/dev/null \
+    || echo "$root/src/Sukod.Android/bin/Debug/net10.0-android/$cpu/$app-Signed.apk")" > /dev/null
+permissions() { run shell "appops set $app MANAGE_EXTERNAL_STORAGE $1 && appops set $app GET_USAGE_STATS $1"; }
+permissions allow
 
 trap 'run shell rm -rf $folder' EXIT
 run shell "mkdir -p $folder/.hidden/deep $folder/plain $folder/empty && cd $folder && touch .nomedia .hidden/.nomedia \
@@ -27,9 +30,15 @@ expected=$(run shell "cd $folder && echo files=\$(find . -type f -print0 | tr -d
     hidden=\$(find . -mindepth 1 -name '.*' -print0 | tr -dc '\\0' | wc -c) \
     size=\$(find . -type f -exec stat -c %s {} + | awk '{s+=\$1} END {print s}') \
     allocated=\$(find . -type f -exec stat -c %b {} + | awk '{s+=\$1} END {print s*512}')")
+apps=$(run shell pm list packages | wc -l)
+permissions deny
+refused=$(run shell am instrument -w -e folder $folder -e permissions refused $app/$app.DeviceTests)
+permissions allow
 echo "$result"
-echo "expected: $expected"
-if [[ $result == *"passed=yes"* && $result == *"walk=$expected links=0 failed=0 blocked=0 otherissues=0 "* ]]; then
+echo "expected: $expected, apps=$apps"
+echo "without permissions: $refused"
+if [[ $result == *"passed=yes"* && $result == *"walk=$expected links=0 failed=0 blocked=0 otherissues=0 "* \
+    && $result == *"apps=$apps"* && $refused == *"passed=yes"* ]]; then
     echo passed
 else
     echo failed

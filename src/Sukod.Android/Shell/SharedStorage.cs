@@ -1,0 +1,19 @@
+using System.Text.RegularExpressions;
+
+namespace Sukod.Droid.Shell;
+
+/// <summary>What Android's shared storage paths mean. Plain rules, so they can be tested without a phone.</summary>
+internal static partial class SharedStorage
+{
+    /// <summary>True for Android/data and Android/obb, where the system leaves out other apps' folders without an error.</summary>
+    public static bool IsPrivate(string folder) => Private().IsMatch(folder);
+
+    /// <summary>True for everything that needs "All files access" to be seen in full.</summary>
+    public static bool Contains(string path) => Shared().IsMatch(path);
+
+    [GeneratedRegex(@"^/(sdcard|storage/(emulated/[0-9]+|self/primary|[^/]+))/Android/(data|obb)/?\z", RegexOptions.IgnoreCase)]
+    private static partial Regex Private();
+
+    [GeneratedRegex(@"^/(sdcard|storage)(/|\z)", RegexOptions.IgnoreCase)]
+    private static partial Regex Shared();
+}

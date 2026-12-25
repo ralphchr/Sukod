@@ -30,6 +30,7 @@ public class ScreenshotTests
             // the test machine draws without a graphics card, where the app itself leaves blur out
             Glass.SetLevel(view, GlassLevel.Blur);
             screen.Capture(name + suffix);
+            screen.CheckNames(name + suffix);
             screen.CheckText(name + suffix);
             Glass.SetLevel(view, GlassLevel.Translucent);
             screen.CheckText(name + suffix + ", no blur");
@@ -81,6 +82,20 @@ public class ScreenshotTests
         shell.Show(shell.Start);
         await shell.Start.RefreshAsync();
         Capture("start-saved");
+
+        // held in the middle, so the stop button can be seen
+        gate.Reset();
+        shell.Show(folders);
+        deleting = folders.DeleteAsync([folders.Rows.Single(row => row.Name == "Music")]);
+        while (shell.Dialog is null)
+            await Task.Delay(10);
+        shell.Dialog.Yes();
+        while (shell.Work is not { Text: "Deleting 1 item" })
+            await Task.Delay(10);
+        Capture("deleting");
+        gate.Set();
+        await deleting;
+        shell.Show(shell.Start);
 
         var question = shell.Start.Saved[0].Remove();
         Capture("question");

@@ -6,8 +6,6 @@ namespace Sukod.UI;
 /// <summary>Saved scans in the app's private folder.</summary>
 public sealed class SavedScanFolder(string folder)
 {
-    private const string Partial = ".part";
-
     public IReadOnlyList<FileInfo> List()
     {
         try
@@ -21,22 +19,31 @@ public sealed class SavedScanFolder(string folder)
         }
     }
 
-    /// <summary>Writes under a temporary name first, so a stopped or failed save leaves nothing that looks complete.</summary>
-    public async Task SaveAsync(OpenScan scan, CancellationToken cancel)
+    /// <summary>
+    /// Deletes what is left when the app was ended while saving. Newer files can belong to another copy of the app that
+    /// is saving right now.
+    /// </summary>
+    public void RemoveLeftovers()
     {
-        Directory.CreateDirectory(folder);
-        var path = Path.Combine(folder, FileName(scan) + SavedScans.Extension);
         try
         {
-            await using (var output = File.Create(path + Partial))
-                await SavedScans.SaveAsync(scan.Result, output, cancel);
-            File.Move(path + Partial, path, true);
+            foreach (var file in new DirectoryInfo(folder).EnumerateFiles())
+            {
+                if (WholeFile.IsPartial(file.Name, SavedScans.Extension) && file.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-1))
+                    file.Delete();
+            }
         }
-        catch
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            File.Delete(path + Partial);
-            throw;
+            // the next start tries again
         }
+    }
+
+    public Task SaveAsync(OpenScan scan, CancellationToken cancel)
+    {
+        Directory.CreateDirectory(folder);
+        return WholeFile.WriteAsync(Path.Combine(folder, FileName(scan) + SavedScans.Extension),
+            output => SavedScans.SaveAsync(scan.Result, output, cancel));
     }
 
     public static async Task<OpenScan> LoadAsync(Stream input, string name, DateTimeOffset savedAt, CancellationToken cancel) =>

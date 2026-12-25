@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Security;
+using Microsoft.Win32;
 using Sukod.Core;
 using static Sukod.Windows.Native;
 
@@ -10,11 +12,17 @@ public sealed class WindowsPlatform(string? startupScanPath) : IPlatform
 {
     private const string ScanArgument = "--scan";
 
+    /// <summary>Tests must not open the real approval prompt.</summary>
+    internal Func<ProcessStartInfo, Process?> Start { get; init; } = Process.Start;
+
     public string? StartupScanPath { get; } = startupScanPath;
 
-    public IFileRemover Remover => throw new NotImplementedException();
+    public IFileRemover Remover { get; } = new WindowsRemover();
 
     public ProtectedPaths ProtectedPaths { get; } = FindProtectedPaths();
+
+    public IReadOnlyList<string> SyncedFolders =>
+        FindSyncedFolders(Registry.LocalMachine, @"Software\Microsoft\Windows\CurrentVersion\Explorer\SyncRootManager");
 
     public AccessState? AppUsageState => null;
 
@@ -49,11 +57,12 @@ public sealed class WindowsPlatform(string? startupScanPath) : IPlatform
         {
             try
             {
-                using var elevated = Process.Start(RestartInfo(scanPath));
+                using var elevated = Start(RestartInfo(scanPath));
                 return AccessRequestResult.Restarting;
             }
-            catch (Win32Exception e) when (e.NativeErrorCode == ERROR_CANCELLED)
+            catch (Win32Exception)
             {
+                // the user said no, or a policy did; either way the app goes on with what it can read
                 return AccessRequestResult.Declined;
             }
         });
@@ -131,6 +140,45 @@ public sealed class WindowsPlatform(string? startupScanPath) : IPlatform
             return LookupPrivilegeValue(null, "SeBackupPrivilege", out change.Luid)
                 && AdjustTokenPrivileges(token, false, change, 0, 0, 0)
                 && Marshal.GetLastPInvokeError() != ERROR_NOT_ALL_ASSIGNED;
+        }
+    }
+
+    /// <summary>
+    /// The folders of all accounts on this PC, as each cloud service registered them with Windows. A service that doesn't
+    /// register is not found.
+    /// </summary>
+    internal static IReadOnlyList<string> FindSyncedFolders(RegistryKey hive, string path)
+    {
+        var folders = new List<string>();
+        Try(() =>
+        {
+            using var services = hive.OpenSubKey(path);
+            foreach (var service in services?.GetSubKeyNames() ?? [])
+            {
+                // one unreadable service must not hide the others
+                Try(() =>
+                {
+                    using var accounts = services!.OpenSubKey(service + @"\UserSyncRoots");
+                    foreach (var account in accounts?.GetValueNames() ?? [])
+                    {
+                        if (accounts!.GetValue(account) is string { Length: > 0 } folder)
+                            folders.Add(Path.TrimEndingDirectorySeparator(folder));
+                    }
+                });
+            }
+        });
+        return folders;
+
+        static void Try(Action read)
+        {
+            try
+            {
+                read();
+            }
+            catch (Exception e) when (e is SecurityException or UnauthorizedAccessException or IOException)
+            {
+                // what was found so far still counts
+            }
         }
     }
 

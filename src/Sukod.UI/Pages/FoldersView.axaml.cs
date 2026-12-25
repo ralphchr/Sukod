@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace Sukod.UI.Pages;
 
@@ -15,7 +16,8 @@ public partial class FoldersView : UserControl
         List.AddHandler(KeyDownEvent, KeyPressed, RoutingStrategies.Tunnel);
         List.DoubleTapped += (_, e) =>
         {
-            if ((e.Source as Control)?.DataContext is TreeRow row)
+            // the arrow already took both clicks
+            if (e.Source is Control { DataContext: TreeRow row } source && source.FindAncestorOfType<Button>(true) is null)
                 _ = row.Toggle();
         };
         Delete.Click += (_, _) => DeleteSelected();
@@ -26,6 +28,8 @@ public partial class FoldersView : UserControl
     protected override async void OnLoaded(RoutedEventArgs e)
     {
         base.OnLoaded(e);
+        // the page still knows what was marked when it was left
+        Page.SelectedCount = List.Selection.Count;
         if (await Page.RevealAsync() is { } row && IsLoaded)
             GoTo(row);
     }

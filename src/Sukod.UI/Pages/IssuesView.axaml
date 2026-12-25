@@ -3,6 +3,11 @@
              xmlns:c="using:Sukod.UI.Controls"
              xmlns:p="using:Sukod.UI.Pages"
              x:Class="Sukod.UI.Pages.IssuesView" x:DataType="p:IssuesPage" Classes="page">
+  <UserControl.Styles>
+    <Style Selector="ListBoxItem" x:DataType="p:IssueRow">
+      <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
+    </Style>
+  </UserControl.Styles>
   <DockPanel Classes="body">
     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,24">
       <Button Classes="round" Margin="0,0,16,0" Command="{Binding Shell.Back}" AutomationProperties.Name="Back" ToolTip.Tip="Back">

@@ -21,7 +21,8 @@ public static class SavedScans
         Task.Run(() => ScanFile.Save(scan, output, cancel), cancel);
 
     /// <summary>
-    /// Throws <see cref="InvalidDataException"/> when the file is damaged or not a saved scan. Entries keep their index.
+    /// Throws <see cref="InvalidDataException"/> when the file is damaged or not a saved scan, and
+    /// <see cref="IOException"/> when it needs more memory than the device has. Entries keep their index.
     /// </summary>
     public static Task<ScanResult> LoadAsync(Stream input, CancellationToken cancel) =>
         Task.Run(() => ScanFile.Load(input, cancel), cancel);
@@ -42,7 +43,8 @@ public sealed record ScanChange(string Path, bool IsFolder, ChangeKind Kind, lon
 
 /// <param name="Changes">Biggest difference first.</param>
 /// <param name="NotCompared">
-/// Folders whose content is unknown in at least one scan, so anything can have changed there. An empty path is the root.
+/// Folders and files whose content or details are unknown in at least one scan, so anything can have changed there.
+/// An empty path is the root.
 /// </param>
 public sealed record ComparisonResult(IReadOnlyList<ScanChange> Changes, IReadOnlyList<string> NotCompared);
 
@@ -62,6 +64,7 @@ public static class ScanComparison
         // folders in both scans, parents first
         var folders = new List<(int Old, int New, int Parent)> { (FileTree.Root, FileTree.Root, -1) };
         var unknown = new HashSet<int>();
+        var notCompared = new HashSet<string>();
         for (var at = 0; at < folders.Count; at++)
         {
             cancel.ThrowIfCancellationRequested();
@@ -87,9 +90,19 @@ public static class ScanComparison
 
                 missing.Remove(newer.Name(index));
                 if (newer.IsFolder(index))
+                {
                     folders.Add((before, index, at));
+                }
+                else if (!HasDetails(older, before) || !HasDetails(newer, index))
+                {
+                    notCompared.Add(PathOf(newer, index));
+                    if (older.Size(before) != newer.Size(index))
+                        unknown.Add(at);
+                }
                 else
+                {
                     AddIfResized(before, index);
+                }
             }
 
             foreach (var index in missing.Values)
@@ -109,8 +122,9 @@ public static class ScanComparison
             var bySize = Math.Abs(b.Difference).CompareTo(Math.Abs(a.Difference));
             return bySize != 0 ? bySize : string.CompareOrdinal(a.Path, b.Path);
         });
-        return new ComparisonResult(
-            changes, [.. UnknownFolders(older, cancel).Union(UnknownFolders(newer, cancel)).Order(StringComparer.Ordinal)]);
+        notCompared.UnionWith(UnknownFolders(older, cancel));
+        notCompared.UnionWith(UnknownFolders(newer, cancel));
+        return new ComparisonResult(changes, [.. notCompared.Order(StringComparer.Ordinal)]);
 
         void AddIfResized(int before, int now)
         {
@@ -120,6 +134,9 @@ public static class ScanComparison
                     PathOf(newer, now), newer.IsFolder(now), newSize > oldSize ? ChangeKind.Grown : ChangeKind.Shrunk, oldSize, newSize));
         }
     }
+
+    // listers report files whose details they can't read without a size and a date
+    private static bool HasDetails(FileTree tree, int file) => tree.Size(file) != 0 || tree.Modified(file) is not null;
 
     private static IEnumerable<string> UnknownFolders(FileTree tree, CancellationToken cancel)
     {
