@@ -62,5 +62,5 @@ public static class Scanner
     /// </summary>
     public static Task<ScanResult> ScanAsync(
         ScanRequest request, IProgress<ScanProgress>? progress, CancellationToken cancel) =>
-        Task.Run(() => new ScanRun(request, progress, cancel).RunAsync(), CancellationToken.None);
+        Workers.Start(() => new ScanRun(request, progress, cancel).Run());
 }
