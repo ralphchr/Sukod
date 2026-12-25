@@ -11,16 +11,19 @@ namespace Sukod.UI.Controls;
 /// <summary>Theme colours for file categories in charts. The name of the category is always shown too.</summary>
 public static class ChartColours
 {
-    /// <summary>Keys of a fill and of a text colour that is readable on it.</summary>
+    /// <summary>
+    /// Keys of a fill and of a text colour that is readable on it. Of all theme colours, these nine are the easiest to
+    /// tell apart in both themes, also for people who see red and green alike.
+    /// </summary>
     public static (string Fill, string Text) For(FileCategory? category) => category switch
     {
         FileCategory.Pictures => ("VioletDeep", "OnField"),
         FileCategory.Videos => ("EmberDeep", "OnField"),
         FileCategory.Audio => ("EmberGlow", "OnLime"),
         FileCategory.Documents => ("BlueDeep", "OnField"),
-        FileCategory.Archives => ("TealDeep", "OnField"),
-        FileCategory.Apps => ("BlueHaze", "OnLime"),
-        FileCategory.Code => ("TealGlow", "OnLime"),
+        FileCategory.Archives => ("TealDrift", "OnField"),
+        FileCategory.Apps => ("VioletGlow", "OnLime"),
+        FileCategory.Code => ("BlueGlow", "OnLime"),
         FileCategory.System => ("InkSoft", "Canvas"),
         _ => ("Track", "Ink"),
     };
