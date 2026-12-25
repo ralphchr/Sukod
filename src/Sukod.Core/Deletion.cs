@@ -9,6 +9,8 @@ public enum DeletionBlock
     /// <summary>Page, hibernation or swap file.</summary>
     MemoryFile,
     ViewOnly,
+    /// <summary>The scan doesn't know everything inside this folder, so the user can't be told what would be lost.</summary>
+    UnknownContent,
     /// <summary>Deleting it would leave no copy of a duplicate.</summary>
     LastCopy,
 }
@@ -27,7 +29,9 @@ public sealed record DeletionPlan(
     long TotalSize,
     int HiddenOrSystemFiles);
 
-public sealed record DeletionReport(IReadOnlyList<int> Deleted, IReadOnlyList<ScanIssue> Failed, long FreedSize);
+/// <param name="Deleted">Everything that is gone, also when its folder could only be deleted in part.</param>
+/// <param name="Cancelled">Stopped by the user between two items. What was deleted before that is in <paramref name="Deleted"/>.</param>
+public sealed record DeletionReport(IReadOnlyList<int> Deleted, IReadOnlyList<ScanIssue> Failed, long FreedSize, bool Cancelled);
 
 public static class Deletion
 {
@@ -41,9 +45,10 @@ public static class Deletion
         throw new NotImplementedException();
 
     /// <summary>
-    /// Deletes the plan's items and takes them out of the tree. Items whose size or date changed since the scan
-    /// are not deleted, and duplicates are compared again first. Without <paramref name="allowPermanent"/>,
-    /// items that can't be recycled are reported as failed.
+    /// Deletes the plan's items and takes them out of the tree. Right before each item, it is read again: an item that
+    /// changed since the scan is not deleted, nor is a folder with anything new or changed inside at any depth.
+    /// Duplicates are compared again too. Folders that can't be recycled are deleted entry by entry, only what the
+    /// scan knows. Without <paramref name="allowPermanent"/>, items that can't be recycled are reported as failed.
     /// </summary>
     public static Task<DeletionReport> ExecuteAsync(
         FileTree tree, DeletionPlan plan, IPlatform platform, IFileLister reader, bool allowPermanent,

@@ -100,6 +100,7 @@ public interface IPlatform
 /// Failures: <see cref="UnauthorizedAccessException"/> when access is denied, <see cref="FileNotFoundException"/> or
 /// <see cref="DirectoryNotFoundException"/> when it is gone, <see cref="IOException"/> with HResult 0x80070020 when
 /// it is in use, and any other <see cref="IOException"/> for read errors. The message is the system's own text.
+/// Paths are exact. Windows would silently turn "file." into "file", so use the \\?\ form or fail.
 /// </remarks>
 public interface IFileLister
 {
@@ -120,14 +121,20 @@ public interface IFileLister
     Stream OpenRead(string path);
 }
 
+/// <remarks>Paths are exact, as in <see cref="IFileLister"/>. Fail when a path could mean another file.</remarks>
 public interface IFileRemover
 {
     /// <summary>False when the item would be deleted for good, for example on Android or on some USB drives.</summary>
     bool CanRecycle(string path);
 
     /// <summary>
-    /// Deletes a file or folder. Links are removed without touching their target.
-    /// Throws when it fails, and also when <paramref name="permanent"/> is false but the item can't be recycled.
+    /// Moves a file or a whole folder to the Recycle Bin. Throws when it can't be recycled, and never deletes instead.
     /// </summary>
-    void Remove(string path, bool permanent);
+    void Recycle(string path);
+
+    /// <summary>
+    /// Deletes one file, one link (never its target) or one empty folder for good. Throws when a folder isn't empty,
+    /// so nothing unseen can be deleted along with it.
+    /// </summary>
+    void DeletePermanently(string path);
 }
