@@ -336,7 +336,7 @@ public class DeletionTests
             DuplicateGroup[] groups = [Group(tree, @"a\copy", "kept")];
             var plan = Deletion.Plan(tree, [Find(tree, "a")], disk, groups);
             var listed = 0;
-            disk.BeforeList = _ =>
+            disk.BeforeRead = _ =>
             {
                 if (++listed == moment)
                     cancel.Cancel();
@@ -360,7 +360,7 @@ public class DeletionTests
         var tree = await _disk.Scan();
         DuplicateGroup[] groups = [Group(tree, "copy", @"b\kept")];
         var plan = Deletion.Plan(tree, [Find(tree, "copy")], _disk, groups);
-        _disk.BeforeDelete = _ => _disk.BeforeList = name =>
+        _disk.BeforeDelete = _ => _disk.BeforeRead = name =>
         {
             if (name == "b")
                 throw new IOException("The drive is gone.");
@@ -370,6 +370,48 @@ public class DeletionTests
 
         Assert.Equal(["copy"], Names(tree, report.Deleted));
         Assert.Equal(@"X:\data\b\kept", Assert.Single(report.Failed).Path);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_item_that_cannot_be_checked_after_an_error_is_not_reported_as_gone(bool readable)
+    {
+        _disk.File(@"a\file");
+        var tree = await _disk.Scan();
+        _disk.BeforeDelete = name =>
+        {
+            _disk.Lose(name);
+            if (!readable)
+                _disk.BeforeRead = _ => throw new UnauthorizedAccessException("No access.");
+            throw new IOException("The drive had a problem.");
+        };
+
+        var report = await Execute(tree, Plan(tree, @"a\file"));
+
+        Assert.Equal(readable ? [@"a\file"] : [], Names(tree, report.Deleted));
+        Assert.Equal(readable ? [] : ["The drive had a problem."], report.Failed.Select(issue => issue.Detail));
+        Assert.Equal(readable, tree.Has(Find(tree, @"a\file"), EntryFlags.Removed));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Deleting_files_does_not_list_their_folders(bool recycle)
+    {
+        _disk.File(@"large\copy", "same", id: 1);
+        _disk.File(@"large\kept", "same", id: 2);
+        if (!recycle)
+            _disk.NotRecyclable.Add(@"large\copy");
+        var tree = await _disk.Scan();
+        DuplicateGroup[] groups = [Group(tree, @"large\copy", @"large\kept")];
+        var plan = Deletion.Plan(tree, [Find(tree, @"large\copy")], _disk, groups);
+        _disk.Listed.Clear();
+
+        var report = await Execute(tree, plan, allowPermanent: true, duplicates: groups);
+
+        Assert.Single(report.Deleted);
+        Assert.Empty(_disk.Listed);
     }
 
     [Fact]

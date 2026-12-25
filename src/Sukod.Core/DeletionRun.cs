@@ -69,7 +69,7 @@ internal sealed class DeletionRun(
 
         // comparing content can take long, so it comes before the last look at everything
         FindKeptCopies(item);
-        var expected = Expect(item, List(tree.Parent(item), cancel));
+        var expected = Expect(item);
         var folders = KnownFolders(item);
         foreach (var folder in folders)
             CheckContent(folder);
@@ -109,14 +109,9 @@ internal sealed class DeletionRun(
 
     private bool IsRealFolder(int index) => (tree.Flags(index) & Kind) == EntryFlags.Folder;
 
-    /// <remarks>
-    /// shortcut: checking one file lists its whole folder, which is slow for thousands of files picked from one huge
-    /// folder; a way to read a single entry in <see cref="IFileLister"/> would fix that.
-    /// </remarks>
     private Dictionary<string, NewEntry> List(int folder, CancellationToken token)
     {
-        if (!_rules.IsInPlace(folder))
-            throw new IOException($"{tree.FullPath(folder)} was replaced by a link since the scan.");
+        CheckInPlace(folder);
         var path = tree.FullPath(folder);
         var entries = new List<NewEntry>();
         var issues = new List<ScanIssue>();
@@ -126,10 +121,26 @@ internal sealed class DeletionRun(
         return entries.ToDictionary(entry => entry.Name, StringComparer.Ordinal);
     }
 
-    /// <summary>The entry as the scan saw it, with its file id from now. Throws when it is gone or changed.</summary>
-    private NewEntry Expect(int index, Dictionary<string, NewEntry> found)
+    /// <summary>The entry as it is now, or null when it is gone. Throws when that can't be checked.</summary>
+    private NewEntry? Read(int index, CancellationToken token)
     {
-        if (!found.TryGetValue(tree.Name(index), out var now))
+        var folder = tree.Parent(index);
+        CheckInPlace(folder);
+        return reader.Read(tree.FullPath(folder), tree.Name(index), token);
+    }
+
+    private void CheckInPlace(int folder)
+    {
+        if (!_rules.IsInPlace(folder))
+            throw new IOException($"{tree.FullPath(folder)} was replaced by a link since the scan.");
+    }
+
+    private NewEntry Expect(int index) => Expect(index, Read(index, cancel));
+
+    /// <summary>The entry as the scan saw it, with its file id from now. Throws when it is gone or changed.</summary>
+    private NewEntry Expect(int index, NewEntry? current)
+    {
+        if (current is not { } now)
             throw new FileNotFoundException($"{tree.FullPath(index)} is no longer there.");
 
         // a folder's own date changes whenever something in it is deleted
@@ -147,8 +158,7 @@ internal sealed class DeletionRun(
         var found = List(folder, cancel);
         foreach (var child in Remaining(folder))
         {
-            Expect(child, found);
-            found.Remove(tree.Name(child));
+            Expect(child, found.Remove(tree.Name(child), out var now) ? now : null);
         }
 
         if (found.Count > 0)
@@ -168,7 +178,7 @@ internal sealed class DeletionRun(
     private void Recycle(int item, string path, List<int> folders)
     {
         foreach (var copy in _keptCopies.Values.Distinct())
-            Expect(copy, List(tree.Parent(copy), cancel));
+            Expect(copy);
         Exception? error = null;
         try
         {
@@ -189,7 +199,7 @@ internal sealed class DeletionRun(
     private List<int> FindGone(int item, List<int> folders, bool ifUnknown)
     {
         var gone = new HashSet<int>();
-        if (IsGone(item, TryList(tree.Parent(item)), ifUnknown))
+        if (IsGone(item) ?? ifUnknown)
             return [item];
         foreach (var folder in folders)
         {
@@ -197,25 +207,32 @@ internal sealed class DeletionRun(
                 gone.Add(folder);
             if (gone.Contains(folder))
                 continue;
-            var found = TryList(folder);
-            foreach (var child in Remaining(folder))
-            {
-                if (IsGone(child, found, false))
-                    gone.Add(child);
-            }
+            if (TryList(folder) is { } found)
+                gone.UnionWith(Remaining(folder).Where(child => !found.ContainsKey(tree.Name(child))));
         }
 
         return gone.Where(index => !gone.Contains(tree.Parent(index))).ToList();
     }
 
-    private bool IsGone(int index, Dictionary<string, NewEntry>? found, bool ifUnknown) =>
-        found is null ? ifUnknown : !found.ContainsKey(tree.Name(index));
+    // the report has to be right also after a cancel, so these two can't be cancelled
+
+    /// <summary>Null when it can't be checked.</summary>
+    private bool? IsGone(int index)
+    {
+        try
+        {
+            return Read(index, CancellationToken.None) is null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
 
     private Dictionary<string, NewEntry>? TryList(int folder)
     {
         try
         {
-            // the report has to be right also after a cancel
             return List(folder, CancellationToken.None);
         }
         catch (Exception)
@@ -244,7 +261,7 @@ internal sealed class DeletionRun(
 
                 try
                 {
-                    DeleteForGood(child, Expect(child, found));
+                    DeleteForGood(child, Expect(child, found.TryGetValue(tree.Name(child), out var now) ? now : null));
                 }
                 catch (Exception ex) when (!IsCancel(ex))
                 {
@@ -270,7 +287,7 @@ internal sealed class DeletionRun(
     private void DeleteForGood(int index, in NewEntry expected)
     {
         if (_keptCopies.TryGetValue(index, out var copy))
-            Expect(copy, List(tree.Parent(copy), cancel));
+            Expect(copy);
         platform.Remover.DeletePermanently(tree.FullPath(index), expected);
         Count(index, recycled: false);
     }
@@ -287,13 +304,12 @@ internal sealed class DeletionRun(
         if (_groups.Count == 0)
             return;
 
-        var listed = new Dictionary<int, Dictionary<string, NewEntry>>();
         var unproven = new HashSet<DuplicateGroup>(ReferenceEqualityComparer.Instance);
         foreach (var file in tree.IsFolder(item) ? tree.Descendants(item) : [item])
         {
             if (!_groups.TryGetValue(file, out var group))
                 continue;
-            var id = Now(file).FileId;
+            var id = Expect(file).FileId;
             var hash = Hash(file);
             // one file can show up under two paths, and then deleting one deletes "both"
             var copies = group.Files.Where(IsKept).Select(copy => (Index: copy, Id: IdIfSame(copy, hash)))
@@ -307,20 +323,12 @@ internal sealed class DeletionRun(
             _keptCopies[file] = copies[Math.Max(proven, 0)].Index;
         }
 
-        NewEntry Now(int file)
-        {
-            var parent = tree.Parent(file);
-            if (!listed.TryGetValue(parent, out var found))
-                listed[parent] = found = List(parent, cancel);
-            return Expect(file, found);
-        }
-
         // the file id, or null when this isn't an unchanged, identical copy
         UInt128? IdIfSame(int copy, ContentHash hash)
         {
             try
             {
-                var id = Now(copy).FileId;
+                var id = Expect(copy).FileId;
                 if (!_keptHashes.TryGetValue(copy, out var known))
                     _keptHashes[copy] = known = Hash(copy);
                 return known == hash ? id : null;
@@ -334,10 +342,10 @@ internal sealed class DeletionRun(
 
     private void CheckStillThere(int copy)
     {
-        var found = TryList(tree.Parent(copy));
-        if (found is null)
+        var gone = IsGone(copy);
+        if (gone is null)
             Fail(copy, new IOException("This copy was kept, but it can't be checked whether it is still there."));
-        if (!IsGone(copy, found, false))
+        if (gone is not true)
             return;
         Fail(copy, new FileNotFoundException("It went together with its duplicate, so both were the same file."));
         tree.Remove(copy);
