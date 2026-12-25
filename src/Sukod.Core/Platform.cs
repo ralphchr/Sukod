@@ -96,6 +96,11 @@ public interface IPlatform
 }
 
 /// <summary>Reads folders and files. Must be safe to use from many threads.</summary>
+/// <remarks>
+/// Failures: <see cref="UnauthorizedAccessException"/> when access is denied, <see cref="FileNotFoundException"/> or
+/// <see cref="DirectoryNotFoundException"/> when it is gone, <see cref="IOException"/> with HResult 0x80070020 when
+/// it is in use, and any other <see cref="IOException"/> for read errors. The message is the system's own text.
+/// </remarks>
 public interface IFileLister
 {
     /// <summary>False when <see cref="NewEntry.Allocated"/> only repeats the logical size.</summary>
@@ -105,6 +110,8 @@ public interface IFileLister
     /// Appends every entry directly inside a folder, hidden and system ones included.
     /// Throws when the folder can't be read; entries added before that are kept.
     /// Problems with single entries go to <paramref name="issues"/> and the entry is still added.
+    /// An issue whose path is <paramref name="folder"/> itself means the list may be incomplete although
+    /// nothing was thrown, for example when Android hides the content of a private folder.
     /// Checks <paramref name="cancel"/> often enough to stop within a second in huge folders.
     /// </summary>
     void List(string folder, List<NewEntry> entries, List<ScanIssue> issues, CancellationToken cancel);
