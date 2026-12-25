@@ -4,7 +4,7 @@ using Sukod.Core;
 namespace Sukod.UI.Pages;
 
 /// <summary>A row with a bar: a category or a folder.</summary>
-public sealed record ShareRow(string Name, string Details, long Size, double Share, double Bar)
+public sealed record ShareRow(string Name, string Details, long Size, double Share)
 {
     public string ShareText => Texts.Percent(Share);
 
@@ -78,7 +78,7 @@ public sealed class OverviewPage : Page
     {
         { Cancelled: true } => "Not known, because the scan was cancelled",
         { HasSizeOnDisk: false } => "Not known, because this access can't tell sizes on disk",
-        { IsLimited: true } => "Used on the drive but not found. Most of it is in folders that need more access.",
+        { IsLimited: true } => "Used on the drive but not found. A scan with more access can show more of it.",
         _ => "Used on the drive but not found. File system data, snapshots and files that changed during the scan end up here.",
     };
 
@@ -165,14 +165,12 @@ public sealed class OverviewPage : Page
 
         _hiddenSize = Total - plain.Sum(row => row.Size);
         _hiddenFiles = tree.FileCount(FileTree.Root) - plain.Sum(row => row.Files);
-        Attributes = attributes.Where(row => row.Files > 0).Select(row => Row(row.Label, row.Files, row.Size, Total)).ToList();
-        Types = types.Take(Rows).Select(row => Row(row.Label, row.Files, row.Size, types[0].Size)).ToList();
-        LargestFolders = folders.Select(index => Row(
-            tree.Name(index), tree.FileCount(index), tree.Size(index), tree.Size(folders[0]))).ToList();
+        Attributes = attributes.Where(row => row.Files > 0).Select(row => Row(row.Label, Texts.Items(row.Files), row.Size)).ToList();
+        Types = types.Take(Rows).Select(row => Row(row.Label, Texts.Files(row.Files), row.Size)).ToList();
+        LargestFolders = folders.Select(index => Row(tree.Name(index), Texts.Files(tree.FileCount(index)), tree.Size(index))).ToList();
         _isLoaded = true;
         Changed("");
     }
 
-    private ShareRow Row(string name, long files, long size, long longest) =>
-        new(name, Texts.Files(files), size, Texts.Share(size, Total), Texts.Share(size, longest));
+    private ShareRow Row(string name, string details, long size) => new(name, details, size, Texts.Share(size, Total));
 }

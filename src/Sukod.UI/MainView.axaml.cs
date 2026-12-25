@@ -32,6 +32,7 @@ public partial class MainView : UserControl
         GlassSpeed.Measured += UpdateEffects;
         _shell.Settings.PropertyChanged += SettingsChanged;
         _shell.PropertyChanged += ShellChanged;
+        _shell.CloseRequested += CloseWindow;
         if (Application.Current?.TryGetFeature<IActivatableLifetime>() is { } lifetime)
             lifetime.Activated += Activated;
         var top = TopLevel.GetTopLevel(this)!;
@@ -49,6 +50,7 @@ public partial class MainView : UserControl
         GlassSpeed.Measured -= UpdateEffects;
         _shell.Settings.PropertyChanged -= SettingsChanged;
         _shell.PropertyChanged -= ShellChanged;
+        _shell.CloseRequested -= CloseWindow;
         if (Application.Current?.TryGetFeature<IActivatableLifetime>() is { } lifetime)
             lifetime.Activated -= Activated;
         if (e.RootVisual is TopLevel top)
@@ -66,6 +68,8 @@ public partial class MainView : UserControl
     private void BackRequested(object? sender, RoutedEventArgs e) => e.Handled = _shell.Back();
 
     private void Activated(object? sender, ActivatedEventArgs e) => _ = _shell.Start.ResumedAsync();
+
+    private void CloseWindow() => (TopLevel.GetTopLevel(this) as Window)?.Close();
 
     private void SettingsChanged(object? sender, PropertyChangedEventArgs e) => UpdateEffects();
 

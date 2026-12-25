@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:c="using:Sukod.UI.Controls"
+             xmlns:core="using:Sukod.Core"
              xmlns:p="using:Sukod.UI.Pages"
              x:Class="Sukod.UI.Pages.StartView" x:DataType="p:StartPage" Classes="page">
   <UserControl.DataTemplates>
@@ -20,7 +21,7 @@
           </StackPanel>
           <c:TickMeter Height="48" Value="{Binding Share}" IsVisible="{Binding HasUsage}" />
           <DockPanel>
-            <Button DockPanel.Dock="Right" Classes="light" Content="Scan" Command="{Binding Scan}"
+            <Button DockPanel.Dock="Right" Classes="light" Content="Scan" Command="{Binding Scan}" IsVisible="{Binding CanScan}"
                     AutomationProperties.Name="{Binding ScanLabel}" />
             <StackPanel VerticalAlignment="Center">
               <TextBlock Classes="strong" Text="{Binding FreeText}" />
@@ -40,7 +41,7 @@
               <Run Text="{Binding FreeText, Mode=OneWay}" /><Run Text=", " /><Run Text="{Binding ShareText, Mode=OneWay}" />
             </TextBlock>
           </StackPanel>
-          <Button Grid.Column="2" Classes="primary" Content="Scan" Command="{Binding Scan}"
+          <Button Grid.Column="2" Classes="primary" Content="Scan" Command="{Binding Scan}" IsVisible="{Binding CanScan}"
                   AutomationProperties.Name="{Binding ScanLabel}" />
           <c:TickMeter Grid.Row="1" Grid.ColumnSpan="3" Height="24" Value="{Binding Share}" IsVisible="{Binding HasUsage}" />
         </Grid>
@@ -51,7 +52,7 @@
   <ScrollViewer>
     <StackPanel Classes="body" Spacing="24">
       <DockPanel>
-        <Button DockPanel.Dock="Right" Command="{Binding PickFolder}">
+        <Button DockPanel.Dock="Right" Command="{Binding PickFolder}" IsVisible="{Binding CanScan}">
           <StackPanel Orientation="Horizontal" Spacing="8">
             <c:Icon Data="{StaticResource IconFolder}" />
             <TextBlock Text="Choose a folder" VerticalAlignment="Center" />
@@ -59,6 +60,15 @@
         </Button>
         <TextBlock Classes="heading wrap" Text="Choose what to scan" VerticalAlignment="Center" />
       </DockPanel>
+
+      <Border Classes="card" DataContext="{Binding Missing}" IsVisible="{Binding Converter={x:Static ObjectConverters.IsNotNull}}" x:DataType="core:AccessModeInfo">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="title wrap" Text="{Binding Name, StringFormat='Sukod needs this first: {0}'}" />
+          <TextBlock Classes="soft wrap" Text="{Binding Explanation}" />
+          <TextBlock Classes="soft wrap" Text="Until then nothing can be scanned." />
+          <Button Classes="primary" Margin="0,8,0,0" Content="Allow access" Command="{Binding $parent[p:StartView].((p:StartPage)DataContext).Allow}" />
+        </StackPanel>
+      </Border>
 
       <c:TilePanel>
         <ItemsControl c:TilePanel.Span="7" ItemsSource="{Binding Locations}">

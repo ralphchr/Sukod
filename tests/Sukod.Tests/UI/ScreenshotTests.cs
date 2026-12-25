@@ -36,6 +36,8 @@ public class ScreenshotTests
 
         overview.ShowIssues();
         screen.Capture("issues" + suffix);
+        Assert.IsType<IssuesPage>(shell.Page);
+        Assert.Equal("Overview", shell.CurrentTab?.Name);
 
         await overview.Save();
         shell.Show(shell.Start);

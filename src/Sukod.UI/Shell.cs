@@ -11,6 +11,7 @@ public sealed record Tab(string Name, string Icon, Page Page);
 public sealed class Shell : Observable
 {
     private readonly Stack<Page> _history = new();
+    private ScanningPage? _scanning;
     private Page _page;
     private OpenScan? _scan;
     private Dialog? _dialog;
@@ -41,14 +42,14 @@ public sealed class Shell : Observable
 
     public Page Page => _page;
 
-    /// <summary>The tab of the current page, or null on pages without one.</summary>
+    /// <summary>The tab of the current page, or the one it was opened from.</summary>
     public Tab? CurrentTab
     {
-        get => Tabs.FirstOrDefault(tab => tab.Page == _page);
+        get => Tabs.FirstOrDefault(tab => tab.Page == (_history.LastOrDefault() ?? _page)) ?? Tabs[0];
         set
         {
-            if (value is not null && value.Page != _page)
-                Show(value.Page);
+            if (value is not null && value != CurrentTab)
+                Show(value.Page == Start ? Home : value.Page);
         }
     }
 
@@ -66,14 +67,23 @@ public sealed class Shell : Observable
         set => Set(ref _notice, value);
     }
 
-    /// <summary>Access of the scan on screen, or the one the next scan will use.</summary>
-    public string AccessText => ModeName(_page is ScanningPage scanning ? scanning.Mode : _scan?.Result.Mode ?? Start.Mode);
+    /// <summary>Access of the scan on screen, or what the app has right now.</summary>
+    public string AccessText => (ShownScan?.Result.Mode ?? _scanning?.Mode ?? Start.Granted) is { } mode ? ModeName(mode) : "No file access";
 
-    public bool IsLimited => _page is not ScanningPage && _scan is { Result.IsLimited: true };
+    public bool IsLimited => ShownScan is { Result.IsLimited: true };
 
-    public bool IsCancelled => _page is not ScanningPage && _scan is { Result.Cancelled: true };
+    public bool IsCancelled => ShownScan is { Result.Cancelled: true };
 
-    public bool CanGoBack => _history.Count > 0;
+    /// <summary>Raised when another copy of the app takes over.</summary>
+    public event Action? CloseRequested;
+
+    /// <summary>The scan the current page is about.</summary>
+    private OpenScan? ShownScan => CurrentTab == Tabs[0] ? null : _scan;
+
+    /// <summary>The first tab shows the running scan while there is one.</summary>
+    private Page Home => _scanning ?? (Page)Start;
+
+    public void Close() => CloseRequested?.Invoke();
 
     public string ModeName(AccessMode mode) =>
         Start.Modes.FirstOrDefault(item => item.Info.Mode == mode)?.Info.Name ?? Texts.Mode(mode);
@@ -107,8 +117,8 @@ public sealed class Shell : Observable
             scanning.Cancel();
         else if (_history.TryPop(out var previous))
             SetPage(previous);
-        else if (_page != Start)
-            Show(Start);
+        else if (_page != Home)
+            Show(Home);
         else
             return false;
         return true;
@@ -127,14 +137,17 @@ public sealed class Shell : Observable
     public async Task ScanAsync(string path, string name, AccessMode mode)
     {
         Notice = null;
-        var page = new ScanningPage(this, path, name, mode);
+        var page = _scanning = new ScanningPage(this, path, name, mode);
         Show(page);
         try
         {
-            Use(new OpenScan(await page.RunAsync(), name));
+            var result = await page.RunAsync();
+            _scanning = null;
+            Use(new OpenScan(result, name));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
+            _scanning = null;
             Show(Start);
             Notice = new Notice($"{name} couldn't be scanned. {e.Message}");
         }
@@ -168,7 +181,6 @@ public sealed class Shell : Observable
         page.Shown();
         Changed(nameof(Page));
         Changed(nameof(CurrentTab));
-        Changed(nameof(CanGoBack));
         AccessChanged();
     }
 }

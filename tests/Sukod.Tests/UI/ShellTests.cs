@@ -21,6 +21,7 @@ public sealed class ShellTests : IDisposable
     {
         await Start.RefreshAsync();
         Assert.Equal(AccessMode.Full, Start.Mode);
+        Assert.Equal("Standard access", _shell.AccessText);
 
         await Start.Locations[0].Scan();
 
@@ -46,18 +47,55 @@ public sealed class ShellTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Nothing_can_be_scanned_until_file_access_is_allowed()
+    {
+        _platform.Modes = [new(AccessMode.Standard, "All files access", AccessState.NeedsApproval, "")];
+        _platform.Answer = AccessRequestResult.SettingsOpened;
+        await Start.RefreshAsync();
+        Assert.False(Start.Locations[0].CanScan);
+        Assert.Equal("No file access", _shell.AccessText);
+
+        await Start.Locations[0].Scan();
+        Assert.Empty(_platform.Requests);
+        Assert.Same(Start, _shell.Page);
+
+        await Start.Allow();
+        Assert.Equal([AccessMode.Standard], _platform.Requests);
+        Assert.NotNull(Start.Missing);
+
+        _platform.Modes = [new(AccessMode.Standard, "All files access", AccessState.Granted, "")];
+        await Start.ResumedAsync();
+        Assert.Null(Start.Missing);
+        await Start.Locations[0].Scan();
+        Assert.NotNull(_shell.Scan);
+    }
+
+    [AvaloniaFact]
     public async Task Scan_waits_for_the_system_settings_and_then_starts_by_itself()
     {
-        _platform.Modes = [new(AccessMode.Standard, "All files", AccessState.NeedsApproval, "")];
         _platform.Answer = AccessRequestResult.SettingsOpened;
         await Start.RefreshAsync();
         await Start.Locations[0].Scan();
         Assert.Null(_shell.Scan);
 
-        _platform.Modes = [new(AccessMode.Standard, "All files", AccessState.Granted, "")];
+        _platform.Modes = [_platform.Modes[0], _platform.Modes[1] with { State = AccessState.Granted }];
         await Start.ResumedAsync();
 
-        Assert.NotNull(_shell.Scan);
+        Assert.Equal(AccessMode.Full, _shell.Scan!.Result.Mode);
+    }
+
+    [AvaloniaFact]
+    public async Task Window_closes_when_a_copy_with_more_access_starts()
+    {
+        _platform.Answer = AccessRequestResult.Restarting;
+        var closed = false;
+        _shell.CloseRequested += () => closed = true;
+        await Start.RefreshAsync();
+
+        await Start.Locations[0].Scan();
+
+        Assert.True(closed);
+        Assert.Null(_shell.Scan);
     }
 
     [AvaloniaFact]
@@ -90,7 +128,10 @@ public sealed class ShellTests : IDisposable
         var shell = new Shell(platform);
 
         var scan = shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);
-        Assert.IsType<ScanningPage>(shell.Page);
+        var scanning = Assert.IsType<ScanningPage>(shell.Page);
+        shell.OpenSettings();
+        Assert.True(shell.Back());
+        Assert.Same(scanning, shell.Page);
         await Task.Delay(100);
         Assert.True(shell.Back());
         await scan;

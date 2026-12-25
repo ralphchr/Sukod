@@ -24,6 +24,18 @@ public sealed class StartPage(Shell shell) : Page(shell)
 
     public AccessMode Mode => _selectedMode?.Info.Mode ?? AccessMode.Standard;
 
+    /// <summary>The widest access the app has right now, or null when it can't read files at all.</summary>
+    public AccessMode? Granted => BestGranted()?.Info.Mode;
+
+    /// <summary>
+    /// Without any access Android still lists folders but leaves out every file without an error, so a scan would look
+    /// complete and empty. No scan is offered until access is there.
+    /// </summary>
+    public bool CanScan => _modes.Any(mode => mode.Info is { Mode: AccessMode.Standard, State: AccessState.Granted });
+
+    /// <summary>The access that has to be allowed first.</summary>
+    public AccessModeInfo? Missing => _modes.FirstOrDefault(mode => mode.Info is { Mode: AccessMode.Standard, State: AccessState.NeedsApproval })?.Info;
+
     public override void Shown() => _ = RefreshAsync();
 
     /// <summary>Reads modes, locations and saved scans again.</summary>
@@ -68,28 +80,38 @@ public sealed class StartPage(Shell shell) : Page(shell)
         Select(mode);
     }
 
+    /// <summary>Asks for the access without which nothing can be scanned.</summary>
+    public async Task Allow()
+    {
+        if (Missing is not { } missing)
+            return;
+        var answer = await Shell.Platform.RequestAccessAsync(missing.Mode, null);
+        await RefreshAsync();
+        if (answer == AccessRequestResult.Restarting)
+            Shell.Close();
+        else if (answer == AccessRequestResult.Declined)
+            Shell.Notice = new Notice("Access is still off. Sukod can't scan without it.");
+    }
+
     /// <summary>Asks for the chosen access if needed. When it is declined, the scan still runs with what is allowed.</summary>
     public async Task ScanAsync(string path, string name)
     {
-        if (_selectedMode is not { } chosen)
+        if (!CanScan || _selectedMode is not { } chosen)
             return;
         if (chosen.Info.State == AccessState.NeedsApproval)
         {
             switch (await Shell.Platform.RequestAccessAsync(chosen.Info.Mode, path))
             {
                 case AccessRequestResult.Restarting:
-                    Shell.Notice = new Notice("Sukod starts again with more access.");
+                    Shell.Close();
                     return;
                 case AccessRequestResult.SettingsOpened:
                     _waiting = (path, name);
                     Shell.Notice = new Notice("Turn on access for Sukod, then come back. The scan starts by itself.");
                     return;
-                case AccessRequestResult.Declined when BestGranted() is { } granted:
-                    chosen = granted;
-                    break;
                 case AccessRequestResult.Declined:
-                    Shell.Notice = new Notice("Sukod can't read any files without this access.");
-                    return;
+                    chosen = BestGranted()!;
+                    break;
             }
         }
 
@@ -212,6 +234,8 @@ public class LocationItem(StartPage page, ScanLocation place)
     };
 
     public bool HasUsage => Place.Usage is not null;
+
+    public bool CanScan => page.CanScan;
 
     public long Used => Place.Usage?.Used ?? 0;
 

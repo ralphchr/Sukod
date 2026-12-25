@@ -17,7 +17,11 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             desktop.MainWindow = new MainWindow();
         else if (ApplicationLifetime is IActivityApplicationLifetime activity)
-            activity.MainViewFactory = () => new MainView();
+        {
+            // Android can throw the view away at any time, the scan has to survive that
+            var shell = new Shell(Platform);
+            activity.MainViewFactory = () => new MainView(shell);
+        }
 
         base.OnFrameworkInitializationCompleted();
     }

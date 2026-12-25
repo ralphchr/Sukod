@@ -11,7 +11,7 @@
         </TextBlock>
         <TextBlock Grid.Column="1" Classes="strong" Text="{Binding SizeText}" />
         <TextBlock Grid.Column="2" Classes="soft" Text="{Binding ShareText}" TextAlignment="Right" />
-        <c:TickMeter Grid.Row="1" Grid.ColumnSpan="3" Height="10" Value="{Binding Bar}" />
+        <c:TickMeter Grid.Row="1" Grid.ColumnSpan="3" Height="10" Value="{Binding Share}" />
       </Grid>
     </DataTemplate>
   </UserControl.DataTemplates>
