@@ -440,8 +440,56 @@ public class ChartTests
         screen.Window.MouseUp(At(0.5), MouseButton.Left);
         Assert.Equal(Find(tree, "music"), chart.Folder);
         await Show(screen, chart);
-        // a single entry is a whole ring
+        // a single entry is a whole ring, and one of three quarters goes the long way round
         Assert.Equal(ChartColours.Fill(chart, FileCategory.Audio), screen.Capture()[(int)At(0.25).X, (int)At(0.25).Y]);
+        chart.Folder = Find(tree, "films");
+        await Show(screen, chart);
+        Assert.Equal(ChartColours.Fill(chart, FileCategory.Videos), screen.Capture()[(int)At(0.4).X, (int)At(0.4).Y]);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Categories_look_different_also_without_red_and_green(bool dark)
+    {
+        // Machado, Oliveira and Fernandes 2009: what is left of a colour without the red or the green cones
+        double[] everything = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+        double[] withoutRed = [0.152286, 1.052583, -0.204868, 0.114503, 0.786281, 0.099216, -0.003882, -0.048116, 1.051998];
+        double[] withoutGreen = [0.367322, 0.860646, -0.227968, 0.280085, 0.672501, 0.047413, -0.011820, 0.042940, 0.968881];
+        using var screen = new Screen(new Panel(), 100, 100, dark);
+        var fills = Enum.GetValues<FileCategory>().Select(category => (Name: category, Colour: ChartColours.Fill(screen.Window, category))).ToArray();
+
+        foreach (var (sight, least) in new[] { (everything, 0.1), (withoutRed, 0.055), (withoutGreen, 0.055) })
+        {
+            foreach (var a in fills)
+            {
+                foreach (var b in fills.Where(other => other.Name > a.Name))
+                {
+                    var distance = Math.Sqrt(Lab(a.Colour, sight).Zip(Lab(b.Colour, sight), (x, y) => (x - y) * (x - y)).Sum());
+                    Assert.True(distance >= least, $"{a.Name} and {b.Name} are only {distance:0.000} apart");
+                }
+            }
+        }
+
+        // OKLab, where equal distances look equally different
+        static double[] Lab(Color colour, double[] sight)
+        {
+            double[] light = [.. new[] { colour.R, colour.G, colour.B }.Select(Linear)];
+            var (r, g, b) = (Seen(0), Seen(3), Seen(6));
+            var l = Math.Cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+            var m = Math.Cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+            var s = Math.Cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+            return
+            [
+                0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+                1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+                0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+            ];
+
+            static double Linear(byte channel) => channel <= 10 ? channel / 255.0 / 12.92 : Math.Pow((channel / 255.0 + 0.055) / 1.055, 2.4);
+
+            double Seen(int row) => Math.Clamp(sight[row] * light[0] + sight[row + 1] * light[1] + sight[row + 2] * light[2], 0, 1);
+        }
     }
 
     [AvaloniaTheory]
