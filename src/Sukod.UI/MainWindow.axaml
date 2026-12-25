@@ -1,0 +1,7 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="using:Sukod.UI"
+        x:Class="Sukod.UI.MainWindow"
+        Title="Sukod" Width="1280" Height="820" MinWidth="900" MinHeight="600">
+  <ui:MainView />
+</Window>
