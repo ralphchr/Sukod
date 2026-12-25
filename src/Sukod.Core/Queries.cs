@@ -79,7 +79,8 @@ public static class TreeQueries
         switch (sort)
         {
             case SortBy.Name:
-                Array.Sort(Array.ConvertAll(result, tree.Name), result, StringComparer.OrdinalIgnoreCase);
+                // comparing millions of names takes many seconds on one processor
+                result = [.. result.AsParallel().WithCancellation(cancel).OrderBy(tree.Name, StringComparer.OrdinalIgnoreCase)];
                 break;
             case SortBy.Modified:
                 Array.Sort(Array.ConvertAll(result, i => tree.Modified(i) ?? default), result);
