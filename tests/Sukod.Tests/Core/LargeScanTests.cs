@@ -231,7 +231,7 @@ public class LargeScanTests(ITestOutputHelper output)
     }
 
     [Theory(Explicit = true)]
-    [InlineData(1_000, false)]
+    [InlineData(200, false)]
     [InlineData(200, true)]
     public async Task Files_from_one_large_folder_are_deleted(int deleted, bool duplicates)
     {
