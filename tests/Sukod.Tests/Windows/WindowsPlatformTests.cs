@@ -1,0 +1,109 @@
+using System.ComponentModel;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using Sukod.Core;
+using Sukod.Windows;
+
+namespace Sukod.Tests.Windows;
+
+/// <summary>Runs on its own, because the backup privilege applies to the whole process.</summary>
+[CollectionDefinition(nameof(WindowsPlatformTests), DisableParallelization = true)]
+[Collection(nameof(WindowsPlatformTests))]
+public sealed class WindowsPlatformTests : IDisposable
+{
+    private readonly WindowsPlatform _platform = new(null);
+
+    public void Dispose() => WindowsPlatform.SetBackupPrivilege(false);
+
+    [Fact]
+    public void Full_access_needs_approval_until_the_app_runs_as_administrator()
+    {
+        var modes = _platform.GetAccessModes();
+
+        Assert.Equal([AccessMode.Standard, AccessMode.Full], modes.Select(mode => mode.Mode));
+        Assert.Equal(("Limited", AccessState.Granted), (modes[0].Name, modes[0].State));
+        Assert.Equal(Environment.IsPrivilegedProcess ? AccessState.Granted : AccessState.NeedsApproval, modes[1].State);
+        if (!Environment.IsPrivilegedProcess)
+        {
+            Assert.False(WindowsPlatform.SetBackupPrivilege(true));
+            Assert.Throws<InvalidOperationException>(() => _platform.CreateLister(AccessMode.Full));
+        }
+    }
+
+    [Fact]
+    public void Full_access_reads_folders_that_deny_it()
+    {
+        Assert.SkipUnless(Environment.IsPrivilegedProcess, "Needs administrator rights.");
+        using var folder = new TestFolder();
+        folder.File("inside");
+        var info = new DirectoryInfo(folder.Path);
+        var rule = new FileSystemAccessRule(
+            new SecurityIdentifier(WellKnownSidType.WorldSid, null), FileSystemRights.ListDirectory, AccessControlType.Deny);
+        var security = info.GetAccessControl();
+        security.AddAccessRule(rule);
+        info.SetAccessControl(security);
+        try
+        {
+            var entries = new List<NewEntry>();
+            _platform.CreateLister(AccessMode.Full).List(folder.Path, entries, [], TestContext.Current.CancellationToken);
+            Assert.Equal("inside", Assert.Single(entries).Name);
+        }
+        finally
+        {
+            security.RemoveAccessRule(rule);
+            info.SetAccessControl(security);
+        }
+    }
+
+    [Theory]
+    [InlineData(@"X:\")]
+    [InlineData(@"X:\with space\and ""quote")]
+    [InlineData(null)]
+    public void The_restarted_app_gets_the_scan_path(string? path)
+    {
+        var info = WindowsPlatform.RestartInfo(path);
+
+        Assert.Equal(("runas", true), (info.Verb, info.UseShellExecute));
+        Assert.Equal(path, WindowsPlatform.FromArguments([.. info.ArgumentList]).StartupScanPath);
+    }
+
+    [Theory]
+    [InlineData(1223)] // the user clicked No
+    [InlineData(1260)] // blocked by a policy
+    public async Task A_refused_restart_is_declined(int error)
+    {
+        Assert.SkipWhen(Environment.IsPrivilegedProcess, "Never asks when it already has the rights.");
+        var platform = new WindowsPlatform(null) { Start = _ => throw new Win32Exception(error) };
+
+        Assert.Equal(AccessRequestResult.Declined, await platform.RequestAccessAsync(AccessMode.Full, null));
+    }
+
+    [Fact]
+    public void The_system_drive_is_a_location_with_its_usage()
+    {
+        var root = Path.GetPathRoot(Environment.SystemDirectory)!;
+
+        var location = Assert.Single(_platform.GetLocations(AccessMode.Standard), location => location.Path == root);
+
+        Assert.Equal(LocationKind.Drive, location.Kind);
+        Assert.EndsWith($"({root[..2]})", location.Name);
+        Assert.Equal(new DriveInfo(root).TotalSize, location.Usage!.Total);
+        Assert.InRange(location.Usage.Free, 1, location.Usage.Total - 1);
+        Assert.NotNull(_platform.GetUsage(root[..2]));
+        Assert.Null(_platform.GetUsage(Environment.SystemDirectory));
+    }
+
+    [Fact]
+    public void Protected_paths_are_on_the_real_system_drive()
+    {
+        var root = Path.GetPathRoot(Environment.SystemDirectory)!;
+        var paths = _platform.ProtectedPaths;
+
+        Assert.Contains(Path.GetDirectoryName(Environment.SystemDirectory)!, paths.Folders);
+        Assert.Contains(root + "System Volume Information", paths.Folders);
+        Assert.Contains(root + "Recovery", paths.Folders);
+        Assert.Contains(root + "pagefile.sys", paths.Files);
+        Assert.Contains(root + "bootmgr", paths.Files);
+        Assert.Contains(paths.Folders, folder => folder.EndsWith(@"\WindowsApps", StringComparison.Ordinal));
+    }
+}
