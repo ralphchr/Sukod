@@ -78,6 +78,29 @@ public class ScreenshotTests
         shell.Back();
         await deleting;
 
+        var breakdown = Assert.IsType<BreakdownPage>(shell.Tabs[3].Page);
+        shell.Scan!.LookAt(FileTree.Root);
+        shell.Show(breakdown);
+        foreach (var part in breakdown.Views)
+        {
+            breakdown.View = part;
+            await breakdown.Loaded;
+            if (breakdown.ShowsFiles)
+            {
+                screen.Settle();
+                view.GetVisualDescendants().OfType<ListBox>().Single(box => box.IsEffectivelyVisible).SelectedIndex = 1;
+            }
+
+            Capture("breakdown-" + part.Name.ToLowerInvariant());
+        }
+
+        breakdown.View = breakdown.Views[0];
+        shell.Scan.LookAt(folders.Rows[0].Index);
+        shell.Show(overview);
+        shell.Show(breakdown);
+        await breakdown.Loaded;
+        Capture("breakdown-folder");
+
         await overview.Save();
         shell.Show(shell.Start);
         await shell.Start.RefreshAsync();

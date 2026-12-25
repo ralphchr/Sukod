@@ -13,6 +13,22 @@
     <DataTemplate DataType="p:FoldersPage"><p:FoldersView /></DataTemplate>
     <DataTemplate DataType="p:IssuesPage"><p:IssuesView /></DataTemplate>
     <DataTemplate DataType="p:SettingsPage"><p:SettingsView /></DataTemplate>
+    <DataTemplate DataType="p:BreakdownPage"><p:BreakdownPageView /></DataTemplate>
+
+    <!-- rows that several pages show -->
+    <DataTemplate DataType="p:ShareRow">
+      <Grid ColumnDefinitions="*,Auto,52" RowDefinitions="Auto,Auto" RowSpacing="6">
+        <TextBlock Classes="cut" Margin="0,0,8,0">
+          <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  " /><Run Classes="soft" FontSize="13" Text="{Binding Details, Mode=OneWay}" />
+        </TextBlock>
+        <TextBlock Grid.Column="1" Classes="strong" Text="{Binding SizeText}" />
+        <TextBlock Grid.Column="2" Classes="soft" Text="{Binding ShareText}" TextAlignment="Right" />
+        <c:TickMeter Grid.Row="1" Grid.ColumnSpan="3" Height="10" Value="{Binding Share}" />
+      </Grid>
+    </DataTemplate>
+    <DataTemplate DataType="p:Badge">
+      <Border Classes="chip" ToolTip.Tip="{Binding Hint}"><TextBlock Text="{Binding Text}" /></Border>
+    </DataTemplate>
   </UserControl.DataTemplates>
 
   <UserControl.Styles>
@@ -35,7 +51,13 @@
     <Style Selector="StackPanel.answers"><Setter Property="HorizontalAlignment" Value="Right" /></Style>
     <!-- never where the button of the question before was -->
     <Style Selector="StackPanel.answers.danger"><Setter Property="HorizontalAlignment" Value="Left" /></Style>
+    <Style Selector="c|FloatingBar TabStripItem" x:DataType="ui:Tab"><Setter Property="AutomationProperties.Name" Value="{Binding Name}" /></Style>
+    <Style Selector="c|FloatingBar TabStripItem c|Icon"><Setter Property="IsVisible" Value="False" /></Style>
     <Style Selector="ui|MainView.narrow">
+      <!-- a phone has room for one name, the other tabs are icons -->
+      <Style Selector="^ c|FloatingBar TabStripItem"><Setter Property="Padding" Value="12,0" /><Setter Property="MinWidth" Value="44" /></Style>
+      <Style Selector="^ c|FloatingBar TabStripItem c|Icon"><Setter Property="IsVisible" Value="True" /></Style>
+      <Style Selector="^ c|FloatingBar TabStripItem:not(:selected) TextBlock"><Setter Property="IsVisible" Value="False" /></Style>
       <Style Selector="^ c|FloatingBar"><Setter Property="Margin" Value="12" /></Style>
       <Style Selector="^ c|Glass#Logo TextBlock"><Setter Property="IsVisible" Value="False" /></Style>
     </Style>
@@ -60,7 +82,12 @@
         <c:Glass CornerRadius="{StaticResource PillRadius}" Padding="6">
           <TabStrip ItemsSource="{Binding Tabs}" SelectedItem="{Binding CurrentTab}" AutomationProperties.Name="Pages">
             <TabStrip.ItemTemplate>
-              <DataTemplate DataType="ui:Tab"><TextBlock Text="{Binding Name}" /></DataTemplate>
+              <DataTemplate DataType="ui:Tab">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <c:Icon Data="{Binding Icon, Converter={x:Static c:Icon.FromKey}}" />
+                  <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                </StackPanel>
+              </DataTemplate>
             </TabStrip.ItemTemplate>
           </TabStrip>
         </c:Glass>
