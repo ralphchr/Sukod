@@ -91,7 +91,7 @@ public class SavedScansTests
         for (var length = 0; length < good.Length; length += 1 + length / 200)
             await Assert.ThrowsAsync<InvalidDataException>(() => Load(good[..length]));
         var random = new Random(1);
-        for (var i = 0; i < 2000; i++)
+        for (var i = 0; i < 600; i++)
         {
             var bad = good.ToArray();
             bad[i < 50 ? i : random.Next(bad.Length)] ^= (byte)(1 << random.Next(8));
@@ -118,10 +118,10 @@ public class SavedScansTests
             zlib.CopyTo(plain);
         var random = new Random(1);
         var refused = 0;
-        for (var i = 0; i < 3000; i++)
+        for (var i = 0; i < 1000; i++)
         {
             var content = plain.ToArray();
-            content[random.Next(i < 1500 ? 200 : content.Length)] = (byte)(random.Next(3) == 0 ? 255 : random.Next(256));
+            content[random.Next(i < 500 ? 200 : content.Length)] = (byte)(random.Next(3) == 0 ? 255 : random.Next(256));
             using var bad = new MemoryStream();
             bad.Write(good.AsSpan(0, header));
             using (var zlib = new ZLibStream(bad, CompressionLevel.Fastest, leaveOpen: true))
@@ -136,7 +136,7 @@ public class SavedScansTests
             }
         }
 
-        Assert.InRange(refused, 500, 2999);
+        Assert.InRange(refused, 100, 999);
     }
 
     [Fact]

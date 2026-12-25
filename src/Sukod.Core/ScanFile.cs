@@ -181,7 +181,8 @@ internal static class ScanFile
     private static string ReadText(BinaryReader reader)
     {
         var length = reader.Read7BitEncodedInt();
-        Check(length is >= 0 and < 1 << 24);
+        // four times the longest path there is, so a wrong length can't take much memory
+        Check(length is >= 0 and < 1 << 18);
         var bytes = reader.ReadBytes((length >> 1) * ((length & 1) + 1));
         Check(bytes.Length == (length >> 1) * ((length & 1) + 1));
         return (length & 1) != 0 ? new string(MemoryMarshal.Cast<byte, char>(bytes)) : Encoding.Latin1.GetString(bytes);
