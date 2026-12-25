@@ -5,7 +5,9 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Sukod.Core;
 using Sukod.UI.Controls;
@@ -39,18 +41,38 @@ public class ChartTests
 
     private static ChartItem Item(EntryChart chart, string label) => Items(chart).Single(item => item.Label == label);
 
-    /// <summary>Waits for the background work and draws the result.</summary>
+    private static EntryChart Create(Type kind, FileTree tree)
+    {
+        var chart = (EntryChart)Activator.CreateInstance(kind)!;
+        chart.Tree = tree;
+        return chart;
+    }
+
+    /// <summary>The line in words below the picture.</summary>
+    private static string? Details(EntryChart chart) => chart.GetVisualChildren().OfType<TextBlock>().Single().Text;
+
+    private static void Press(Screen screen, Key key) => screen.Window.KeyPress(key, RawInputModifiers.None, PhysicalKey.None, null);
+
+    /// <summary>Waits until the current folder is on screen.</summary>
     private static async Task Show(Screen screen, EntryChart chart)
     {
-        screen.Capture();
-        await chart.Ready;
-        screen.Capture();
-        await chart.Ready;
+        // the first round only finds out how much room there is
+        for (var round = 0; round < 2; round++)
+        {
+            screen.Window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            await chart.Ready;
+        }
+
+        screen.Window.UpdateLayout();
     }
+
+    private static Point Middle(Screen screen, Visual target) =>
+        target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), screen.Window)!.Value;
 
     private static void Click(Screen screen, Visual target, MouseButton button = MouseButton.Left)
     {
-        var place = target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height - 4), screen.Window)!.Value;
+        var place = Middle(screen, target);
         screen.Window.MouseMove(place);
         screen.Window.MouseDown(place, button);
         screen.Window.MouseUp(place, button);
@@ -75,5 +97,248 @@ public class ChartTests
         screen.CheckText(name);
         Assert.All(chart.GetVisualDescendants().OfType<TextBlock>(), text => Assert.True(text.FontSize >= 13));
         Assert.Contains(chart.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Videos" && text.FindAncestorOfType<ChartItem>() is not null);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(typeof(TreemapView))]
+    public async Task Folders_open_and_close_with_pointer_and_keyboard(Type kind)
+    {
+        var tree = SmallTree();
+        var (films, music) = (Find(tree, "films"), Find(tree, "music"));
+        var chart = Create(kind, tree);
+        using var screen = new Screen(chart, 600, 500);
+        await Show(screen, chart);
+        // pressing marks an entry before it opens
+        var places = new List<(int, int?)>();
+        chart.PlaceChanged += (_, _) => places.Add((chart.Folder, chart.Selected));
+        Assert.False(chart.CanGoBack);
+
+        Click(screen, Item(chart, "films"));
+        await Show(screen, chart);
+        Assert.Equal(["a.mp4", "b.mp4"], Items(chart).Select(item => item.Label));
+        Assert.True(chart.CanGoBack);
+
+        Press(screen, Key.Back);
+        await Show(screen, chart);
+        Assert.True(Item(chart, "films").IsFocused);
+
+        Item(chart, "music").Focus();
+        Press(screen, Key.Enter);
+        await Show(screen, chart);
+        Assert.Equal(["c.mp3"], Items(chart).Select(item => item.Label));
+
+        // nothing to open there, and nothing around the root
+        Click(screen, Item(chart, "c.mp3"));
+        chart.Back();
+        chart.Back();
+        Assert.Equal(
+            [
+                (FileTree.Root, films), (films, null), (FileTree.Root, films),
+                (FileTree.Root, music), (music, null), (music, Find(tree, "c.mp3")), (FileTree.Root, music),
+            ],
+            places);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(typeof(TreemapView), 960, 600)]
+    [InlineData(typeof(TreemapView), 380, 560)]
+    public async Task Arrow_keys_reach_everything(Type kind, int width, int height)
+    {
+        var chart = Create(kind, await SampleDriveTree());
+        using var screen = new Screen(chart, width, height);
+        await Show(screen, chart);
+        chart.Focus();
+        Press(screen, Key.Down);
+        var reached = new HashSet<ChartItem> { Items(chart)[0] };
+        Assert.True(Items(chart)[0].IsFocused);
+
+        for (var waiting = new Queue<ChartItem>(reached); waiting.TryDequeue(out var from);)
+        {
+            foreach (var arrow in new[] { Key.Left, Key.Right, Key.Up, Key.Down })
+            {
+                from.Focus();
+                Press(screen, arrow);
+                var next = Items(chart).Single(item => item.IsFocused);
+                if (reached.Add(next))
+                    waiting.Enqueue(next);
+            }
+        }
+
+        // what is too small to be seen in a treemap is named in the line below it
+        var hidden = Items(chart).Except(reached).ToArray();
+        Assert.All(hidden, item => Assert.True(Math.Min(item.Bounds.Width, item.Bounds.Height) < 4, $"No key leads to {item.Label}"));
+        chart.Selected = null;
+        chart.Focus();
+        Assert.All(hidden, item => Assert.EndsWith($". Too small to draw: {item.Label}, {ByteSize.Format(item.Size)}", Details(chart)));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(typeof(TreemapView))]
+    public async Task Tab_stops_once(Type kind)
+    {
+        var chart = Create(kind, SmallTree());
+        var (before, after) = (new Button { Content = "Before" }, new Button { Content = "After" });
+        DockPanel.SetDock(before, Dock.Top);
+        DockPanel.SetDock(after, Dock.Bottom);
+        using var screen = new Screen(new DockPanel { Children = { before, after, chart } }, 600, 500);
+        // the page order, not the order of the panel
+        (before.TabIndex, chart.TabIndex, after.TabIndex) = (1, 2, 3);
+        await Show(screen, chart);
+
+        before.Focus();
+        Press(screen, Key.Tab);
+        Assert.Same(chart, screen.Window.FocusManager!.GetFocusedElement());
+        Press(screen, Key.Right);
+        Assert.Contains(Items(chart), item => item.IsFocused);
+        Press(screen, Key.Tab);
+        Assert.Same(after, screen.Window.FocusManager!.GetFocusedElement());
+        screen.Window.KeyPress(Key.Tab, RawInputModifiers.Shift, PhysicalKey.None, null);
+        Assert.Same(chart, screen.Window.FocusManager!.GetFocusedElement());
+        screen.Window.KeyPress(Key.Tab, RawInputModifiers.Shift, PhysicalKey.None, null);
+        Assert.Same(before, screen.Window.FocusManager!.GetFocusedElement());
+    }
+
+    [AvaloniaTheory]
+    [InlineData(typeof(TreemapView))]
+    public async Task Says_what_is_pointed_at_or_marked(Type kind)
+    {
+        var tree = SmallTree();
+        var chart = Create(kind, tree);
+        using var screen = new Screen(chart, 600, 500);
+        await Show(screen, chart);
+        const string summary = @"X:\ holds 1000 B in 6 files. Too small to draw: 2 small items, 0 B";
+        const string photo = "photo.jpg, Pictures, 200 B, 20% of this folder";
+        Assert.Equal(summary, Details(chart));
+
+        var changes = 0;
+        chart.PlaceChanged += (_, _) => changes++;
+        chart.Selected = Find(tree, "photo.jpg");
+        Assert.Equal(photo, Details(chart));
+        // the page that sets it already knows
+        Assert.Equal(0, changes);
+
+        screen.Window.MouseMove(Middle(screen, Item(chart, "notes.txt")));
+        Assert.Equal("notes.txt, Documents, 100 B, 10% of this folder", Details(chart));
+        screen.Window.MouseMove(new Point(-5, -5));
+        Assert.Equal(photo, Details(chart));
+
+        chart.Selected = null;
+        Assert.Equal(summary, Details(chart));
+
+        // a group is only marked while it has the focus
+        Items(chart)[^1].Focus();
+        Assert.StartsWith("2 small items", Details(chart));
+        chart.Focus();
+        Assert.Equal(summary, Details(chart));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(typeof(TreemapView))]
+    public async Task Marks_are_drawn_and_follow_the_theme(Type kind)
+    {
+        var tree = SmallTree();
+        var chart = Create(kind, tree);
+        using var screen = new Screen(chart, 600, 500);
+        await Show(screen, chart);
+        // just inside the edge of the entry
+        var place = Item(chart, "films").TranslatePoint(new Point(Item(chart, "films").Bounds.Width / 2, 3), screen.Window)!.Value;
+        Color Edge() => screen.Capture()[(int)place.X, (int)place.Y];
+        var plain = Edge();
+
+        screen.Window.MouseMove(place);
+        var pointed = Edge();
+        Assert.NotEqual(plain, pointed);
+        screen.Window.MouseMove(new Point(-5, -5));
+        Assert.Equal(plain, Edge());
+
+        chart.Selected = Find(tree, "films");
+        var marked = Edge();
+        Assert.NotEqual(plain, marked);
+        Assert.NotEqual(pointed, marked);
+        Application.Current!.RequestedThemeVariant = ThemeVariant.Dark;
+        Assert.NotEqual(marked, Edge());
+
+        chart.Selected = null;
+        Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
+        Assert.Equal(plain, Edge());
+    }
+
+    [AvaloniaTheory]
+    [InlineData(typeof(TreemapView))]
+    public async Task Screen_readers_get_every_entry_by_name(Type kind)
+    {
+        var tree = SmallTree();
+        tree.AddFlags(Find(tree, "music"), EntryFlags.Unreadable);
+        var chart = Create(kind, tree);
+        using var screen = new Screen(chart, 600, 500);
+        await Show(screen, chart);
+
+        var list = ControlAutomationPeer.CreatePeerForElement(chart);
+        Assert.Equal((AutomationControlType.List, Details(chart)), (list.GetAutomationControlType(), list.GetName()));
+        var items = list.GetChildren().Where(peer => peer.GetAutomationControlType() == AutomationControlType.ListItem).ToArray();
+        Assert.Equal(
+            [
+                "films, folder with 2 files, 400 B, 40% of this folder",
+                "music, folder with 1 file, at least 300 B, 30% of this folder, not everything inside could be read",
+                "photo.jpg, Pictures, 200 B, 20% of this folder",
+                "notes.txt, Documents, 100 B, 10% of this folder",
+                "2 small items, 0 B, 0% of this folder",
+            ],
+            items.Select(item => item.GetName().Replace(", mostly Videos", "").Replace(", mostly Audio", "")));
+
+        Assert.IsAssignableFrom<IInvokeProvider>(items[0]).Invoke();
+        Assert.Equal(Find(tree, "films"), chart.Folder);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(typeof(TreemapView))]
+    public async Task Follows_the_filter_deletions_and_new_scans(Type kind)
+    {
+        var tree = SmallTree();
+        var chart = Create(kind, tree);
+        using var screen = new Screen(chart, 600, 500);
+        await Show(screen, chart);
+
+        chart.Filter = new EntryFilter { Text = "*.mp4" };
+        await Show(screen, chart);
+        Assert.Equal(["films"], Items(chart).Select(item => item.Label));
+        Assert.Equal(@"400 B in X:\ match the filter", Details(chart));
+
+        chart.Filter = new EntryFilter { Text = "missing" };
+        await Show(screen, chart);
+        Assert.Empty(Items(chart));
+        Assert.Equal(@"Nothing in X:\ matches the filter", Details(chart));
+
+        chart.Filter = EntryFilter.Everything;
+        chart.Folder = Find(tree, "films");
+        await Show(screen, chart);
+        tree.Remove(Find(tree, "a.mp4"));
+        chart.Refresh();
+        await Show(screen, chart);
+        Assert.Equal(["b.mp4"], Items(chart).Select(item => item.Label));
+
+        tree.Remove(Find(tree, "b.mp4"));
+        chart.Refresh();
+        await Show(screen, chart);
+        Assert.Empty(Items(chart));
+        Assert.Equal("films is empty", Details(chart));
+
+        chart.Tree = SmallTree();
+        await Show(screen, chart);
+        Assert.Equal((FileTree.Root, 5), (chart.Folder, Items(chart).Length));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Text_is_readable_on_every_category(bool dark)
+    {
+        using var screen = new Screen(new Panel(), 100, 100, dark);
+        Color Of(string key) => (Color)screen.Window.FindResource(screen.Window.ActualThemeVariant, key)!;
+        Assert.All(Enum.GetValues<FileCategory>(), category =>
+        {
+            var (fill, text) = ChartColours.For(category);
+            Assert.True(Contrast.Between(Of(text), Of(fill)) >= Contrast.Readable, $"{category} has {Contrast.Between(Of(text), Of(fill)):0.00}");
+        });
     }
 }

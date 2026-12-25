@@ -23,7 +23,6 @@ public class TreemapView : EntryChart
     {
         Children.Add(_mosaic);
         Children.Add(_legend);
-        ActualThemeVariantChanged += (_, _) => _mosaic.InvalidateVisual();
     }
 
     protected override IReadOnlyList<ChartItem> Items => _tiles;
@@ -56,8 +55,10 @@ public class TreemapView : EntryChart
             Key.Up => new Point(place.Center.X, place.Y - behind),
             _ => new Point(place.Center.X, place.Bottom + behind),
         };
-        return _tiles.Find(tile => tile.Place.ContainsExclusive(target));
+        return _tiles.Find(tile => CanSee(tile) && tile.Place.ContainsExclusive(target));
     }
+
+    protected override bool CanSee(ChartItem item) => ((Tile)item).Place is { Width: >= 4, Height: >= 4 };
 
     protected override double MeasurePicture(Size room)
     {

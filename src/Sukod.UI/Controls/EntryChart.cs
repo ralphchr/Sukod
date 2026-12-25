@@ -39,12 +39,19 @@ public abstract class EntryChart : Panel
     protected EntryChart()
     {
         Focusable = true;
+        // Tab leaves the chart from any entry, also on a page with its own tab order
+        KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Local);
         FocusAdorner = new FuncTemplate<Control>(() => new Border
         {
             Margin = new Thickness(-4), BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(12),
             [!Border.BorderBrushProperty] = new DynamicResourceExtension("Ink"),
         });
         Children.Add(_details);
+        ActualThemeVariantChanged += (_, _) =>
+        {
+            foreach (var child in Children)
+                child.InvalidateVisual();
+        };
         AddHandler(TappedEvent, (_, e) =>
         {
             if (ItemAt(e) is { } item)
@@ -108,12 +115,15 @@ public abstract class EntryChart : Panel
     /// <summary>The entry an arrow key leads to, or null at the edge.</summary>
     protected abstract ChartItem? Next(ChartItem from, Key arrow);
 
+    /// <summary>False when an entry is too small for the picture, so that the line below has to mention it.</summary>
+    protected virtual bool CanSee(ChartItem item) => true;
+
     protected virtual ChartItem? ItemAt(RoutedEventArgs e) => (e.Source as Visual)?.FindAncestorOfType<ChartItem>(true);
 
     protected virtual void MarksChanged()
     {
         foreach (var item in Items)
-            item.InvalidateVisual();
+            item.UpdateMark();
     }
 
     internal bool IsMarked(ChartItem item) => item.IsFocused || (!item.IsGroup && item.Index == Selected);
@@ -179,6 +189,12 @@ public abstract class EntryChart : Panel
             PlaceChanged?.Invoke(this, EventArgs.Empty);
         }
 
+        Tell();
+    }
+
+    protected override void OnLostFocus(FocusChangedEventArgs e)
+    {
+        base.OnLostFocus(e);
         Tell();
     }
 
@@ -288,8 +304,7 @@ public abstract class EntryChart : Panel
             return Filter == EntryFilter.Everything ? $"{name} is empty" : $"Nothing in {name} matches the filter";
         var size = ByteSize.Format(Items.Sum(item => item.Size));
         var text = Filter == EntryFilter.Everything ? $"{name} holds {size} in {Texts.Files(tree.FileCount(folder))}" : $"{size} in {name} match the filter";
-        // these have no place in the picture
-        return Items is [.., { IsGroup: true, Size: 0 } empty] ? $"{text}, and {empty.Label} without a size" : text;
+        return Items.FirstOrDefault(item => !CanSee(item)) is { } tiny ? $"{text}. Too small to draw: {tiny.Label}, {ByteSize.Format(tiny.Size)}" : text;
     }
 
     private void Point(ChartItem? item)
@@ -319,6 +334,7 @@ public abstract class EntryChart : Panel
 public abstract class ChartItem : Decorator
 {
     private readonly EntryChart _chart;
+    private (bool IsMarked, bool IsPointed) _drawn;
 
     protected ChartItem(EntryChart chart, int index, long size, int grouped, double share, FileCategory? category, string label)
     {
@@ -347,6 +363,15 @@ public abstract class ChartItem : Decorator
     protected bool IsMarked => _chart.IsMarked(this);
 
     protected bool IsPointed => _chart.IsPointed(this);
+
+    /// <summary>Draws only what changed, because there can be thousands of entries.</summary>
+    internal void UpdateMark()
+    {
+        if (_drawn == (IsMarked, IsPointed))
+            return;
+        _drawn = (IsMarked, IsPointed);
+        InvalidateVisual();
+    }
 
     protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
 
