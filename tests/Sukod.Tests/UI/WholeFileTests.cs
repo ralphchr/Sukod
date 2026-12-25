@@ -54,6 +54,35 @@ public sealed class WholeFileTests : IDisposable
         Assert.Equal([_path], Directory.GetFiles(_platform.DataFolder));
     }
 
+    [Fact]
+    public async Task Only_old_leftovers_of_saved_scans_are_removed()
+    {
+        var folder = Path.Combine(_platform.DataFolder, "scans");
+        Directory.CreateDirectory(folder);
+        var partial = "";
+        await Assert.ThrowsAsync<IOException>(() => WholeFile.WriteAsync(Path.Combine(folder, "Drive" + SavedScans.Extension), _ =>
+        {
+            partial = Path.GetFileName(Directory.GetFiles(folder).Single());
+            throw new IOException();
+        }));
+        var kept = new[]
+        {
+            "Drive" + SavedScans.Extension, "notes.part", "Drive.csv.abcdefgh.ijk.part", $"Drive{SavedScans.Extension}.abcdefgh.ijk.part.txt",
+            $"New{SavedScans.Extension}.abcdefgh.ijk.part",
+        };
+        foreach (var name in kept.Append(partial))
+        {
+            File.WriteAllText(Path.Combine(folder, name), "");
+            if (!name.StartsWith("New"))
+                File.SetLastWriteTimeUtc(Path.Combine(folder, name), DateTime.UtcNow.AddDays(-2));
+        }
+
+        new SavedScanFolder(folder).RemoveLeftovers();
+        new SavedScanFolder(Path.Combine(folder, "missing")).RemoveLeftovers();
+
+        Assert.Equal(kept.Order(), Directory.GetFiles(folder).Select(Path.GetFileName).Order());
+    }
+
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, true)]

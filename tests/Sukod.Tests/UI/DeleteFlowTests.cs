@@ -1,0 +1,414 @@
+using System.Diagnostics;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.VisualTree;
+using Sukod.Core;
+using Sukod.UI;
+using Sukod.UI.Pages;
+
+namespace Sukod.Tests;
+
+public sealed class DeleteFlowTests : IDisposable
+{
+    private readonly ManualResetEventSlim _gate = new(true);
+    private readonly SamplePlatform _platform;
+    private readonly Shell _shell;
+
+    public DeleteFlowTests()
+    {
+        _platform = new SamplePlatform { Files = new SampleDrive { Gate = _gate } };
+        _shell = new Shell(_platform);
+    }
+
+    public void Dispose()
+    {
+        _platform.Dispose();
+        _gate.Dispose();
+    }
+
+    [AvaloniaFact]
+    public async Task Deleting_asks_first_and_updates_every_page()
+    {
+        var page = await ScanAsync();
+        var total = page.Tree.Size(FileTree.Root);
+        var cloud = Row(page, "Cloud files");
+        var size = page.Tree.Size(cloud.Index);
+
+        var deleting = page.DeleteAsync([cloud, Row(page, "Windows")]);
+        var question = await QuestionAsync();
+        Assert.Contains("Goes to the Recycle Bin.", question.Text);
+        Assert.Contains(question.Notes, note => note.Contains($"online only: {page.Tree.FileCount(cloud.Index)}, {ByteSize.Format(size)}. Deleting them here also removes them online"));
+        Assert.Equal(["S:\\Cloud files\nGoes to the Recycle Bin", $"S:\\Windows\nStays. {Texts.Block(DeletionBlock.SystemFolder)}"], question.Items);
+        question.No();
+        await deleting;
+        Assert.Contains(cloud, page.Rows);
+
+        deleting = page.DeleteAsync([cloud, Row(page, "Windows")]);
+        await AgreeAsync();
+        await deleting;
+
+        Assert.DoesNotContain(cloud, page.Rows);
+        Assert.Contains(page.Rows, row => row.Name == "Windows");
+        Assert.Equal(total - size, page.Tree.Size(FileTree.Root));
+        Assert.Contains("1 item deleted", _shell.Notice!.Text);
+        Assert.True(_shell.IsFree);
+    }
+
+    [AvaloniaFact]
+    public async Task Permanent_items_are_named_and_need_a_second_yes()
+    {
+        _platform.Files.FitsInBin = path => path != @"S:\Music";
+        var page = await ScanAsync();
+        var music = Row(page, "Music");
+        TreeRow[] selected = [music, Row(page, "Photos"), Row(page, "Games")];
+
+        var deleting = page.DeleteAsync(selected);
+        var first = await QuestionAsync();
+        Assert.EndsWith("To the Recycle Bin: 2 items. Deleted for good: 1 item.", first.Text);
+        Assert.Equal("S:\\Music\nDeleted for good", first.Items[0]);
+        await AgreeAsync();
+        var second = await QuestionAsync();
+        Assert.True(second.IsDangerous);
+        Assert.Equal([@"S:\Music"], second.Items);
+        second.No();
+        await deleting;
+        Assert.All(selected, row => Assert.Contains(row, page.Rows));
+
+        deleting = page.DeleteAsync([music]);
+        await AgreeAsync();
+        await AgreeAsync();
+        await deleting;
+        Assert.DoesNotContain(music, page.Rows);
+        Assert.Contains("freed", _shell.Notice!.Text);
+    }
+
+    [AvaloniaFact]
+    public async Task Two_quick_clicks_never_delete_for_good()
+    {
+        _platform.Files.HasRecycleBin = false;
+        var page = await ScanAsync();
+        var music = Row(page, "Music");
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        var deleting = page.DeleteAsync([music]);
+        await QuestionAsync();
+        screen.Settle();
+        var (first, danger) = (Button("Yes"), Button("YesForGood"));
+        Assert.False(danger.IsVisible);
+        var firstArea = AreaOf(first);
+
+        Click(firstArea.Center);
+        var second = await QuestionAsync();
+        var shown = Stopwatch.StartNew();
+        screen.Settle();
+        Assert.True(second.IsDangerous);
+        Assert.False(first.IsVisible);
+        Assert.False(danger.IsEffectivelyEnabled);
+        Assert.False(AreaOf(danger).Intersects(firstArea));
+        Assert.Same(Button("No"), screen.Window.FocusManager.GetFocusedElement());
+        Click(AreaOf(danger).Center);
+        Assert.False(danger.Focus());
+        second.Yes();
+        Assert.False(second.Answer.IsCompleted);
+        Click(firstArea.Center);
+        Assert.True(shown.Elapsed < TimeSpan.FromSeconds(1), "too slow to prove anything");
+        if (second.Answer.IsCompleted)
+            Assert.False(await second.Answer);
+        else
+            second.No();
+        await deleting;
+        Assert.Contains(music, page.Rows);
+
+        // with a second of thought it works
+        deleting = page.DeleteAsync([music]);
+        await AgreeAsync();
+        second = await QuestionAsync();
+        while (!second.IsUnlocked)
+            await Task.Delay(20);
+        screen.Settle();
+        Click(AreaOf(danger).Center);
+        await deleting;
+        Assert.DoesNotContain(music, page.Rows);
+
+        Button Button(string name) => screen.Window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == name);
+        Rect AreaOf(Button button) => new Rect(button.Bounds.Size).TransformToAABB(button.TransformToVisual(screen.Window)!.Value);
+        void Click(Point at)
+        {
+            screen.Window.MouseDown(at, MouseButton.Left);
+            screen.Window.MouseUp(at, MouseButton.Left);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Nothing_else_starts_until_a_deletion_has_ended()
+    {
+        var page = await ScanAsync();
+        var overview = (OverviewPage)_shell.Tabs[1].Page;
+        await overview.Save();
+        await _shell.Start.RefreshAsync();
+        var (tree, scan) = (page.Tree, _shell.Scan);
+        var (music, games) = (Row(page, "Music"), Row(page, "Games"));
+        var left = tree.Size(FileTree.Root) - tree.Size(music.Index);
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+
+        _gate.Reset();
+        var deleting = page.DeleteAsync([music]);
+        await AgreeAsync();
+        while (_shell.Work is not { Text: "Deleting 1 item" })
+            await Task.Delay(10);
+
+        _shell.Notice = null;
+        foreach (var start in new[] { () => page.DeleteAsync([games]), overview.ScanAgain, overview.Save, _shell.Start.Saved[0].Open })
+        {
+            await start();
+            Assert.StartsWith("Deleting 1 item. ", _shell.Notice!.Text);
+            Assert.Null(_shell.Dialog);
+            Assert.Same(scan, _shell.Scan);
+            _shell.DismissNotice();
+        }
+
+        // looking around works, and the stop button comes along
+        foreach (var tab in _shell.Tabs.ToArray())
+        {
+            _shell.Show(tab.Page);
+            screen.Settle();
+            var stop = screen.Window.GetVisualDescendants().OfType<Button>().Single(button => button is { IsEffectivelyVisible: true, Content: "Stop" });
+            Assert.True(stop.IsEffectivelyEnabled);
+            Assert.All(screen.Window.GetVisualDescendants().OfType<Control>().Where(control => control.Classes.Contains("waits")),
+                control => Assert.False(control.IsEffectivelyEnabled));
+        }
+
+        _gate.Set();
+        await deleting;
+        screen.Settle();
+        Assert.True(_shell.IsFree);
+        Assert.Equal(left, tree.Size(FileTree.Root));
+        Assert.Contains(games, page.Rows);
+        await page.DeleteAsync([]);
+        Assert.Null(_shell.Dialog);
+    }
+
+    [AvaloniaFact]
+    public async Task Stopping_ends_the_deletion_with_an_honest_report()
+    {
+        var page = await ScanAsync();
+        _gate.Reset();
+        var deleting = page.DeleteAsync([Row(page, "Music"), Row(page, "Games")]);
+        await AgreeAsync();
+        while (_shell.Work is not { Text: "Deleting 2 items" })
+            await Task.Delay(10);
+
+        _shell.Work.Stop();
+        await deleting;
+
+        Assert.StartsWith("Stopped. 0 items deleted.", _shell.Notice!.Text);
+        Assert.True(_shell.IsFree);
+        Assert.Contains(page.Rows, row => row.Name == "Music");
+    }
+
+    [AvaloniaFact]
+    public async Task Slow_check_can_be_stopped_and_never_replaces_an_open_question()
+    {
+        using var checking = new ManualResetEventSlim();
+        _platform.Files.FitsInBin = _ => checking.Wait(TimeSpan.FromSeconds(30));
+        var page = await ScanAsync();
+        var music = Row(page, "Music");
+
+        var deleting = page.DeleteAsync([music]);
+        Assert.Equal("Checking 1 item", _shell.Work!.Text);
+        _shell.Work.Stop();
+        await deleting;
+        Assert.True(_shell.IsFree);
+        Assert.Null(_shell.Dialog);
+
+        deleting = page.DeleteAsync([music]);
+        var other = new Dialog("Remove this saved scan?", "", "Remove");
+        var asking = _shell.AskAsync(other);
+        checking.Set();
+        while (_shell.Work is not { Text: "Waiting for your answer" })
+            await Task.Delay(10);
+        Assert.Same(other, _shell.Dialog);
+        other.Yes();
+        Assert.True(await asking);
+        Assert.Equal("Delete", (await QuestionAsync()).Confirm);
+        _shell.Back();
+        await deleting;
+        Assert.Contains(music, page.Rows);
+    }
+
+    [AvaloniaFact]
+    public async Task Failed_deletion_says_so_and_nothing_stays_blocked()
+    {
+        var page = await ScanAsync();
+        var deleting = page.DeleteAsync([Row(page, "Music")]);
+        await QuestionAsync();
+        _platform.Failure = new InvalidOperationException("No access.");
+        await AgreeAsync();
+        await deleting;
+
+        Assert.Equal("The deletion stopped because of an error. Scan again to see what is left. No access.", _shell.Notice!.Text);
+        Assert.True(_shell.IsFree);
+    }
+
+    [AvaloniaFact]
+    public async Task What_could_not_be_deleted_is_listed()
+    {
+        _platform.Files.Locked = @"S:\Readme.txt";
+        var page = await ScanAsync();
+
+        var deleting = page.DeleteAsync([Row(page, "Readme.txt")]);
+        await AgreeAsync();
+        await deleting;
+
+        Assert.Contains("0 items deleted. 1 item couldn't be deleted.", _shell.Notice!.Text);
+        _shell.Notice.Act();
+        Assert.Equal(@"S:\Readme.txt", Assert.Single(Assert.IsType<IssuesPage>(_shell.Page).Rows).Path);
+        Assert.Contains(page.Rows, row => row.Name == "Readme.txt");
+    }
+
+    [AvaloniaFact]
+    public async Task Summary_tells_recycled_freed_lost_and_kept_apart()
+    {
+        var tree = (await ScanAsync()).Tree;
+        var report = new DeletionReport(
+            [1, 2], [new(tree.FullPath(1), IssueReason.ReadError, "Not in the bin."), new(tree.FullPath(3), IssueReason.InUse, "Open.")],
+            1 << 20, 1 << 30, true);
+        Assert.Equal("Stopped. 1 item deleted. 1.0 MB freed. 1.0 GB moved to the Recycle Bin. Empty it to free the space. "
+            + "Gone, but not in the Recycle Bin: 1 item. 1 item couldn't be deleted.", DeleteFlow.Summary(tree, report));
+    }
+
+    [AvaloniaFact]
+    public async Task Only_blocked_items_leave_nothing_to_confirm()
+    {
+        var page = await ScanAsync();
+        var deleting = page.DeleteAsync([Row(page, "pagefile.sys"), Row(page, "Recovery")]);
+        var answer = await QuestionAsync();
+        Assert.False(answer.CanConfirm);
+        Assert.Equal(2, answer.Items.Count);
+        answer.No();
+        await deleting;
+    }
+
+    [AvaloniaFact]
+    public async Task Synced_folders_are_read_once_and_mentioned()
+    {
+        _platform.Synced = [@"s:\MUSIC\Music part 1", @"S:\Documents"];
+        var page = await ScanAsync();
+
+        var deleting = page.DeleteAsync([Row(page, "Music"), Row(page, "Documents"), Row(page, "Games")]);
+        var question = await QuestionAsync();
+        Assert.Contains("Part of this is in a synced folder. Deleting it here also removes it online.", question.Notes);
+        Assert.Equal(1, _platform.SyncedReads);
+        question.No();
+        await deleting;
+
+        deleting = page.DeleteAsync([Row(page, "Games")]);
+        question = await QuestionAsync();
+        Assert.DoesNotContain(question.Notes, note => note.Contains("sync"));
+        question.No();
+        await deleting;
+    }
+
+    [Theory]
+    [InlineData(@"X:\", @"X:\Sync", @"x:\SYNC\inside", true)]
+    [InlineData(@"X:\", @"X:\Sync", @"X:\Sync", true)]
+    [InlineData(@"X:\", @"X:\Sync2", @"X:\Sync", false)]
+    [InlineData(@"X:\", @"X:\Sync", @"X:\Sync2", false)]
+    [InlineData(@"X:\", @"X:\Sync", @"X:\", true)]
+    [InlineData(@"X:\", @"X:\Sync", @"Y:\", false)]
+    [InlineData("/storage", "/storage/Sync", "/storage/sync", false)]
+    [InlineData("/storage", "/storage/Sync", "/storage", true)]
+    public void Synced_folders_match_whole_names(string root, string item, string synced, bool touches)
+    {
+        var tree = new FileTree(root);
+        var index = tree.AddChildren(FileTree.Root, [new NewEntry(item[(item.LastIndexOfAny(['\\', '/']) + 1)..], 0, 0, 0, EntryFlags.Folder)]);
+        tree.Complete();
+        Assert.Equal(item, tree.FullPath(index));
+
+        Assert.Equal(touches, DeleteFlow.TouchesSyncedFolder(tree, [index], [@"Z:\Other", synced]));
+        Assert.False(DeleteFlow.TouchesSyncedFolder(tree, [index], []));
+    }
+
+    [Theory]
+    [InlineData(0, true, "1 item will be gone at once")]
+    [InlineData(7, true, "7 files will be gone at once")]
+    [InlineData(0, false, "1 item will be gone at once")]
+    public void Empty_folder_is_not_called_zero_files(int files, bool isAndroid, string text)
+    {
+        var plan = new DeletionPlan([1], [], [1], files, 0, 0, 0, 0);
+        Assert.Contains(text, DeleteFlow.PermanentText(plan, isAndroid));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(1280, 600)]
+    [InlineData(915, 412)]
+    [InlineData(360, 640)]
+    public async Task Long_question_scrolls_and_its_buttons_stay_visible(int width, int height)
+    {
+        _platform.Files.FitsInBin = path => path.Contains("Photos");
+        _platform.Synced = [@"S:\Documents"];
+        var page = await ScanAsync();
+        await page.OpenAsync(Row(page, "Projects"));
+        using var screen = new Screen(new MainView(_shell), width, height);
+        var deleting = page.DeleteAsync(page.Rows);
+
+        foreach (var name in new[] { "question-long", "question-for-good" })
+        {
+            var question = await QuestionAsync();
+            Assert.Equal(name == "question-for-good", question.IsDangerous);
+            while (!question.IsUnlocked)
+                await Task.Delay(20);
+            screen.Capture($"{name}-{width}");
+            screen.CheckFits("answers");
+            var details = screen.Window.GetVisualDescendants().OfType<ScrollViewer>().Single(scroll => scroll.Name == "Details");
+            var scrolls = details.Extent.Height > details.Viewport.Height;
+            Assert.True(details.Viewport.Height > 100 && (scrolls || question.IsDangerous), $"{name} shows {details.Viewport} of {details.Extent}");
+
+            // the list can be reached and moved with the keyboard
+            for (var i = 0; i < 4 && !details.IsFocused; i++)
+                screen.Window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+            Assert.Equal(scrolls, details.IsFocused);
+            screen.Window.KeyPressQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
+            screen.Settle();
+            Assert.Equal(scrolls, details.Offset.Y > 0);
+            question.Yes();
+        }
+
+        await deleting;
+    }
+
+    private static TreeRow Row(FoldersPage page, string name) => page.Rows.Single(row => row.Name == name);
+
+    private async Task<FoldersPage> ScanAsync()
+    {
+        await _shell.Start.RefreshAsync();
+        await _shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);
+        var page = Assert.IsType<FoldersPage>(_shell.Tabs[2].Page);
+        await page.Loaded;
+        _shell.Show(page);
+        return page;
+    }
+
+    /// <summary>Waits for the next question that is still open.</summary>
+    private async Task<Dialog> QuestionAsync()
+    {
+        var clock = Stopwatch.StartNew();
+        while (_shell.Dialog is not { Answer.IsCompleted: false })
+        {
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), $"No question. {_shell.Notice?.Text}");
+            await Task.Delay(10);
+        }
+
+        return _shell.Dialog;
+    }
+
+    private async Task AgreeAsync()
+    {
+        var question = await QuestionAsync();
+        while (!question.IsUnlocked)
+            await Task.Delay(20);
+        question.Yes();
+    }
+}

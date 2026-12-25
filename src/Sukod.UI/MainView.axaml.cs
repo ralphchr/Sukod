@@ -27,6 +27,8 @@ public partial class MainView : UserControl
         _shell = shell;
         DataContext = shell;
         InitializeComponent();
+        // reachable with Tab only when there is something to scroll
+        Details.ScrollChanged += (_, _) => Details.Focusable = Details.Extent.Height > Details.Viewport.Height;
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)

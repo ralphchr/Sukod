@@ -1,3 +1,4 @@
+using Avalonia.Threading;
 using Sukod.Core;
 
 namespace Sukod.Tests;
@@ -58,11 +59,24 @@ public sealed class SamplePlatform : IPlatform, IDisposable
         return Failure is null ? Files : throw Failure;
     }
 
-    public IFileRemover Remover => throw new NotSupportedException();
+    public IFileRemover Remover => Files;
 
     public ProtectedPaths ProtectedPaths { get; } = new([@"S:\Windows"], [@"S:\pagefile.sys"]);
 
-    public IReadOnlyList<string> SyncedFolders { get; set; } = [];
+    public string[] Synced { get; set; } = [];
+
+    /// <summary>The real list is read from the registry every time.</summary>
+    public int SyncedReads { get; private set; }
+
+    public IReadOnlyList<string> SyncedFolders
+    {
+        get
+        {
+            Assert.False(Dispatcher.UIThread.CheckAccess());
+            SyncedReads++;
+            return Synced;
+        }
+    }
 
     public AccessState? AppUsageState => null;
 
@@ -76,7 +90,7 @@ public sealed class SamplePlatform : IPlatform, IDisposable
 }
 
 /// <summary>About 30,000 generated files with made-up names, always the same ones.</summary>
-public sealed class SampleDrive : IFileLister
+public sealed class SampleDrive : IFileLister, IFileRemover
 {
     private const long MB = 1L << 20;
     private const EntryFlags Protected = EntryFlags.Hidden | EntryFlags.System | EntryFlags.Protected;
@@ -120,6 +134,48 @@ public sealed class SampleDrive : IFileLister
     }
 
     public Stream OpenRead(string path) => throw new NotSupportedException();
+
+    /// <summary>False makes everything here permanent, as on Android.</summary>
+    public bool HasRecycleBin { get; set; } = true;
+
+    /// <summary>A path that refuses to be deleted.</summary>
+    public string? Locked { get; set; }
+
+    /// <summary>Items that this refuses are permanent. It may take its time, as the real check does for large folders.</summary>
+    public Func<string, bool>? FitsInBin { get; set; }
+
+    public bool CanRecycle(string path)
+    {
+        Assert.False(Dispatcher.UIThread.CheckAccess());
+        return HasRecycleBin && FitsInBin?.Invoke(path) != false;
+    }
+
+    public void Recycle(string path)
+    {
+        Assert.True(HasRecycleBin && FitsInBin?.Invoke(path) != false);
+        TakeOut(path);
+        foreach (var inside in _folders.Keys.Where(folder => folder == path || folder.StartsWith(path + '\\')).ToArray())
+            _folders.Remove(inside);
+    }
+
+    public void DeletePermanently(string path, in NewEntry expected)
+    {
+        if (_folders.TryGetValue(path, out var content))
+        {
+            Assert.Empty(content);
+            _folders.Remove(path);
+        }
+
+        TakeOut(path);
+    }
+
+    private void TakeOut(string path)
+    {
+        if (path == Locked)
+            throw new IOException("The file is open.");
+        var cut = path.LastIndexOf('\\');
+        Assert.Equal(1, _folders[cut < 3 ? path[..3] : path[..cut]].RemoveAll(entry => entry.Name == path[(cut + 1)..]));
+    }
 
     private List<NewEntry> Folder(string path)
     {

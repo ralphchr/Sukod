@@ -46,7 +46,7 @@ public sealed class PickedFolderTests
 
         picked = new Uri("content://com.example.online.documents/tree/7");
         await shell.Start.PickFolder();
-        Assert.Equal("This folder isn't stored on the device, so it can't be scanned.", shell.Notice!.Text);
+        Assert.Equal("This folder can't be scanned from here. Choose it under the device's own storage.", shell.Notice!.Text);
     }
 
     private static IStorageFolder Folder(Uri path, string name) => Fake.Of<IStorageFolder>((member, _) => member switch
