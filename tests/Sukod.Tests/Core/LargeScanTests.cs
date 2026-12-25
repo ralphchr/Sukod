@@ -1,27 +1,19 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
+using System.Globalization;
+using System.Text.Json;
 using Sukod.Core;
 using Sukod.Windows;
 
 namespace Sukod.Tests;
 
 /// <summary>
-/// Speed and memory on generated files. Only runs when asked for, with a folder for the files:
+/// Exact results on generated files: a small set in every run, and a large one with speed and memory when asked for:
 /// SUKOD_BENCH_DIR=D:\new-folder dotnet test --project tests/Sukod.Tests -c Release --explicit only --filter-class "*LargeScan*"
-/// SUKOD_BENCH_FILES sets the number of files, 1,000,000 by default. The files stay, so that the next run can use them again.
+/// SUKOD_BENCH_FILES sets the number of files, 1,000,000 by default. The files stay, so that the next run can use them
+/// again. tools/large-check.sh repeats the checks on files that are already there.
 /// </summary>
-public partial class LargeScanTests(ITestOutputHelper output)
+public class LargeScanTests(ITestOutputHelper output)
 {
-    private const int FilesPerFolder = 100;
-    private const int LongPaths = 100;
-    private const int Junctions = 10;
-
-    private static readonly string[] Extensions = [".jpg", ".mp4", ".txt", ".cs", ".dll", ".zip", "", ".log", ".mp3", ".unknown"];
-
-    private static readonly byte[] Content = new byte[1 << 20];
-
-    private sealed record Totals(int Files, int Folders, long Size, int Hidden, int System, int Protected, int Links, int OtherNames);
-
     private static string BenchFolder()
     {
         var folder = Environment.GetEnvironmentVariable("SUKOD_BENCH_DIR");
@@ -29,92 +21,142 @@ public partial class LargeScanTests(ITestOutputHelper output)
         return Path.GetFullPath(folder!);
     }
 
-    // everything about a file follows from its number, so the expected totals never depend on a scan
-    private static (string Name, int Size, FileAttributes Attributes) FileAt(int i)
+    private GeneratedFiles LargeFiles()
     {
-        var size = i % 1000 == 0 ? 1 + i * 7L % Content.Length : i * 31L % 600;
-        var attributes = (i % 20) switch
-        {
-            0 => FileAttributes.Hidden,
-            1 => FileAttributes.System,
-            2 => FileAttributes.Hidden | FileAttributes.System,
-            _ => FileAttributes.None,
-        };
-        return ($"{(i % 20 == 3 ? "." : "")}file {i}{Extensions[i % Extensions.Length]}", (int)size, attributes);
+        var count = int.Parse(Environment.GetEnvironmentVariable("SUKOD_BENCH_FILES") ?? "1000000");
+        var files = new GeneratedFiles(Path.Join(BenchFolder(), $"files-{count}"), count);
+        output.WriteLine($"Files are in {files.Root} and stay there");
+        files.Create();
+        return files;
     }
 
-    // eight folders in every folder, so the tree gets several levels deep
-    private static string FolderAt(string root, int folder)
+    private static Task<ScanResult> Scan(GeneratedFiles files) => Scanner.ScanAsync(
+        new ScanRequest(files.Root, AccessMode.Standard, new WindowsLister()), null, TestContext.Current.CancellationToken);
+
+    private void WritePeak() => output.WriteLine($"Peak working set: {ByteSize.Format(Process.GetCurrentProcess().PeakWorkingSet64)}");
+
+    private static void CheckTotals(GeneratedFiles files, ScanResult scan)
     {
-        var path = "";
-        for (var i = folder; i > 0; i = (i - 1) / 8)
-            path = Path.Join(i % 10 == 0 ? $".folder {i}" : $"folder {i}", path);
-        return Path.Join(root, path);
+        var tree = scan.Tree;
+        int Count(EntryFlags flag) => Enumerable.Range(1, tree.Count - 1).Count(i => tree.Has(i, flag));
+        Assert.Empty(scan.Issues);
+        Assert.Equal(
+            files.Count(),
+            new(
+                tree.FileCount(FileTree.Root), tree.FolderCount(FileTree.Root), tree.Size(FileTree.Root),
+                Count(EntryFlags.Hidden), Count(EntryFlags.System), Count(EntryFlags.Protected),
+                Count(EntryFlags.Link), Count(EntryFlags.HardLinkCopy)));
     }
 
-    private Totals Generate(string root, int files)
+    private static void CheckDuplicates(GeneratedFiles files, FileTree tree, DuplicateResult found)
     {
-        var folders = (files + FilesPerFolder - 1) / FilesPerFolder;
-        var otherNames = (files + 999) / 1000;
-        // besides the numbered folders: "extras", 8 folders inside each other, and the junctions, which count as folders
-        var expected = new Totals(
-            files + LongPaths + otherNames, folders - 1 + 1 + 8 + Junctions, LongPaths * 100, otherNames, 0, 0, Junctions, otherNames);
-        for (var i = 0; i < files; i++)
+        Assert.Equal((0, 0, false), (found.Issues.Count, found.CloudOnlySkipped, found.Cancelled));
+        Assert.Equal(files.Duplicates().OrderBy(size => size.Key), found.Groups.Select(group => KeyValuePair.Create(group.Size, group.Files.Count)).OrderBy(size => size.Key));
+        Assert.All(found.Groups, group => Assert.All(group.Files, i => Assert.Equal(group.Size, tree.Size(i))));
+        var all = found.Groups.SelectMany(group => group.Files).ToArray();
+        Assert.Equal(all.Length, all.Distinct().Count());
+        Assert.Equal(found.Groups.Select(group => group.Wasted).OrderDescending(), found.Groups.Select(group => group.Wasted));
+    }
+
+    /// <summary>Every generated entry has to be in the export once, with the right type, size and attributes.</summary>
+    private static void CheckExport(GeneratedFiles files, IEnumerable<(string Path, string Type, long Size, string Flags)> rows)
+    {
+        var missing = files.Entries().ToDictionary(entry => entry.Path);
+        foreach (var row in rows)
         {
-            var (_, size, attributes) = FileAt(i);
-            var (hidden, system) = (attributes.HasFlag(FileAttributes.Hidden) ? 1 : 0, attributes.HasFlag(FileAttributes.System) ? 1 : 0);
-            expected = expected with
-            {
-                Size = expected.Size + size,
-                Hidden = expected.Hidden + hidden,
-                System = expected.System + system,
-                Protected = expected.Protected + hidden * system,
-            };
+            Assert.True(missing.Remove(row.Path, out var entry), $"{row.Path} is unknown or listed twice");
+            // the size of a folder is what is inside it
+            Assert.Equal((entry!.Type, entry.Type == "Folder" ? row.Size : entry.Size), (row.Type, row.Size));
+            var (hidden, system) = (entry.Attributes.HasFlag(FileAttributes.Hidden), entry.Attributes.HasFlag(FileAttributes.System));
+            Assert.Equal(
+                (hidden, system, hidden && system), (row.Flags.Contains("Hidden"), row.Flags.Contains("System"), row.Flags.Contains("Protected")));
         }
 
-        var marker = $"{root}.complete";
-        if (File.Exists(marker))
-            return expected;
+        Assert.Empty(missing);
+    }
 
-        Assert.False(Directory.Exists(root), $"{root} is incomplete. Delete it first.");
+    private async Task CheckExports(GeneratedFiles files, ScanResult scan)
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        // deleted again as soon as they are closed
+        using var csv = File.Create(Path.GetTempFileName(), 1 << 16, FileOptions.DeleteOnClose);
+        using var json = File.Create(Path.GetTempFileName(), 1 << 16, FileOptions.DeleteOnClose);
         var clock = Stopwatch.StartNew();
-        for (var folder = 0; folder < folders; folder++)
-            Directory.CreateDirectory(FolderAt(root, folder));
-        Parallel.For(0, folders, folder =>
-        {
-            var path = FolderAt(root, folder);
-            for (var i = folder * FilesPerFolder; i < Math.Min(files, (folder + 1) * FilesPerFolder); i++)
-            {
-                var (name, size, attributes) = FileAt(i);
-                var file = Path.Join(path, name);
-                using (var handle = File.OpenHandle(file, FileMode.CreateNew, FileAccess.Write))
-                    RandomAccess.Write(handle, Content.AsSpan(0, size), 0);
-                if (attributes != FileAttributes.None)
-                    File.SetAttributes(file, attributes);
-            }
-        });
-        var extras = Directory.CreateDirectory(Path.Join(root, "extras")).FullName;
-        // every thousandth file is a big and hidden one, and both are true for its second name too
-        for (var i = 0; i < files; i += 1000)
-        {
-            Assert.True(CreateHardLink(
-                Path.Join(extras, $"other name {i}"), Path.Join(FolderAt(root, i / FilesPerFolder), FileAt(i).Name), 0));
-        }
+        await ScanExporter.WriteCsvAsync(scan, csv, cancel);
+        output.WriteLine($"CSV: {clock.ElapsedMilliseconds:N0} ms, {ByteSize.Format(csv.Length)}");
+        clock.Restart();
+        await ScanExporter.WriteJsonAsync(scan, json, cancel);
+        output.WriteLine($"JSON: {clock.ElapsedMilliseconds:N0} ms, {ByteSize.Format(json.Length)}");
+        WritePeak();
 
-        // following one of these would count everything again, without an end
-        for (var i = 0; i < Junctions; i++)
-            Windows.TestFolder.Run("cmd", "/c", "mklink", "/J", Path.Join(extras, $"junction {i}"), root);
-        var deep = Directory.CreateDirectory(Path.Join(extras, string.Join('\\', Enumerable.Repeat(new string('d', 50), 8)))).FullName;
-        for (var i = 0; i < LongPaths; i++)
-            File.WriteAllBytes(Path.Join(deep, $"long path {i}"), Content[..100]);
-        File.WriteAllText(marker, "");
-        output.WriteLine($"Created {files:N0} files in {clock.Elapsed.TotalSeconds:N1} s");
-        return expected;
+        csv.Position = json.Position = 0;
+        using var reader = new StreamReader(csv);
+        // generated names need no quotes; only a list of flags has a comma
+        var rows = Lines(reader).Select(line => line.Split(',', 6)).ToArray();
+        Assert.Equal((files.Root, "Scan", $"{files.Count().Size}"), (rows[1][0], rows[1][1], rows[1][2]));
+        CheckExport(files, rows.Skip(2).Select(row => (row[0], row[1], long.Parse(row[2]), row[5])));
+
+        using var document = await JsonDocument.ParseAsync(json, cancellationToken: cancel);
+        Assert.True(document.RootElement.GetProperty("complete").GetBoolean());
+        Assert.Equal(files.Count().Size, document.RootElement.GetProperty("size").GetInt64());
+        CheckExport(files, document.RootElement.GetProperty("entries").EnumerateArray().Select(entry => (
+            entry.GetProperty("path").GetString()!,
+            CultureInfo.InvariantCulture.TextInfo.ToTitleCase(entry.GetProperty("type").GetString()!),
+            entry.GetProperty("size").GetInt64(),
+            entry.TryGetProperty("flags", out var flags) ? flags.GetString()! : "")));
+
+        static IEnumerable<string> Lines(StreamReader reader)
+        {
+            while (reader.ReadLine() is { } line)
+                yield return line;
+        }
     }
 
-    [LibraryImport("kernel32", EntryPoint = "CreateHardLinkW", StringMarshalling = StringMarshalling.Utf16)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool CreateHardLink(string name, string existing, nint security);
+    [Fact]
+    public async Task A_small_tree_is_scanned_matched_and_exported_exactly()
+    {
+        using var folder = new Windows.TestFolder();
+        var files = new GeneratedFiles(folder["files"], 2000);
+        files.Create();
+
+        var scan = await Scan(files);
+
+        CheckTotals(files, scan);
+        CheckDuplicates(files, scan.Tree, await DuplicateFinder.FindAsync(scan.Tree, new WindowsLister(), null, TestContext.Current.CancellationToken));
+        await CheckExports(files, scan);
+    }
+
+    [Fact(Explicit = true)]
+    public async Task Duplicates_in_a_large_tree_are_found_exactly()
+    {
+        var files = LargeFiles();
+        var tree = (await Scan(files)).Tree;
+        var lister = new WindowsLister();
+        var progress = new Last<DuplicateProgress>();
+
+        var clock = Stopwatch.StartNew();
+        var found = await DuplicateFinder.FindAsync(tree, lister, progress, TestContext.Current.CancellationToken);
+        output.WriteLine(
+            $"Duplicates: {clock.Elapsed.TotalSeconds:N1} s, {found.Groups.Sum(group => group.Files.Count):N0} files in {found.Groups.Count:N0} groups, "
+            + $"{ByteSize.Format(progress.Value!.BytesRead)} read");
+        WritePeak();
+        CheckDuplicates(files, tree, found);
+
+        using var stop = new CancellationTokenSource();
+        var running = DuplicateFinder.FindAsync(tree, lister, progress, stop.Token);
+        await Task.Delay(clock.Elapsed / 4, TestContext.Current.CancellationToken);
+        var time = await stop.CancelAndTimeAsync(running);
+        output.WriteLine($"Cancel after a quarter: {time} ms");
+        Assert.True((await running).Cancelled);
+        Assert.InRange(time, 0, 1000);
+    }
+
+    [Fact(Explicit = true)]
+    public async Task A_large_tree_is_exported_exactly()
+    {
+        var files = LargeFiles();
+        await CheckExports(files, await Scan(files));
+    }
 
     // the first run includes the time to compile the code
     private void Time<T>(string what, Func<T> work)
@@ -133,29 +175,19 @@ public partial class LargeScanTests(ITestOutputHelper output)
     [Fact(Explicit = true)]
     public async Task A_large_tree_is_scanned_exactly()
     {
-        var files = int.Parse(Environment.GetEnvironmentVariable("SUKOD_BENCH_FILES") ?? "1000000");
-        var root = Path.Join(BenchFolder(), $"files-{files}");
-        output.WriteLine($"Files are in {root} and stay there");
-        var expected = Generate(root, files);
+        var files = LargeFiles();
         var cancel = TestContext.Current.CancellationToken;
-        var request = new ScanRequest(root, AccessMode.Standard, new WindowsLister());
+        var request = new ScanRequest(files.Root, AccessMode.Standard, new WindowsLister());
 
         var before = GC.GetTotalMemory(forceFullCollection: true);
         var scan = await Scanner.ScanAsync(request, null, cancel);
         var peak = Process.GetCurrentProcess().PeakWorkingSet64;
         var held = GC.GetTotalMemory(forceFullCollection: true) - before;
         var tree = scan.Tree;
-        output.WriteLine($"Scan: {scan.Duration.TotalSeconds:N2} s, {files / scan.Duration.TotalSeconds:N0} files per second");
+        output.WriteLine($"Scan: {scan.Duration.TotalSeconds:N2} s, {scan.Tree.FileCount(FileTree.Root) / scan.Duration.TotalSeconds:N0} files per second");
         output.WriteLine($"Memory: {held / (double)tree.Count:N1} bytes per entry, {ByteSize.Format(peak)} peak working set");
 
-        int Count(EntryFlags flag) => Enumerable.Range(1, tree.Count - 1).Count(i => tree.Has(i, flag));
-        Assert.Empty(scan.Issues);
-        Assert.Equal(
-            expected,
-            new Totals(
-                tree.FileCount(FileTree.Root), tree.FolderCount(FileTree.Root), tree.Size(FileTree.Root),
-                Count(EntryFlags.Hidden), Count(EntryFlags.System), Count(EntryFlags.Protected),
-                Count(EntryFlags.Link), Count(EntryFlags.HardLinkCopy)));
+        CheckTotals(files, scan);
 
         // the second scan has everything in the system's cache
         var again = await Scanner.ScanAsync(request, null, cancel);
@@ -171,7 +203,6 @@ public partial class LargeScanTests(ITestOutputHelper output)
         }
 
         await TimeEverything(scan, again.Tree);
-        output.WriteLine($"Files are in {root} and stay there");
     }
 
     private async Task TimeEverything(ScanResult scan, FileTree other)
@@ -229,30 +260,30 @@ public partial class LargeScanTests(ITestOutputHelper output)
                         names[i], 1000, 4096, 1, 0, (UInt128)(1 + (i % 4 == 0 ? folder / 2 : folder) * (long)filesPerFolder + i)));
         });
 
-        var progress = new Latest();
+        var progress = new Last<ScanProgress>();
         foreach (var part in new[] { 0.5, 0.95, 1 })
         {
             using var stop = new CancellationTokenSource();
             var running = Scanner.ScanAsync(new ScanRequest(@"X:\", AccessMode.Standard, lister), progress, stop.Token);
-            while (!running.IsCompleted && (progress.Files < part * folders * filesPerFolder || part == 1))
+            while (!running.IsCompleted && ((progress.Value?.Files ?? 0) < part * folders * filesPerFolder || part == 1))
                 await Task.Delay(5, TestContext.Current.CancellationToken);
             var time = await stop.CancelAndTimeAsync(running);
             var scan = await running;
             output.WriteLine($"Cancel after {part:P0}: {time} ms, {scan.Tree.Count:N0} entries, scan took {scan.Duration.TotalSeconds:N2} s");
             Assert.InRange(time, 0, 1000);
-            progress.Files = 0;
+            progress.Value = null;
             if (part == 1)
                 await TimeEverything(scan, scan.Tree);
         }
 
-        output.WriteLine($"Peak working set: {ByteSize.Format(Process.GetCurrentProcess().PeakWorkingSet64)}");
+        WritePeak();
     }
 
-    private sealed class Latest : IProgress<ScanProgress>
+    private sealed class Last<T> : IProgress<T>
     {
-        public long Files { get; set; }
+        public T? Value { get; set; }
 
-        public void Report(ScanProgress value) => Files = value.Files;
+        public void Report(T value) => Value = value;
     }
 
     [Theory(Explicit = true)]
