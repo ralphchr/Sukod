@@ -30,6 +30,7 @@ public sealed record DeletionPlan(
     int HiddenOrSystemFiles);
 
 /// <param name="Deleted">Everything that is gone, also when its folder could only be deleted in part.</param>
+/// <param name="FreedSize">Size on disk that was really freed: a file with another name left counts as 0.</param>
 /// <param name="Cancelled">Stopped by the user between two items. What was deleted before that is in <paramref name="Deleted"/>.</param>
 public sealed record DeletionReport(IReadOnlyList<int> Deleted, IReadOnlyList<ScanIssue> Failed, long FreedSize, bool Cancelled);
 
@@ -47,6 +48,7 @@ public static class Deletion
     /// <summary>
     /// Deletes the plan's items and takes them out of the tree. Right before each item, it is read again: an item that
     /// changed since the scan is not deleted, nor is a folder with anything new or changed inside at any depth.
+    /// A folder's own date doesn't count as a change, because deleting something inside it changes that date.
     /// Duplicates are compared again too. Folders that can't be recycled are deleted entry by entry, only what the
     /// scan knows. Without <paramref name="allowPermanent"/>, items that can't be recycled are reported as failed.
     /// </summary>

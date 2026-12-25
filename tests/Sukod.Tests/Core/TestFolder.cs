@@ -1,0 +1,82 @@
+using System.Diagnostics;
+using Sukod.Core;
+
+namespace Sukod.Tests;
+
+/// <summary>A new, uniquely named folder that is deleted again after the test.</summary>
+public sealed class TestFolder : IDisposable
+{
+    private const string Prefix = "sukod-test-";
+
+    private readonly List<string> _junctions = [];
+
+    public TestFolder()
+    {
+        Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), Prefix + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path);
+    }
+
+    public string Path { get; }
+
+    /// <summary>Creates a file and its folders. Names are used as they are, even ones Windows would change.</summary>
+    public string File(string name, int size, FileAttributes attributes = FileAttributes.Normal)
+    {
+        var path = System.IO.Path.Join(Path, name);
+        var exact = @"\\?\" + path;
+        Directory.CreateDirectory(exact[..exact.LastIndexOf('\\')]);
+        System.IO.File.WriteAllBytes(exact, new byte[size]);
+        System.IO.File.SetAttributes(exact, attributes);
+        return path;
+    }
+
+    public string Folder(string name, FileAttributes attributes = FileAttributes.Normal)
+    {
+        var path = System.IO.Path.Join(Path, name);
+        Directory.CreateDirectory(@"\\?\" + path).Attributes |= attributes;
+        return path;
+    }
+
+    /// <summary>Junctions need no special rights, unlike symbolic links.</summary>
+    public string Junction(string name, string target)
+    {
+        var path = System.IO.Path.Join(Path, name);
+        using var process = Process.Start(new ProcessStartInfo("cmd.exe", ["/c", "mklink", "/J", path, target])
+        {
+            RedirectStandardOutput = true,
+            CreateNoWindow = true,
+        })!;
+        process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        Assert.Equal(0, process.ExitCode);
+        _junctions.Add(path);
+        return path;
+    }
+
+    public void Dispose()
+    {
+        var parent = System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetTempPath());
+        Assert.Equal(parent, System.IO.Path.GetDirectoryName(Path));
+        Assert.StartsWith(Prefix, System.IO.Path.GetFileName(Path));
+        // only the junction itself; a recursive delete fails on junctions in long paths
+        foreach (var junction in _junctions)
+        {
+            if (Directory.Exists(junction))
+                Directory.Delete(junction);
+        }
+
+        Directory.Delete(@"\\?\" + Path, recursive: true);
+    }
+}
+
+/// <summary>Lists whatever a test wants, without a disk.</summary>
+public sealed class FakeLister(Action<string, List<NewEntry>, List<ScanIssue>, CancellationToken> list) : IFileLister
+{
+    public bool ReportsSizeOnDisk { get; init; }
+
+    public Func<string, Stream> Open { get; init; } = _ => throw new NotSupportedException();
+
+    public void List(string folder, List<NewEntry> entries, List<ScanIssue> issues, CancellationToken cancel) =>
+        list(folder, entries, issues, cancel);
+
+    public Stream OpenRead(string path) => Open(path);
+}
