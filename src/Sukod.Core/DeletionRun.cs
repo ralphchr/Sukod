@@ -192,10 +192,20 @@ internal sealed class DeletionRun(
         }
 
         // moving a folder can stop halfway, so look at what is really gone
-        foreach (var index in FindGone(item, folders, ifUnknown: error is null))
-            Count(index, recycled: true);
-        if (!tree.Has(item, EntryFlags.Removed))
-            Fail(item, error ?? new IOException("It is still there."));
+        var gone = FindGone(item, folders, ifUnknown: error is null);
+        foreach (var index in gone)
+            Count(index, recycled: error is null);
+        if (error is null)
+        {
+            if (!tree.Has(item, EntryFlags.Removed))
+                Fail(item, new IOException("It is still there."));
+            return;
+        }
+
+        // after an error nothing proves that something reached the bin, so never promise that it can be restored
+        var lost = gone.Count == 0 ? "" : gone[0] == item ? "It is gone, but not in the Recycle Bin. "
+            : "Parts of it are gone, but not in the Recycle Bin. ";
+        Fail(item, error, lost);
     }
 
     private List<int> FindGone(int item, List<int> folders, bool ifUnknown)
@@ -294,8 +304,8 @@ internal sealed class DeletionRun(
         Count(index, recycled: false);
     }
 
-    private void Fail(int index, Exception error) =>
-        _failed.Add(new ScanIssue(tree.FullPath(index), ScanRun.ReasonOf(error), error.Message));
+    private void Fail(int index, Exception error, string lost = "") =>
+        _failed.Add(new ScanIssue(tree.FullPath(index), ScanRun.ReasonOf(error), lost + error.Message));
 
     /// <summary>
     /// Throws unless every duplicate in this item has an identical copy that stays, and remembers which one.

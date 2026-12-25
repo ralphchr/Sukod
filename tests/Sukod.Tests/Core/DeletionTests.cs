@@ -83,6 +83,55 @@ public class DeletionTests
         Assert.EndsWith("changed its mind", Assert.Single(report.Failed).Path);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_mixed_selection_never_deletes_for_good_without_permission(bool allowPermanent)
+    {
+        _disk.File("file", "1");
+        _disk.File(@"folder\inside", "22");
+        _disk.File("usb file", "333");
+        _disk.File(@"usb folder\inside", "4444");
+        _disk.NotRecyclable.UnionWith(["usb file", "usb folder"]);
+        var tree = await _disk.Scan();
+
+        var plan = Plan(tree, "file", "folder", "usb file", "usb folder");
+        var report = await Execute(tree, plan, allowPermanent);
+
+        // these are what the second question is about
+        Assert.Equal(["usb file", "usb folder"], Names(tree, plan.PermanentItems));
+        Assert.Equal(4, plan.Items.Count);
+        if (allowPermanent)
+        {
+            Assert.Equal(["recycle file", "recycle folder", "delete usb file", @"delete usb folder\inside", "delete usb folder"], _disk.Log);
+            Assert.Equal((70, 30), (report.FreedSize, report.RecycledSize));
+            Assert.Empty(report.Failed);
+            return;
+        }
+
+        Assert.Equal(["recycle file", "recycle folder"], _disk.Log);
+        Assert.Equal((0, 30), (report.FreedSize, report.RecycledSize));
+        Assert.Equal([@"X:\data\usb file", @"X:\data\usb folder"], report.Failed.Select(issue => issue.Path));
+    }
+
+    [Fact]
+    public async Task The_plan_counts_files_that_are_stored_online()
+    {
+        _disk.File("online", "1", EntryFlags.CloudOnly);
+        _disk.File(@"a\online", "22", EntryFlags.CloudOnly);
+        _disk.File(@"a\here", "333");
+        _disk.File(@"a\gone", "4444", EntryFlags.CloudOnly);
+        _disk.Folder(@"a\folder", EntryFlags.CloudOnly);
+        _disk.File("not picked", "55555", EntryFlags.CloudOnly);
+        var tree = await _disk.Scan();
+        tree.Remove(Find(tree, @"a\gone"));
+
+        var plan = Plan(tree, "online", "a", @"a\online");
+
+        Assert.Equal((2, 3), (plan.CloudOnlyFiles, plan.CloudOnlySize));
+        Assert.Empty(plan.Blocked);
+    }
+
     public static TheoryData<string, IssueReason> Changes => new()
     {
         { "size", IssueReason.ReadError },
@@ -293,8 +342,9 @@ public class DeletionTests
         var report = await Delete(tree, "a");
 
         Assert.Equal([@"a\b\gone2", @"a\c", @"a\gone1"], Names(tree, report.Deleted));
-        Assert.Equal([new ScanIssue(@"X:\data\a", IssueReason.InUse, "in use")], report.Failed);
-        Assert.Equal((0, 70), (report.FreedSize, report.RecycledSize));
+        Assert.Equal(
+            [new ScanIssue(@"X:\data\a", IssueReason.InUse, "Parts of it are gone, but not in the Recycle Bin. in use")], report.Failed);
+        Assert.Equal((70, 0), (report.FreedSize, report.RecycledSize));
         Assert.Equal(3, tree.Size(FileTree.Root));
     }
 
@@ -372,26 +422,45 @@ public class DeletionTests
         Assert.Equal(@"X:\data\b\kept", Assert.Single(report.Failed).Path);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task An_item_that_cannot_be_checked_after_an_error_is_not_reported_as_gone(bool readable)
+    [Fact]
+    public async Task An_item_that_cannot_be_checked_after_an_error_is_not_reported_as_gone()
     {
         _disk.File(@"a\file");
         var tree = await _disk.Scan();
         _disk.BeforeDelete = name =>
         {
             _disk.Lose(name);
-            if (!readable)
-                _disk.BeforeRead = _ => throw new UnauthorizedAccessException("No access.");
+            _disk.BeforeRead = _ => throw new UnauthorizedAccessException("No access.");
             throw new IOException("The drive had a problem.");
         };
 
         var report = await Execute(tree, Plan(tree, @"a\file"));
 
-        Assert.Equal(readable ? [@"a\file"] : [], Names(tree, report.Deleted));
-        Assert.Equal(readable ? [] : ["The drive had a problem."], report.Failed.Select(issue => issue.Detail));
-        Assert.Equal(readable, tree.Has(Find(tree, @"a\file"), EntryFlags.Removed));
+        Assert.Empty(report.Deleted);
+        Assert.Equal("The drive had a problem.", Assert.Single(report.Failed).Detail);
+        Assert.False(tree.Has(Find(tree, @"a\file"), EntryFlags.Removed));
+    }
+
+    [Theory]
+    [InlineData("a")]
+    [InlineData(@"a\file")]
+    public async Task An_item_that_a_failed_recycle_deleted_is_not_reported_as_recycled(string item)
+    {
+        _disk.File(@"a\file", "123");
+        var tree = await _disk.Scan();
+        _disk.BeforeDelete = name =>
+        {
+            _disk.Lose(name);
+            throw new IOException("It was too big.");
+        };
+
+        var report = await Execute(tree, Plan(tree, item));
+
+        Assert.Equal([item], Names(tree, report.Deleted));
+        Assert.Equal((30, 0), (report.FreedSize, report.RecycledSize));
+        Assert.Equal(
+            [new ScanIssue($@"X:\data\{item}", IssueReason.ReadError, "It is gone, but not in the Recycle Bin. It was too big.")],
+            report.Failed);
     }
 
     [Theory]
@@ -438,7 +507,7 @@ public class DeletionTests
         var file = tree.AddChildren(FileTree.Root, [new NewEntry("file", 0, 0, 0, EntryFlags.None)]);
         tree.Complete();
 
-        var report = await Execute(tree, new DeletionPlan([file], [], [], 1, 0, 0));
+        var report = await Execute(tree, new DeletionPlan([file], [], [], 1, 0, 0, 0, 0));
 
         Assert.Empty(_disk.Log);
         Assert.Single(report.Failed);
