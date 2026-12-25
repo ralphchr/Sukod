@@ -1,11 +1,9 @@
-using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Rendering.SceneGraph;
 using Avalonia.Skia;
-using Avalonia.Threading;
 using SkiaSharp;
 
 namespace Sukod.UI.Controls;
@@ -15,9 +13,6 @@ namespace Sukod.UI.Controls;
 public class GlassLens : Control
 {
     public static readonly StyledProperty<CornerRadius> CornerRadiusProperty = Border.CornerRadiusProperty.AddOwner<GlassLens>();
-
-    /// <summary>Longest time one blur may take before panels stop blurring.</summary>
-    public static readonly TimeSpan Budget = TimeSpan.FromMilliseconds(4);
 
     private const float Band = 14;
     private const float Bend = 12;
@@ -45,12 +40,8 @@ public class GlassLens : Control
         """;
 
     private static readonly SKRuntimeEffect? Lens = SKRuntimeEffect.CreateShader(Source, out _);
-    private static bool _measured;
 
     static GlassLens() => AffectsRender<GlassLens>(CornerRadiusProperty);
-
-    /// <summary>Raised once on the UI thread with the time one blur of this panel takes, or null without a graphics card.</summary>
-    public static event Action<TimeSpan?>? Measured;
 
     public CornerRadius CornerRadius
     {
@@ -62,35 +53,6 @@ public class GlassLens : Control
     {
         var radius = Math.Min(CornerRadius.TopLeft, Math.Min(Bounds.Width, Bounds.Height) / 2);
         context.Custom(new Draw(new Rect(Bounds.Size), (float)radius));
-    }
-
-    private static void MeasureOnce(GRContext? graphics, SKSizeI size)
-    {
-        if (_measured)
-            return;
-        _measured = true;
-        var time = graphics is null ? (TimeSpan?)null : MeasureBlur(graphics, size);
-        Dispatcher.UIThread.Post(() => Measured?.Invoke(time));
-    }
-
-    private static TimeSpan? MeasureBlur(GRContext graphics, SKSizeI size)
-    {
-        using var surface = SKSurface.Create(graphics, true, new SKImageInfo(size.Width, size.Height));
-        if (surface is null)
-            return null;
-        using var blur = SKImageFilter.CreateBlur(12, 12);
-        using var paint = new SKPaint { ImageFilter = blur, Color = SKColors.Gray };
-        var clock = new Stopwatch();
-        // the first round also compiles shaders, so only the later ones count
-        for (var round = 0; round < 4; round++)
-        {
-            if (round == 1)
-                clock.Start();
-            surface.Canvas.DrawRect(0, 0, size.Width, size.Height, paint);
-            graphics.Flush(true, true);
-        }
-
-        return clock.Elapsed / 3;
     }
 
     private sealed class Draw(Rect bounds, float radius) : ICustomDrawOperation
@@ -117,7 +79,7 @@ public class GlassLens : Control
             if (lease.SkSurface is not { } surface || area.IsEmpty || !toPixels.TryInvert(out var toLocal))
                 return;
 
-            MeasureOnce(lease.GrContext, area.Size);
+            GlassSpeed.MeasureOnce(lease.GrContext, area.Size);
             using var behind = surface.Snapshot(area);
             if (behind is null)
                 return;

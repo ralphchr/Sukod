@@ -55,4 +55,12 @@ public class GlassTests
 
         Assert.NotEqual(plain[165, 100], blur[165, 100]);
     }
+
+    [Fact]
+    public void Slow_or_missing_graphics_turn_blur_off()
+    {
+        Assert.Equal(GlassLevel.Blur, GlassSpeed.LevelFor(TimeSpan.FromMilliseconds(6)));
+        Assert.Equal(GlassLevel.Translucent, GlassSpeed.LevelFor(TimeSpan.FromMilliseconds(12)));
+        Assert.Equal(GlassLevel.Translucent, GlassSpeed.LevelFor(null));
+    }
 }
