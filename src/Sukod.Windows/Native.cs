@@ -23,7 +23,6 @@ internal static unsafe partial class Native
     public const uint FILE_ATTRIBUTE_RECALL_ON_OPEN = 0x40000;
     public const uint FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS = 0x400000;
 
-    public const uint FILE_SUPPORTS_HARD_LINKS = 0x00400000;
     public const int PHCM_EXPOSE_PLACEHOLDERS = 2;
     public const uint INVALID_FILE_SIZE = 0xFFFFFFFF;
 
@@ -60,11 +59,6 @@ internal static unsafe partial class Native
     [LibraryImport("kernel32", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool GetFileInformationByHandleEx(SafeFileHandle file, int infoClass, void* info, int size);
-
-    [LibraryImport("kernel32", EntryPoint = "GetVolumeInformationByHandleW", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool GetVolumeInformationByHandle(
-        SafeFileHandle file, nint name, int nameSize, nint serial, nint maxComponent, out uint flags, nint fileSystem, int fileSystemSize);
 
     [LibraryImport("kernel32", EntryPoint = "GetCompressedFileSizeW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     public static partial uint GetCompressedFileSize(string name, out uint high);

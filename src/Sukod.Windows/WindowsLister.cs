@@ -14,6 +14,7 @@ namespace Sukod.Windows;
 public sealed unsafe class WindowsLister : IFileLister
 {
     private const int BufferSize = 64 * 1024; // some network shares refuse more
+    private const long LastValidTime = 2650467743999999999; // the end of year 9999
 
     // offsets shared by all three information classes
     private const int LastWriteTime = 24, EndOfFile = 40, AllocationSize = 48, Attributes = 56, NameLength = 60, EaSize = 64;
@@ -43,10 +44,6 @@ public sealed unsafe class WindowsLister : IFileLister
         if (handle.IsInvalid)
             throw Failure(Marshal.GetLastPInvokeError(), folder);
 
-        // file systems without hard links may reuse ids, which would look like hard links
-        var hasIds = GetVolumeInformationByHandle(handle, 0, 0, 0, 0, out var volume, 0, 0)
-            && (volume & FILE_SUPPORTS_HARD_LINKS) != 0;
-
         var buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
         try
         {
@@ -60,7 +57,7 @@ public sealed unsafe class WindowsLister : IFileLister
                     if (GetFileInformationByHandleEx(handle, Layouts[layout].Class, data, BufferSize))
                     {
                         started = true;
-                        Read(data, layout, hasIds, folder, entries);
+                        Read(data, layout, folder, entries, issues);
                         continue;
                     }
 
@@ -109,7 +106,7 @@ public sealed unsafe class WindowsLister : IFileLister
         : @"\\?\" + path;
 
     private static void Read(
-        byte* data, int layout, bool hasIds, string folder, List<NewEntry> entries)
+        byte* data, int layout, string folder, List<NewEntry> entries, List<ScanIssue> issues)
     {
         var (_, tagAt, idAt, nameAt) = Layouts[layout];
         for (var item = data; ; item += *(uint*)item)
@@ -124,13 +121,26 @@ public sealed unsafe class WindowsLister : IFileLister
                 var allocated = isFolder ? 0 : *(long*)(item + AllocationSize);
                 if (allocated == 0 && size > 0 && (attributes & FILE_ATTRIBUTE_SPARSE_FILE) == 0 && !IsCloudOnly(attributes))
                     allocated = MeasureAllocated(Path.Join(folder, name), size);
+                var written = *(long*)(item + LastWriteTime);
+                if (written is < 0 or > LastValidTime)
+                {
+                    issues.Add(new ScanIssue(Path.Join(folder, name), IssueReason.ReadError, "The file has an invalid date."));
+                    written = 0;
+                }
+
                 entries.Add(new NewEntry(
                     name,
                     size,
                     allocated,
-                    ToSeconds(*(long*)(item + LastWriteTime)),
+                    FileTree.ToSeconds(DateTime.FromFileTimeUtc(written)),
                     flags,
-                    !hasIds || idAt < 0 ? 0 : layout == 0 ? *(UInt128*)(item + idAt) : *(ulong*)(item + idAt)));
+                    layout switch
+                    {
+                        0 => *(UInt128*)(item + idAt),
+                        // all ones means the file system has no id for this file
+                        1 when *(ulong*)(item + idAt) != ulong.MaxValue => *(ulong*)(item + idAt),
+                        _ => 0,
+                    }));
             }
 
             if (*(uint*)item == 0)
@@ -171,10 +181,6 @@ public sealed unsafe class WindowsLister : IFileLister
     // IsReparseTagNameSurrogate: junctions, symbolic links and mount points, but not OneDrive or compressed files
     private static bool IsLink(uint attributes, uint tag) =>
         (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 && (tag & 0x20000000) != 0;
-
-    // file times on real disks can be invalid, which DateTime would refuse
-    private static uint ToSeconds(long fileTime) =>
-        (uint)Math.Clamp(fileTime / TimeSpan.TicksPerSecond - 11_644_473_600, 0, uint.MaxValue);
 
     private static bool IsUnsupported(int error) =>
         error is ERROR_INVALID_FUNCTION or ERROR_NOT_SUPPORTED or ERROR_INVALID_PARAMETER or ERROR_INVALID_LEVEL;

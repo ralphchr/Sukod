@@ -1,5 +1,7 @@
+using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using Microsoft.Win32.SafeHandles;
 using Sukod.Core;
 using Sukod.Windows;
 
@@ -218,4 +220,44 @@ public sealed class WindowsListerTests : IDisposable
         Assert.Contains("(395)", error.Message);
         Assert.Equal(before["online"], List(path)["online"]);
     }
+
+    [Fact]
+    public void A_link_that_cannot_be_opened_still_counts_as_a_link()
+    {
+        _folder.Junction("junction", _folder.Folder("target"));
+        // without the right to synchronize, the junction is visible but can't be opened; /L is the link itself
+        TestFolder.Run("icacls", _folder["junction"], "/deny", "*S-1-1-0:(S)", "/L", "/Q");
+        try
+        {
+            Assert.Equal(EntryFlags.Folder | EntryFlags.Link, List(_folder.Path)["junction"].Flags);
+        }
+        finally
+        {
+            TestFolder.Run("icacls", _folder["junction"], "/remove:d", "*S-1-1-0", "/L", "/Q");
+        }
+    }
+
+    [Fact]
+    public void An_invalid_date_does_not_hide_the_other_files()
+    {
+        _folder.File("a", 1);
+        var odd = _folder.File("b", 2);
+        _folder.File("c", 3);
+        using (var handle = File.OpenHandle(odd, FileMode.Open, FileAccess.ReadWrite))
+        {
+            var afterYear9999 = long.MaxValue;
+            Assert.True(SetFileTime(handle, 0, 0, ref afterYear9999));
+        }
+
+        List<NewEntry> entries = [];
+        List<ScanIssue> issues = [];
+        new WindowsLister().List(_folder.Path, entries, issues, TestContext.Current.CancellationToken);
+
+        Assert.Equal(["a", "b", "c"], entries.Select(entry => entry.Name).Order());
+        Assert.Equal((2, 0u), (entries[1].Size, entries[1].Modified));
+        Assert.Equal((odd, IssueReason.ReadError), (Assert.Single(issues).Path, issues[0].Reason));
+    }
+
+    [DllImport("kernel32")]
+    private static extern bool SetFileTime(SafeFileHandle file, nint created, nint accessed, ref long modified);
 }
