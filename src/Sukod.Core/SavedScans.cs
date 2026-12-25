@@ -43,8 +43,8 @@ public sealed record ScanChange(string Path, bool IsFolder, ChangeKind Kind, lon
 
 /// <param name="Changes">Biggest difference first.</param>
 /// <param name="NotCompared">
-/// Folders whose content is unknown in at least one scan, so anything can have changed there, and files whose details
-/// are unknown in one of them. An empty path is the root.
+/// Folders and files whose content or details are unknown in at least one scan, so anything can have changed there.
+/// An empty path is the root.
 /// </param>
 public sealed record ComparisonResult(IReadOnlyList<ScanChange> Changes, IReadOnlyList<string> NotCompared);
 
@@ -93,7 +93,7 @@ public static class ScanComparison
                 {
                     folders.Add((before, index, at));
                 }
-                else if (HasDetails(older, before) != HasDetails(newer, index))
+                else if (!HasDetails(older, before) || !HasDetails(newer, index))
                 {
                     notCompared.Add(PathOf(newer, index));
                     if (older.Size(before) != newer.Size(index))

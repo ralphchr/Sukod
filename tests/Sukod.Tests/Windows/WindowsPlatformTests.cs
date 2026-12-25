@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Security;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using Microsoft.Win32;
@@ -125,10 +126,26 @@ public sealed class WindowsPlatformTests : IDisposable
             using (var accounts = Registry.CurrentUser.CreateSubKey(name + @"\Second!account\UserSyncRoots"))
                 accounts.SetValue("one", @"X:\");
             Registry.CurrentUser.CreateSubKey(name + @"\Unfinished").Dispose();
-
-            Assert.Equal(
-                [@"X:\", @"X:\one\Cloud", @"X:\two\Cloud"],
-                WindowsPlatform.FindSyncedFolders(Registry.CurrentUser, name).Order(StringComparer.Ordinal));
+            using var closed = Registry.CurrentUser.CreateSubKey(name + @"\Closed!account\UserSyncRoots");
+            closed.SetValue("one", @"X:\closed");
+            var rule = new RegistryAccessRule(
+                WindowsIdentity.GetCurrent().User!, RegistryRights.QueryValues, AccessControlType.Deny);
+            var security = closed.GetAccessControl();
+            security.AddAccessRule(rule);
+            closed.SetAccessControl(security);
+            try
+            {
+                Assert.Throws<SecurityException>(
+                    () => Registry.CurrentUser.OpenSubKey(name + @"\Closed!account\UserSyncRoots"));
+                Assert.Equal(
+                    [@"X:\", @"X:\one\Cloud", @"X:\two\Cloud"],
+                    WindowsPlatform.FindSyncedFolders(Registry.CurrentUser, name).Order(StringComparer.Ordinal));
+            }
+            finally
+            {
+                security.RemoveAccessRule(rule);
+                closed.SetAccessControl(security);
+            }
         }
         finally
         {

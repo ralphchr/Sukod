@@ -12,7 +12,7 @@ internal static unsafe partial class Libc
     public const uint S_IFMT = 0xF000, S_IFDIR = 0x4000, S_IFREG = 0x8000, S_IFLNK = 0xA000;
 
     private const int O_CLOEXEC = 0x80000;
-    private const int AT_SYMLINK_NOFOLLOW = 0x100, AT_NO_AUTOMOUNT = 0x800;
+    private const int AT_SYMLINK_NOFOLLOW = 0x100, AT_NO_AUTOMOUNT = 0x800, AT_REMOVEDIR = 0x200;
     private const uint STATX_BASIC_STATS = 0x7FF;
 
     [StructLayout(LayoutKind.Explicit, Size = 256)]
@@ -86,6 +86,17 @@ internal static unsafe partial class Libc
     }
 
     public static int OpenForReading(byte* path) => open(path, O_CLOEXEC);
+
+    /// <summary>Opens a folder, but not a link to one.</summary>
+    public static int OpenFolder(byte* path) =>
+        // O_DIRECTORY and O_NOFOLLOW are not the same on the two processor types
+        open(path, O_CLOEXEC | (RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? 0x4000 | 0x8000 : 0x10000 | 0x20000));
+
+    /// <summary>Removes a file, a link or an empty folder.</summary>
+    public static bool Unlink(int folder, byte* name, bool isFolder) => unlinkat(folder, name, isFolder ? AT_REMOVEDIR : 0) == 0;
+
+    [LibraryImport("libc", SetLastError = true)]
+    private static partial int unlinkat(int folder, byte* name, int flags);
 
     /// <summary>The exact bytes of a path, ending in a zero.</summary>
     public static byte[] PathBytes(string path) => [.. UnixName.Encode(path), 0];
