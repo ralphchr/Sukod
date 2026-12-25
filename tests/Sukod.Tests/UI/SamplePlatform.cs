@@ -62,6 +62,8 @@ public sealed class SamplePlatform : IPlatform, IDisposable
 
     public ProtectedPaths ProtectedPaths { get; } = new([@"S:\Windows"], [@"S:\pagefile.sys"]);
 
+    public IReadOnlyList<string> SyncedFolders { get; set; } = [];
+
     public AccessState? AppUsageState => null;
 
     public Task<AccessRequestResult> RequestAppUsageAsync() => throw new NotSupportedException();
