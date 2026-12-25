@@ -42,11 +42,11 @@
 
   <ControlTheme x:Key="{x:Type c:ColourField}" TargetType="c:ColourField">
     <Setter Property="Foreground" Value="{StaticResource OnField}" />
-    <Setter Property="Padding" Value="32" />
+    <Setter Property="Padding" Value="52,44" />
     <Setter Property="Template">
       <ControlTemplate>
         <Panel>
-          <c:FieldPaint Tone="{TemplateBinding Tone}" CacheMode="BitmapCache" />
+          <c:FieldPaint Tone="{TemplateBinding Tone}" />
           <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
                             ContentTemplate="{TemplateBinding ContentTemplate}" Padding="{TemplateBinding Padding}" />
         </Panel>

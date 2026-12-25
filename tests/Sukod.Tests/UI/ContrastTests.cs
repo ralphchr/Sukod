@@ -9,8 +9,6 @@ namespace Sukod.Tests;
 
 public class ContrastTests
 {
-    private const double Readable = 4.5;
-
     private static Color Token(string key, bool dark)
     {
         Assert.True(Application.Current!.TryGetResource(key, dark ? ThemeVariant.Dark : ThemeVariant.Light, out var value), key);
@@ -34,7 +32,7 @@ public class ContrastTests
             foreach (var background in backgrounds)
             {
                 var contrast = Contrast.Between(Token(text, dark), Token(background, dark));
-                Assert.True(contrast >= Readable, $"{text} on {background}, dark {dark}: {contrast:0.00}");
+                Assert.True(contrast >= Contrast.Readable, $"{text} on {background}, dark {dark}: {contrast:0.00}");
             }
         }
     }
@@ -55,7 +53,7 @@ public class ContrastTests
                 foreach (var behind in new[] { "Canvas", "Card", "Active", "VioletDeep", "BlueDeep", "TealDeep", "EmberDeep" })
                 {
                     var contrast = Contrast.Between(text, Contrast.Over(Token(fill, dark), Token(behind, dark)));
-                    Assert.True(contrast >= Readable, $"{text} on {fill} over {behind}: {contrast:0.00}");
+                    Assert.True(contrast >= Contrast.Readable, $"{text} on {fill} over {behind}: {contrast:0.00}");
                 }
             }
         }
@@ -66,24 +64,33 @@ public class ContrastTests
     [InlineData(FieldTone.Blue)]
     [InlineData(FieldTone.Teal)]
     [InlineData(FieldTone.Ember)]
-    public void Colour_fields_stay_dark_behind_their_text(FieldTone tone)
+    public void Colour_fields_are_deep_behind_text_and_pale_elsewhere(FieldTone tone)
     {
         foreach (var dark in new[] { false, true })
         {
-            foreach (var (width, height) in new[] { (300, 180), (560, 320), (372, 140) })
+            foreach (var (width, height) in new[] { (348, 230), (700, 400), (498, 300) })
             {
-                var field = new ColourField { Tone = tone };
-                using var screen = new Screen(field, width, height, dark);
-                var pixels = screen.Capture($"field-{tone}-{width}{(dark ? "-dark" : "")}");
-                var inset = (int)field.Padding.Left;
-                var worst = double.MaxValue;
-                for (var y = inset; y < height - inset; y += 2)
+                var field = new ColourField
                 {
-                    for (var x = inset; x < width - inset; x += 2)
-                        worst = Math.Min(worst, Contrast.Between(Token("OnFieldSoft", dark), pixels[x, y]));
-                }
+                    Tone = tone, Margin = new Thickness(20),
+                    Content = new StackPanel
+                    {
+                        Children =
+                        {
+                            new TextBlock { Text = "Total found", Classes = { "title" } },
+                            new SizeText { Bytes = 412L << 30, Classes = { "figure" } },
+                            new TextBlock { Text = "11,348 files in 363 folders", Classes = { "soft" } },
+                        },
+                    },
+                };
+                using var screen = new Screen(field, width + 40, height + 40, dark);
+                var name = $"field-{tone}-{width}{(dark ? "-dark" : "")}";
+                var pixels = screen.Capture(name);
+                screen.CheckText(name);
 
-                Assert.True(worst >= Readable, $"{tone} {width}x{height}, dark {dark}: {worst:0.00}");
+                // the empty corner is lighter than the text side
+                var (corner, deep) = (pixels[20 + width - 40, 40], pixels[80, 20 + height / 2]);
+                Assert.True(Contrast.Between(corner, deep) > (dark ? 1.3 : 1.5), $"{name}: {corner} next to {deep}");
             }
         }
     }
