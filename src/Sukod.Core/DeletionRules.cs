@@ -1,6 +1,6 @@
 namespace Sukod.Core;
 
-/// <summary>Decides what must never be deleted. When a path is unclear, it is treated as protected.</summary>
+/// <summary>Decides what must never be deleted. Names that Windows could mix up count as the same.</summary>
 internal sealed class DeletionRules
 {
     private static readonly string[] MemoryFiles = ["pagefile.sys", "hiberfil.sys", "swapfile.sys"];
