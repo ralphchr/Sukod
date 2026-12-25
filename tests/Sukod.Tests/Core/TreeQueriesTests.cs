@@ -160,6 +160,19 @@ public class TreeQueriesTests
     }
 
     [Fact]
+    public void Equal_names_in_a_huge_result_keep_their_order()
+    {
+        var tree = new FileTree("/");
+        tree.AddChildren(FileTree.Root, [.. Enumerable.Range(0, 200_001).Select(i =>
+            new NewEntry(i % 3 == 0 ? "b" : "a", 0, 0, 0, EntryFlags.None))]);
+        tree.Complete();
+
+        var found = TreeQueries.Search(tree, EntryFilter.Everything, SortBy.Name, false, TestContext.Current.CancellationToken);
+
+        Assert.Equal(Enumerable.Range(1, 200_001).OrderBy(tree.Name, StringComparer.Ordinal), found);
+    }
+
+    [Fact]
     public void Search_sorts_by_every_column()
     {
         var tree = Flat(File("b", 3, modified: Now), File("C", 1, modified: Now.AddDays(-1)), File("a", 2));

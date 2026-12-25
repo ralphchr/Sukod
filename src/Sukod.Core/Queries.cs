@@ -81,9 +81,16 @@ public static class TreeQueries
             case SortBy.Name:
                 // millions of names take many seconds on one processor, but sharing out a small list costs more than it saves
                 if (result.Length > 200_000)
-                    result = [.. result.AsParallel().WithCancellation(cancel).OrderBy(tree.Name, StringComparer.OrdinalIgnoreCase)];
+                {
+                    // without the second key, equal names could change places from one search to the next
+                    result = [.. result.AsParallel().WithCancellation(cancel)
+                        .OrderBy(tree.Name, StringComparer.OrdinalIgnoreCase).ThenBy(index => index)];
+                }
                 else
+                {
                     Array.Sort(Array.ConvertAll(result, tree.Name), result, StringComparer.OrdinalIgnoreCase);
+                }
+
                 break;
             case SortBy.Modified:
                 Array.Sort(Array.ConvertAll(result, i => tree.Modified(i) ?? default), result);
