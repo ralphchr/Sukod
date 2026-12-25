@@ -369,6 +369,35 @@ public class ChartTests
         chart.Tree = SmallTree();
         await Show(screen, chart);
         Assert.Equal((FileTree.Root, 5), (chart.Folder, Items(chart).Length));
+
+        // a screen reader can still ask for the old entries while the new ones are prepared
+        var last = ControlAutomationPeer.CreatePeerForElement(Items(chart)[3]);
+        var empty = new FileTree(@"Y:\");
+        empty.Complete();
+        chart.Tree = empty;
+        Assert.Equal("notes.txt, Documents, 100 B, 10% of this folder", last.GetName());
+        await Show(screen, chart);
+        Assert.Equal(@"Y:\ is empty", Details(chart));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(typeof(TreemapView))]
+    [InlineData(typeof(PieChart))]
+    public async Task Fills_the_window_after_a_change_of_size(Type kind)
+    {
+        var chart = Create(kind, SmallTree());
+        using var screen = new Screen(chart, 900, 700);
+        await Show(screen, chart);
+        chart.Selected = Find(chart.Tree!, "photo.jpg");
+
+        (screen.Window.Width, screen.Window.Height) = (400, 640);
+        Dispatcher.UIThread.RunJobs();
+        await Show(screen, chart);
+
+        var places = Items(chart).Where(item => item.Size > 0).Select(item => item.Bounds).ToArray();
+        Assert.All(places, place => Assert.True(new Rect(chart.Bounds.Size).Contains(place), $"{place} is outside"));
+        Assert.Equal(chart.Bounds.Width, places.Max(place => place.Right), 1);
+        Assert.StartsWith("photo.jpg", Details(chart));
     }
 
     [AvaloniaTheory]

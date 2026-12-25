@@ -206,7 +206,7 @@ public class PieChart : EntryChart
     private sealed class Row : ChartItem
     {
         public Row(EntryChart chart, FileTree tree, ChildShare share, int number, double part)
-            : base(chart, share.Index, share.Size, share.Others, part, share.Category, LabelOf(tree, share))
+            : base(chart, tree, share.Index, share.Size, share.Others, part, share.Category, LabelOf(tree, share))
         {
             Number = number.ToString(CultureInfo.CurrentCulture);
             Padding = new Thickness(8, 0);

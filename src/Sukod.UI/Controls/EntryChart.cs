@@ -149,23 +149,6 @@ public abstract class EntryChart : Panel
             item.Focus();
     }
 
-    /// <summary>Everything the picture shows about an entry, in words.</summary>
-    internal string Describe(ChartItem item)
-    {
-        var tree = Tree!;
-        var size = $"{ByteSize.Format(item.Size)}, {Texts.Percent(item.Share)} of this folder";
-        if (!item.IsGroup && !tree.IsFolder(item.Index))
-            return $"{item.Label}, {TreeQueries.CategoryOf(item.Label)}, {size}";
-        // an open folder shows its colours itself, so it has no single one
-        var mostly = item.Category is { } category ? $", {Mostly(category)}" : "";
-        if (item.IsGroup)
-            return $"{item.Label}{mostly}, {size}";
-        if (tree.Has(item.Index, EntryFlags.Unreadable))
-            size = $"at least {size}, not everything inside could be read";
-        var files = Filter == EntryFilter.Everything ? $" with {Texts.Files(tree.FileCount(item.Index))}" : "";
-        return $"{item.Label}, folder{files}{mostly}, {size}";
-    }
-
     /// <summary>What most of the size is, for a folder or a group.</summary>
     internal static string Mostly(FileCategory category) => category switch
     {
@@ -353,7 +336,7 @@ public abstract class EntryChart : Panel
     private void Tell()
     {
         var item = _pointed ?? Items.FirstOrDefault(IsMarked);
-        _details.Text = item is not null && !_isStale ? Describe(item) : ShowsTotal && !_isNews ? "" : _summary;
+        _details.Text = item is not null && !_isStale ? item.Description : ShowsTotal && !_isNews ? "" : _summary;
         MarksChanged();
     }
 
@@ -369,10 +352,15 @@ public abstract class EntryChart : Panel
 public abstract class ChartItem : Decorator
 {
     private readonly EntryChart _chart;
+    // the chart may already have another one
+    private readonly FileTree _tree;
+    private readonly bool _isUnfiltered;
     private (bool IsMarked, bool IsFocused, bool IsPointed) _drawn;
 
-    protected ChartItem(EntryChart chart, int index, long size, int grouped, double share, FileCategory? category, string label)
+    protected ChartItem(
+        EntryChart chart, FileTree tree, int index, long size, int grouped, double share, FileCategory? category, string label)
     {
+        (_tree, _isUnfiltered) = (tree, chart.Filter == EntryFilter.Everything);
         (_chart, Index, Size, IsGroup, Share, Category, Label) = (chart, index, size, grouped > 0, share, category, label);
         Focusable = true;
         // one stop for the whole chart, and the arrow keys inside it
@@ -394,6 +382,25 @@ public abstract class ChartItem : Decorator
 
     /// <summary>The name, or how many entries a group has.</summary>
     public string Label { get; }
+
+    /// <summary>Everything the picture shows about the entry, in words.</summary>
+    public string Description
+    {
+        get
+        {
+            var size = $"{ByteSize.Format(Size)}, {Texts.Percent(Share)} of this folder";
+            if (!IsGroup && !_tree.IsFolder(Index))
+                return $"{Label}, {TreeQueries.CategoryOf(Label)}, {size}";
+            // an open folder shows its colours itself, so it has no single one
+            var mostly = Category is { } category ? $", {EntryChart.Mostly(category)}" : "";
+            if (IsGroup)
+                return $"{Label}{mostly}, {size}";
+            if (_tree.Has(Index, EntryFlags.Unreadable))
+                size = $"at least {size}, not everything inside could be read";
+            var files = _isUnfiltered ? $" with {Texts.Files(_tree.FileCount(Index))}" : "";
+            return $"{Label}, folder{files}{mostly}, {size}";
+        }
+    }
 
     internal bool IsMarked => _chart.IsMarked(this);
 
@@ -418,7 +425,7 @@ public abstract class ChartItem : Decorator
 
         protected override string GetClassNameCore() => nameof(ChartItem);
 
-        protected override string GetNameCore() => owner._chart.Describe(owner);
+        protected override string GetNameCore() => owner.Description;
 
         // the name already says everything
         protected override IReadOnlyList<AutomationPeer> GetChildrenCore() => [];

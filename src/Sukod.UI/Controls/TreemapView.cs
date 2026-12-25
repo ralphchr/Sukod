@@ -147,7 +147,7 @@ public class TreemapView : EntryChart
     private sealed class Tile : ChartItem
     {
         public Tile(EntryChart chart, FileTree tree, TreemapTile tile, double share)
-            : base(chart, tile.Index, tile.Size, tile.Grouped, share, tile.Category, LabelOf(tree, tile))
+            : base(chart, tree, tile.Index, tile.Size, tile.Grouped, share, tile.Category, LabelOf(tree, tile))
         {
             Place = PlaceOf(tile);
             const double lineHeight = 18, margin = 8;
