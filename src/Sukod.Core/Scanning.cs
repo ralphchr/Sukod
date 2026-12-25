@@ -1,0 +1,62 @@
+namespace Sukod.Core;
+
+public enum IssueReason
+{
+    AccessDenied,
+    InUse,
+    /// <summary>The entry was gone by the time it was read.</summary>
+    Vanished,
+    /// <summary>Android keeps this folder private.</summary>
+    BlockedBySystem,
+    ReadError,
+}
+
+/// <summary>Something that couldn't be read, with the reason from the system.</summary>
+public sealed record ScanIssue(string Path, IssueReason Reason, string Detail);
+
+public sealed record ScanProgress(
+    long Files, long Folders, long Bytes, int Issues, string CurrentFolder, TimeSpan Elapsed);
+
+/// <param name="Usage">Used space of the volume when <paramref name="Root"/> is a whole volume, otherwise null.</param>
+public sealed record ScanRequest(string Root, AccessMode Mode, IFileLister Lister, DriveUsage? Usage = null);
+
+public sealed class ScanResult
+{
+    /// <summary>Completed tree.</summary>
+    public required FileTree Tree { get; init; }
+
+    public required IReadOnlyList<ScanIssue> Issues { get; init; }
+
+    public required AccessMode Mode { get; init; }
+
+    public required DateTimeOffset StartedAt { get; init; }
+
+    public required TimeSpan Duration { get; init; }
+
+    /// <summary>The user stopped the scan, so parts are missing.</summary>
+    public bool Cancelled { get; init; }
+
+    public bool HasSizeOnDisk { get; init; }
+
+    public DriveUsage? Usage { get; init; }
+
+    /// <summary>Shown as "Limited": without extra access some folders are always out of reach.</summary>
+    public bool IsLimited => Mode == AccessMode.Standard;
+
+    public bool IsComplete => !Cancelled && Issues.Count == 0;
+
+    /// <summary>Used space of the volume that the scan didn't find, or null when that can't be told.</summary>
+    public long? Unaccounted =>
+        Usage is null || Cancelled || !HasSizeOnDisk ? null : Usage.Used - Tree.Allocated(FileTree.Root);
+}
+
+public static class Scanner
+{
+    /// <summary>
+    /// Scans with several threads. Stops within a second of a cancel and then returns what was found,
+    /// marked as <see cref="ScanResult.Cancelled"/>. Throws only when the root itself can't be read.
+    /// </summary>
+    public static Task<ScanResult> ScanAsync(
+        ScanRequest request, IProgress<ScanProgress>? progress, CancellationToken cancel) =>
+        throw new NotImplementedException();
+}

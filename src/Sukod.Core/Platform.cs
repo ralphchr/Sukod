@@ -1,0 +1,126 @@
+namespace Sukod.Core;
+
+public enum AccessMode
+{
+    /// <summary>What the signed-in user can read on Windows, or "All files access" on Android.</summary>
+    Standard,
+    /// <summary>Windows administrator rights with the backup privilege.</summary>
+    Full,
+    /// <summary>Android without root: adds Android/data and Android/obb where possible.</summary>
+    Shizuku,
+    /// <summary>Android with root: adds /data and all other partitions.</summary>
+    Root,
+}
+
+public enum AccessState
+{
+    /// <summary>Ready to use.</summary>
+    Granted,
+    /// <summary>Works on this device after the user approves it.</summary>
+    NeedsApproval,
+    /// <summary>Needs something that isn't there, such as Shizuku or a rooted phone.</summary>
+    Unavailable,
+}
+
+/// <param name="Explanation">One or two plain sentences: what the mode can see, or why it isn't available.</param>
+/// <param name="Experimental">True when the mode was never tested on a real setup.</param>
+public sealed record AccessModeInfo(
+    AccessMode Mode, string Name, AccessState State, string Explanation, bool Experimental = false);
+
+public enum AccessRequestResult
+{
+    Granted,
+    Declined,
+    /// <summary>The app starts again with more rights and this copy closes.</summary>
+    Restarting,
+    /// <summary>A system settings page opened. Read the access modes again when the app is back in front.</summary>
+    SettingsOpened,
+}
+
+public enum LocationKind
+{
+    Drive,
+    RemovableDrive,
+    InternalStorage,
+    SdCard,
+    /// <summary>The whole device, Android root mode only.</summary>
+    Device,
+}
+
+public sealed record DriveUsage(long Total, long Free)
+{
+    public long Used => Total - Free;
+}
+
+/// <summary>Something that can be scanned as a whole.</summary>
+public sealed record ScanLocation(string Path, string Name, LocationKind Kind, DriveUsage? Usage);
+
+/// <summary>Space used by one Android app, from the system's usage statistics.</summary>
+public sealed record AppUsage(string Name, string Package, long AppBytes, long DataBytes, long CacheBytes);
+
+/// <summary>Paths that must never be deleted. They cover everything inside them.</summary>
+public sealed record ProtectedPaths(IReadOnlyList<string> Folders, IReadOnlyList<string> Files);
+
+/// <summary>What each app head provides to the shared code.</summary>
+public interface IPlatform
+{
+    /// <summary>Every mode this platform knows, best last, including unavailable ones.</summary>
+    IReadOnlyList<AccessModeInfo> GetAccessModes();
+
+    /// <param name="scanPath">Folder to scan straight away if the app has to restart.</param>
+    Task<AccessRequestResult> RequestAccessAsync(AccessMode mode, string? scanPath);
+
+    /// <summary>Folder to scan on start, set when the app restarted for more access.</summary>
+    string? StartupScanPath { get; }
+
+    IReadOnlyList<ScanLocation> GetLocations(AccessMode mode);
+
+    /// <summary>Usage of the volume when the path is a volume's root, otherwise null.</summary>
+    DriveUsage? GetUsage(string path);
+
+    IFileLister CreateLister(AccessMode mode);
+
+    IFileRemover Remover { get; }
+
+    ProtectedPaths ProtectedPaths { get; }
+
+    /// <summary>State of the optional per-app sizes, or null when the platform has none.</summary>
+    AccessState? AppUsageState { get; }
+
+    Task<AccessRequestResult> RequestAppUsageAsync();
+
+    Task<IReadOnlyList<AppUsage>> GetAppUsageAsync(CancellationToken cancel);
+
+    /// <summary>Private folder for saved scans and settings.</summary>
+    string DataFolder { get; }
+}
+
+/// <summary>Reads folders and files. Must be safe to use from many threads.</summary>
+public interface IFileLister
+{
+    /// <summary>False when <see cref="NewEntry.Allocated"/> only repeats the logical size.</summary>
+    bool ReportsSizeOnDisk { get; }
+
+    /// <summary>
+    /// Appends every entry directly inside a folder, hidden and system ones included.
+    /// Throws when the folder can't be read; entries added before that are kept.
+    /// Problems with single entries go to <paramref name="issues"/> and the entry is still added.
+    /// Checks <paramref name="cancel"/> often enough to stop within a second in huge folders.
+    /// </summary>
+    void List(string folder, List<NewEntry> entries, List<ScanIssue> issues, CancellationToken cancel);
+
+    /// <summary>Opens a file for reading without locking others out. Must fail rather than download a cloud-only file.</summary>
+    Stream OpenRead(string path);
+}
+
+public interface IFileRemover
+{
+    /// <summary>False when the item would be deleted for good, for example on Android or on some USB drives.</summary>
+    bool CanRecycle(string path);
+
+    /// <summary>
+    /// Deletes a file or folder. Links are removed without touching their target.
+    /// Throws when it fails, and also when <paramref name="permanent"/> is false but the item can't be recycled.
+    /// </summary>
+    void Remove(string path, bool permanent);
+}
