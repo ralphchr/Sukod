@@ -108,6 +108,13 @@ public partial class PortableListerTests
 
         var incomplete = new FakeLister((path, _, issues, _) => issues.Add(new ScanIssue(path, IssueReason.ReadError, "partial")));
         Assert.Throws<IOException>(() => Read(incomplete, "hidden"));
+        var unknown = new FakeLister((path, found, issues, _) =>
+        {
+            found.AddRange(entries);
+            issues.Add(new ScanIssue(Path.Join(path, "hidden"), IssueReason.ReadError, "no details"));
+        });
+        Assert.Throws<IOException>(() => Read(unknown, "hidden"));
+        Assert.NotNull(Read(unknown, "inside"));
 
         NewEntry? Read(IFileLister from, string name) => from.Read(folder.Path, name, TestContext.Current.CancellationToken);
     }
