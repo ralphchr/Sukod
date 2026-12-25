@@ -1,0 +1,386 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using Sukod.Core;
+
+namespace Sukod.Tests;
+
+public class ScannerTests
+{
+    private static NewEntry File(string name, long size, UInt128 id = default) =>
+        new(name, size, size, 0, EntryFlags.None, id);
+
+    private static NewEntry Folder(string name) => new(name, 0, 0, 0, EntryFlags.Folder);
+
+    private static Task<ScanResult> Scan(
+        string root, IFileLister lister, IProgress<ScanProgress>? progress = null, CancellationToken? cancel = null) =>
+        Scanner.ScanAsync(new ScanRequest(root, AccessMode.Standard, lister), progress, cancel ?? TestContext.Current.CancellationToken);
+
+    private static int Find(FileTree tree, string name) =>
+        tree.Descendants(FileTree.Root).Single(i => tree.Name(i) == name);
+
+    [Fact]
+    public async Task Finds_every_file_with_exact_totals()
+    {
+        using var folder = new TestFolder();
+        folder.File("plain.txt", 1);
+        folder.File(".dotfile", 2);
+        folder.File("hidden", 4, FileAttributes.Hidden);
+        folder.File("system", 8, FileAttributes.System);
+        folder.File("protected", 16, FileAttributes.Hidden | FileAttributes.System);
+        folder.File("readonly", 32, FileAttributes.ReadOnly);
+        folder.Folder("secret", FileAttributes.Hidden | FileAttributes.System);
+        folder.File(@"secret\inside", 64, FileAttributes.Hidden);
+        folder.File(@"a\b\c\deep", 128);
+        folder.Folder("empty");
+
+        var result = await Scan(folder.Path, new PortableLister());
+
+        System.IO.File.SetAttributes(Path.Join(folder.Path, "readonly"), FileAttributes.Normal);
+        var tree = result.Tree;
+        Assert.True(result.IsComplete);
+        Assert.Equal(255, tree.Size(FileTree.Root));
+        Assert.Equal(8, tree.FileCount(FileTree.Root));
+        Assert.Equal(5, tree.FolderCount(FileTree.Root));
+        Assert.Equal(EntryFlags.None, tree.Flags(Find(tree, ".dotfile")));
+        Assert.Equal(EntryFlags.Hidden, tree.Flags(Find(tree, "hidden")));
+        Assert.Equal(EntryFlags.System, tree.Flags(Find(tree, "system")));
+        const EntryFlags all = EntryFlags.Hidden | EntryFlags.System | EntryFlags.Protected;
+        Assert.Equal(all, tree.Flags(Find(tree, "protected")));
+        Assert.Equal(all | EntryFlags.Folder, tree.Flags(Find(tree, "secret")));
+        Assert.InRange(tree.Modified(Find(tree, "deep"))!.Value, DateTime.UtcNow.AddMinutes(-5), DateTime.UtcNow.AddMinutes(5));
+    }
+
+    [Fact]
+    public async Task Links_are_listed_but_not_followed()
+    {
+        using var folder = new TestFolder();
+        folder.File(@"real\file", 10);
+        folder.Junction("loop", folder.Path);
+        folder.Junction(@"real\sibling", folder.Folder("other"));
+        folder.File(@"other\file2", 5);
+
+        var tree = (await Scan(folder.Path, new PortableLister())).Tree;
+
+        Assert.Equal(15, tree.Size(FileTree.Root));
+        Assert.Equal(2, tree.FileCount(FileTree.Root));
+        Assert.Equal(EntryFlags.Folder | EntryFlags.Link, tree.Flags(Find(tree, "loop")));
+        Assert.Equal((0, 0), tree.Children(Find(tree, "sibling")));
+    }
+
+    [Fact]
+    public async Task Symbolic_links_are_not_followed()
+    {
+        using var folder = new TestFolder();
+        var file = folder.File("file", 10);
+        try
+        {
+            System.IO.File.CreateSymbolicLink(Path.Join(folder.Path, "to-file"), file);
+            Directory.CreateSymbolicLink(Path.Join(folder.Path, "to-folder"), folder.Path);
+        }
+        catch (IOException)
+        {
+            Assert.Skip("Symbolic links need developer mode or administrator rights.");
+        }
+
+        var tree = (await Scan(folder.Path, new PortableLister())).Tree;
+
+        Assert.Equal(10, tree.Size(FileTree.Root));
+        Assert.Equal(EntryFlags.Link, tree.Flags(Find(tree, "to-file")));
+        Assert.Equal(EntryFlags.Folder | EntryFlags.Link, tree.Flags(Find(tree, "to-folder")));
+    }
+
+    [Fact]
+    public async Task Hard_links_are_counted_once()
+    {
+        var other = (UInt128)7 << 64;
+        var lister = new FakeLister((path, entries, _, _) => entries.AddRange(path switch
+        {
+            "/r" => [Folder("a"), Folder("b"), File("one", 100, 7), File("unknown", 1), File("unknown2", 1)],
+            _ => [File("again", 100, 7), File("same half", 10, other + (path == "/r/a" ? 1u : 2u)), File("zero half", 1000, other)],
+        }));
+
+        var tree = (await Scan("/r", lister)).Tree;
+
+        Assert.Equal(100 + 1 + 1 + 10 + 10 + 1000, tree.Size(FileTree.Root));
+        Assert.Equal(9, tree.FileCount(FileTree.Root));
+        Assert.Equal(3, tree.Descendants(FileTree.Root).Count(i => tree.Has(i, EntryFlags.HardLinkCopy)));
+    }
+
+    [Fact]
+    public async Task The_first_path_of_a_hard_link_counts_whatever_the_order()
+    {
+        const int folders = 40, files = 500;
+        static string Name(int folder) => $"f{folder:00}";
+        // few different ids, so most files have several names, spread over two volumes
+        static UInt128 Id(int folder, int file) =>
+            new((ulong)(folder % 2), (ulong)new Random(folder * files + file).Next(1, 8_000));
+
+        var paths = Enumerable.Range(0, folders)
+            .SelectMany(d => Enumerable.Range(0, files).Select(f => (Path: $"/r/{Name(d)}/{f}", Id: Id(d, f))));
+        var expected = paths.GroupBy(p => p.Id)
+            .Select(g => (Path: g.Select(p => p.Path).Min(StringComparer.Ordinal)!, Linked: g.Count() > 1))
+            .OrderBy(file => file.Path, StringComparer.Ordinal).ToArray();
+        Assert.Contains(expected, file => file.Linked);
+        Assert.Contains(expected, file => !file.Linked);
+
+        for (var run = 0; run < 5; run++)
+        {
+            var seed = run;
+            var lister = new FakeLister((path, entries, _, _) =>
+            {
+                if (path == "/r")
+                {
+                    var names = Enumerable.Range(0, folders).Select(d => Folder(Name(d))).ToArray();
+                    new Random(seed).Shuffle(names);
+                    entries.AddRange(names);
+                    return;
+                }
+
+                Thread.Sleep(new Random(seed + path.GetHashCode()).Next(3));
+                var folder = int.Parse(path[^2..]);
+                entries.AddRange(Enumerable.Range(0, files).Select(f => File($"{f}", 1, Id(folder, f))));
+            });
+
+            var tree = (await Scan("/r", lister)).Tree;
+
+            var counted = tree.Descendants(FileTree.Root)
+                .Where(i => !tree.Has(i, EntryFlags.Folder | EntryFlags.HardLinkCopy))
+                .Select(i => (tree.FullPath(i), tree.Has(i, EntryFlags.HardLinked))).OrderBy(file => file.Item1, StringComparer.Ordinal);
+            Assert.Equal(expected, counted);
+            Assert.Equal(expected.Length, tree.Size(FileTree.Root));
+        }
+    }
+
+    public static TheoryData<Exception, IssueReason> Failures => new()
+    {
+        { new UnauthorizedAccessException("text"), IssueReason.AccessDenied },
+        { new DirectoryNotFoundException("text"), IssueReason.Vanished },
+        { new FileNotFoundException("text"), IssueReason.Vanished },
+        { new IOException("text", unchecked((int)0x80070020)), IssueReason.InUse },
+        { new IOException("text"), IssueReason.ReadError },
+        { new InvalidOperationException("text"), IssueReason.ReadError },
+        { new OperationCanceledException("text"), IssueReason.ReadError },
+    };
+
+    [Theory]
+    [MemberData(nameof(Failures), DisableDiscoveryEnumeration = true)]
+    public async Task A_folder_that_fails_is_reported_and_keeps_what_was_read(Exception error, IssueReason reason)
+    {
+        var lister = new FakeLister((path, entries, _, _) =>
+        {
+            if (path == "/r")
+            {
+                entries.AddRange([Folder("bad"), Folder("good")]);
+                return;
+            }
+
+            entries.Add(File("before", 5));
+            if (path == "/r/bad")
+                throw error;
+        });
+
+        var result = await Scan("/r", lister);
+
+        Assert.Equal([new ScanIssue("/r/bad", reason, "text")], result.Issues);
+        Assert.False(result.IsComplete);
+        Assert.False(result.Cancelled);
+        Assert.Equal(10, result.Tree.Size(FileTree.Root));
+        Assert.True(result.Tree.Has(Find(result.Tree, "bad"), EntryFlags.Unreadable));
+        Assert.False(result.Tree.Has(Find(result.Tree, "good"), EntryFlags.Unreadable));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_folder_the_lister_reports_itself_is_incomplete_too(bool alsoThrows)
+    {
+        var issue = new ScanIssue("/r/private", IssueReason.BlockedBySystem, "text");
+        var entryIssue = new ScanIssue("/r/private/file", IssueReason.AccessDenied, "text");
+        var lister = new FakeLister((path, entries, issues, _) =>
+        {
+            entries.Add(path == "/r" ? Folder("private") : File("file", 5));
+            if (path == "/r")
+                return;
+            issues.AddRange([issue, entryIssue]);
+            if (alsoThrows)
+                throw new UnauthorizedAccessException();
+        });
+
+        var result = await Scan("/r", lister);
+
+        Assert.Equal([issue, entryIssue], result.Issues);
+        Assert.Equal(EntryFlags.Folder | EntryFlags.Unreadable, result.Tree.Flags(Find(result.Tree, "private")));
+        Assert.Equal(5, result.Tree.Size(FileTree.Root));
+    }
+
+    [Fact]
+    public async Task A_denied_folder_is_reported()
+    {
+        using var folder = new TestFolder();
+        folder.File("file", 3);
+        var denied = new DirectoryInfo(folder.Folder("denied"));
+        var rule = new FileSystemAccessRule(
+            WindowsIdentity.GetCurrent().User!, FileSystemRights.ListDirectory, AccessControlType.Deny);
+        var security = denied.GetAccessControl();
+        security.AddAccessRule(rule);
+        denied.SetAccessControl(security);
+        try
+        {
+            var result = await Scan(folder.Path, new PortableLister());
+
+            var issue = Assert.Single(result.Issues);
+            Assert.Equal((denied.FullName, IssueReason.AccessDenied), (issue.Path, issue.Reason));
+            Assert.NotEmpty(issue.Detail);
+            Assert.True(result.Tree.Has(Find(result.Tree, "denied"), EntryFlags.Unreadable));
+            Assert.Equal(3, result.Tree.Size(FileTree.Root));
+        }
+        finally
+        {
+            security.RemoveAccessRule(rule);
+            denied.SetAccessControl(security);
+        }
+    }
+
+    [Fact]
+    public async Task An_unreadable_root_is_an_error()
+    {
+        using var folder = new TestFolder();
+        var missing = Path.Join(folder.Path, "missing");
+
+        var error = await Assert.ThrowsAsync<IOException>(() => Scan(missing, new PortableLister()));
+
+        Assert.Contains(missing, error.Message);
+        Assert.IsType<DirectoryNotFoundException>(error.InnerException);
+    }
+
+    [Fact]
+    public async Task Long_paths_and_odd_names_are_read()
+    {
+        using var folder = new TestFolder();
+        var part = new string('x', 200);
+        folder.File($@"{part}\{part}\{part}\far", 7);
+        folder.File(@"ends with dot.\inside", 11);
+        folder.File(@"ends with space \inside too", 13);
+        folder.File("日本語 📁 é.txt", 17);
+        folder.File("con", 19);
+        folder.File("lone \uD800 half", 23);
+
+        var result = await Scan(folder.Path, new PortableLister());
+
+        Assert.Empty(result.Issues);
+        Assert.Equal(7 + 11 + 13 + 17 + 19 + 23, result.Tree.Size(FileTree.Root));
+        Assert.Equal(11, result.Tree.Size(Find(result.Tree, "ends with dot.")));
+        Assert.Equal(17, result.Tree.Size(Find(result.Tree, "日本語 📁 é.txt")));
+        Assert.Equal(23, result.Tree.Size(Find(result.Tree, "lone \uD800 half")));
+        Assert.True(result.Tree.FullPath(Find(result.Tree, "far")).Length > 600);
+    }
+
+    [Fact]
+    public async Task Very_deep_folders_are_scanned()
+    {
+        const int depth = 10_000;
+        var lister = new FakeLister((path, entries, _, _) =>
+            entries.Add(path.Length < depth * 2 ? Folder("d") : File("end", 9)));
+
+        var tree = (await Scan("/", lister)).Tree;
+
+        Assert.Equal(9, tree.Size(FileTree.Root));
+        Assert.Equal(depth, tree.FolderCount(FileTree.Root));
+    }
+
+    [Fact]
+    public async Task Cancel_returns_within_a_second_and_late_workers_change_nothing()
+    {
+        using var release = new ManualResetEventSlim();
+        using var cancel = new CancellationTokenSource();
+        var late = new ConcurrentBag<string>();
+        var stuck = new CountdownEvent(2);
+        var lister = new FakeLister((path, entries, _, _) =>
+        {
+            if (path == "/r")
+            {
+                entries.AddRange([Folder("stuck1"), Folder("stuck2"), File("early", 5)]);
+                return;
+            }
+
+            // a system call that doesn't care about the cancel
+            stuck.Signal();
+            release.Wait(TestContext.Current.CancellationToken);
+            entries.Add(File("late", 1000));
+            late.Add(path);
+            if (path == "/r/stuck2")
+                throw new IOException("late");
+        });
+
+        var scan = Scan("/r", lister, null, cancel.Token);
+        Assert.True(stuck.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        var clock = Stopwatch.StartNew();
+        cancel.Cancel();
+        var result = await scan;
+        Assert.InRange(clock.ElapsedMilliseconds, 0, 1000);
+
+        release.Set();
+        Assert.True(SpinWait.SpinUntil(() => late.Count == 2, TimeSpan.FromSeconds(10)));
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+
+        Assert.True(result.Cancelled);
+        Assert.False(result.IsComplete);
+        Assert.Empty(result.Issues);
+        Assert.Equal(4, result.Tree.Count);
+        Assert.Equal(5, result.Tree.Size(FileTree.Root));
+        // nobody should mistake these for empty folders
+        Assert.True(result.Tree.Has(Find(result.Tree, "stuck1"), EntryFlags.Unreadable));
+    }
+
+    [Fact]
+    public async Task Cancel_keeps_what_was_found_and_marks_unreached_folders()
+    {
+        using var cancel = new CancellationTokenSource();
+        var lister = new FakeLister((_, entries, _, token) =>
+        {
+            entries.AddRange([File("a", 5), Folder("never listed")]);
+            cancel.Cancel();
+            token.ThrowIfCancellationRequested();
+        });
+
+        var result = await Scan("/r", lister, null, cancel.Token);
+
+        Assert.True(result.Cancelled);
+        Assert.Empty(result.Issues);
+        Assert.Equal(5, result.Tree.Size(FileTree.Root));
+        Assert.True(result.Tree.Has(Find(result.Tree, "never listed"), EntryFlags.Unreadable));
+    }
+
+    [Fact]
+    public async Task Progress_is_reported_by_time_and_ends_with_the_totals()
+    {
+        var reports = new List<ScanProgress>();
+        var progress = new DirectProgress(reports.Add);
+        var lister = new FakeLister((path, entries, _, _) =>
+        {
+            if (path == "/r")
+            {
+                entries.AddRange(Enumerable.Range(0, 200).Select(i => Folder($"f{i}")));
+                return;
+            }
+
+            Thread.Sleep(10);
+            entries.AddRange(Enumerable.Range(0, 100).Select(i => File($"{i}", 1)));
+        });
+
+        await Scan("/r", lister, progress);
+
+        Assert.InRange(reports.Count, 2, 40);
+        Assert.Contains(reports, report => report.Files is > 0 and < 20_000);
+        var last = reports[^1];
+        Assert.Equal((20_000, 200, 20_000, 0), (last.Files, last.Folders, last.Bytes, last.Issues));
+        Assert.StartsWith("/r/f", last.CurrentFolder);
+    }
+
+    private sealed class DirectProgress(Action<ScanProgress> report) : IProgress<ScanProgress>
+    {
+        public void Report(ScanProgress value) => report(value);
+    }
+}
