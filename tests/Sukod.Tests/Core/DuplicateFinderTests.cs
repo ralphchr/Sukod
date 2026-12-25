@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using Sukod.Core;
 
 namespace Sukod.Tests;
@@ -164,10 +163,8 @@ public class DuplicateFinderTests
 
         Assert.True(stuck.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
         Assert.True(SpinWait.SpinUntil(() => last.LastOrDefault()?.FilesDone == 2, TimeSpan.FromSeconds(10)));
-        var clock = Stopwatch.StartNew();
-        cancel.Cancel();
+        Assert.InRange(await cancel.CancelAndTimeAsync(search), 0, 1000);
         var result = await search;
-        Assert.InRange(clock.ElapsedMilliseconds, 0, 1000);
 
         release.Set();
         Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref returned) == 2, TimeSpan.FromSeconds(10)));
