@@ -189,7 +189,7 @@ public sealed class TreeRow(FoldersPage page, int index, int depth) : Observable
 
     public string ArrowLabel => $"{(IsOpen ? "Close" : "Open")} {Name}";
 
-    public string Icon => Has(EntryFlags.Link) ? "IconLink" : IsFolder ? "IconFolder" : "IconFile";
+    public string Icon => Badge.IconOf(page.Tree, Index);
 
     public string Name => page.Tree.Name(Index);
 
@@ -209,8 +209,7 @@ public sealed class TreeRow(FoldersPage page, int index, int depth) : Observable
 
     public string ShareText => IsUnknown ? "" : Texts.Percent(Share);
 
-    public IReadOnlyList<Badge> Badges =>
-        Badge.For(page.Tree.Flags(Index) | (page.Scan.IsIncomplete(Index) ? EntryFlags.Unreadable : EntryFlags.None));
+    public IReadOnlyList<Badge> Badges => Badge.For(page.Scan, Index);
 
     /// <summary>Second line on narrow screens.</summary>
     public string Details => string.Join(", ", Badges.Select(badge => badge.Text)
@@ -250,8 +249,12 @@ public sealed record Badge(string Text, string Hint)
         (EntryFlags.HardLinkCopy, new("Counted elsewhere", "Another name of a file that is already counted")),
     ];
 
-    public static IReadOnlyList<Badge> For(EntryFlags flags)
+    public static string IconOf(FileTree tree, int index) =>
+        tree.Has(index, EntryFlags.Link) ? "IconLink" : tree.IsFolder(index) ? "IconFolder" : "IconFile";
+
+    public static IReadOnlyList<Badge> For(OpenScan scan, int index)
     {
+        var flags = scan.Tree.Flags(index) | (scan.IsIncomplete(index) ? EntryFlags.Unreadable : EntryFlags.None);
         if ((flags & ~EntryFlags.Folder) == 0)
             return [];
         // protected files are always hidden system files, one mark says it all

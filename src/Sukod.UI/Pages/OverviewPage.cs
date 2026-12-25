@@ -12,6 +12,9 @@ public sealed record ShareRow(string Name, string Details, long Size, double Sha
     public bool IsIncomplete { get; init; }
 
     public string SizeText => Texts.Size(Size, IsIncomplete);
+
+    /// <summary>What a screen reader says.</summary>
+    public string Label => $"{Name}, {Details}, {SizeText}, {ShareText}";
 }
 
 /// <summary>The totals of a scan.</summary>
