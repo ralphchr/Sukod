@@ -3,7 +3,7 @@ using Avalonia.Controls;
 
 namespace Sukod.UI.Controls;
 
-/// <summary>Places its three parts at the left, middle and right. The middle one moves to the bottom when there is no room for it.</summary>
+/// <summary>Places its three parts at the left, middle and right. The middle one is at the bottom on narrow screens and when there is no room for it.</summary>
 public class FloatingBar : Panel
 {
     public static readonly DirectProperty<FloatingBar, bool> IsStackedProperty =
@@ -23,7 +23,7 @@ public class FloatingBar : Panel
     {
         foreach (var part in Children)
             part.Measure(availableSize);
-        IsStacked = Children.Sum(part => part.DesiredSize.Width) + 2 * Gap > availableSize.Width;
+        IsStacked = availableSize.Width < MainView.Narrow || Children.Sum(part => part.DesiredSize.Width) + 2 * Gap > availableSize.Width;
         return new Size(availableSize.Width, Children.Max(part => part.DesiredSize.Height));
     }
 

@@ -2,7 +2,7 @@ using Sukod.Core;
 
 namespace Sukod.UI.Pages;
 
-public sealed record IssueRow(string Path, string Reason, string Detail);
+public sealed record IssueRow(string Path, string Reason);
 
 /// <summary>Everything a scan couldn't read, and why.</summary>
 public sealed class IssuesPage(Shell shell, OpenScan scan) : Page(shell)
@@ -14,5 +14,5 @@ public sealed class IssuesPage(Shell shell, OpenScan scan) : Page(shell)
         : "Their size is unknown and missing from all totals.";
 
     public IReadOnlyList<IssueRow> Rows { get; } = scan.Result.Issues
-        .Select(issue => new IssueRow(issue.Path, Texts.Reason(issue.Reason), issue.Detail)).ToList();
+        .Select(issue => new IssueRow(issue.Path, Texts.Reason(issue))).ToList();
 }

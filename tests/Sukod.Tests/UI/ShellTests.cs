@@ -192,6 +192,12 @@ public sealed class ShellTests : IDisposable
         Assert.Equal("Old scan is damaged or isn't a saved scan.", _shell.Notice!.Text);
     }
 
+    [Theory]
+    [InlineData(IssueReason.AccessDenied, "Access denied")]
+    [InlineData(IssueReason.ReadError, "Read error. The file has an invalid date.")]
+    public void System_text_is_shown_only_when_it_adds_something(IssueReason reason, string shown) =>
+        Assert.Equal(shown, Texts.Reason(new ScanIssue("a", reason, "The file has an invalid date.")));
+
     [AvaloniaFact]
     public void Reduced_effects_are_remembered()
     {

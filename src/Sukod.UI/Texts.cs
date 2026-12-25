@@ -30,13 +30,14 @@ public static class Texts
 
     public static string Date(DateTimeOffset time) => time.LocalDateTime.ToString("g", CultureInfo.CurrentCulture);
 
-    public static string Reason(IssueReason reason) => reason switch
+    /// <summary>The system's own text is only added where ours doesn't already say the same.</summary>
+    public static string Reason(ScanIssue issue) => issue.Reason switch
     {
         IssueReason.AccessDenied => "Access denied",
         IssueReason.InUse => "In use by another program",
         IssueReason.Vanished => "Gone before it could be read",
         IssueReason.BlockedBySystem => "Kept private by Android",
-        _ => "Read error",
+        _ => $"Read error. {issue.Detail}",
     };
 
     public static string Mode(AccessMode mode) => mode switch

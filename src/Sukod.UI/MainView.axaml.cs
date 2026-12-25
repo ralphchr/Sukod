@@ -12,7 +12,7 @@ namespace Sukod.UI;
 public partial class MainView : UserControl
 {
     /// <summary>Below this width the floating bar and page titles need two rows.</summary>
-    private const double Narrow = 720;
+    public const double Narrow = 720;
 
     private readonly Shell _shell;
     private IInputElement? _focusBefore;

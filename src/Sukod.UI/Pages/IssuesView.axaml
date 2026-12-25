@@ -19,9 +19,7 @@
           <DataTemplate DataType="p:IssueRow">
             <StackPanel Margin="0,10">
               <TextBlock Classes="wrap" Text="{Binding Path}" />
-              <TextBlock Classes="small wrap">
-                <Run Classes="strong" Text="{Binding Reason, Mode=OneWay}" /><Run Text="  " /><Run Classes="soft" Text="{Binding Detail, Mode=OneWay}" />
-              </TextBlock>
+              <TextBlock Classes="soft small wrap" Text="{Binding Reason}" />
             </StackPanel>
           </DataTemplate>
         </ListBox.ItemTemplate>
