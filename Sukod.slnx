@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Sukod.Core/Sukod.Core.csproj" />
+    <Project Path="src/Sukod.UI/Sukod.UI.csproj" />
+    <Project Path="src/Sukod.Windows/Sukod.Windows.csproj" />
+    <Project Path="src/Sukod.Android/Sukod.Android.csproj">
+      <Deploy />
+    </Project>
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Sukod.Tests/Sukod.Tests.csproj" />
+  </Folder>
+</Solution>
