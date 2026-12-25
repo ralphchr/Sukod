@@ -84,6 +84,12 @@ public interface IPlatform
 
     ProtectedPaths ProtectedPaths { get; }
 
+    /// <summary>
+    /// Folders that a cloud service keeps in step, such as OneDrive. Deleting in them also deletes online. An empty list
+    /// means that none are known, not that nothing is synced.
+    /// </summary>
+    IReadOnlyList<string> SyncedFolders => [];
+
     /// <summary>State of the optional per-app sizes, or null when the platform has none.</summary>
     AccessState? AppUsageState { get; }
 

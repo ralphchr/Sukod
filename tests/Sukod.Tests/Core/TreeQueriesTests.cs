@@ -142,6 +142,36 @@ public class TreeQueriesTests
         Assert.Equal(5, Search(tree, new() { Text = "" }).Length);
     }
 
+    [Theory]
+    [InlineData(200_000)]
+    [InlineData(200_001)]
+    public void Small_and_huge_results_are_sorted_by_name(int count)
+    {
+        var tree = new FileTree("/");
+        // 7 shares no factor with the count, so every number shows up once, far from its sorted place
+        tree.AddChildren(FileTree.Root, [.. Enumerable.Range(0, count).Select(i =>
+            new NewEntry($"{(i % 2 == 0 ? 'f' : 'F')}ile {i * 7L % count:D6}", 0, 0, 0, EntryFlags.None))]);
+        tree.Complete();
+
+        var names = TreeQueries.Search(tree, EntryFilter.Everything, SortBy.Name, false, TestContext.Current.CancellationToken)
+            .Select(tree.Name);
+
+        Assert.Equal(Enumerable.Range(0, count).Select(i => $"FILE {i:D6}"), names.Select(name => name.ToUpperInvariant()));
+    }
+
+    [Fact]
+    public void Equal_names_in_a_huge_result_keep_their_order()
+    {
+        var tree = new FileTree("/");
+        tree.AddChildren(FileTree.Root, [.. Enumerable.Range(0, 200_001).Select(i =>
+            new NewEntry(i % 3 == 0 ? "b" : "a", 0, 0, 0, EntryFlags.None))]);
+        tree.Complete();
+
+        var found = TreeQueries.Search(tree, EntryFilter.Everything, SortBy.Name, false, TestContext.Current.CancellationToken);
+
+        Assert.Equal(Enumerable.Range(1, 200_001).OrderBy(tree.Name, StringComparer.Ordinal), found);
+    }
+
     [Fact]
     public void Search_sorts_by_every_column()
     {

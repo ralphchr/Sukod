@@ -6,8 +6,6 @@ namespace Sukod.UI;
 /// <summary>Saved scans in the app's private folder.</summary>
 public sealed class SavedScanFolder(string folder)
 {
-    private const string Partial = ".part";
-
     public IReadOnlyList<FileInfo> List()
     {
         try
@@ -21,22 +19,11 @@ public sealed class SavedScanFolder(string folder)
         }
     }
 
-    /// <summary>Writes under a temporary name first, so a stopped or failed save leaves nothing that looks complete.</summary>
-    public async Task SaveAsync(OpenScan scan, CancellationToken cancel)
+    public Task SaveAsync(OpenScan scan, CancellationToken cancel)
     {
         Directory.CreateDirectory(folder);
-        var path = Path.Combine(folder, FileName(scan) + SavedScans.Extension);
-        try
-        {
-            await using (var output = File.Create(path + Partial))
-                await SavedScans.SaveAsync(scan.Result, output, cancel);
-            File.Move(path + Partial, path, true);
-        }
-        catch
-        {
-            File.Delete(path + Partial);
-            throw;
-        }
+        return WholeFile.WriteAsync(Path.Combine(folder, FileName(scan) + SavedScans.Extension),
+            output => SavedScans.SaveAsync(scan.Result, output, cancel));
     }
 
     public static async Task<OpenScan> LoadAsync(Stream input, string name, DateTimeOffset savedAt, CancellationToken cancel) =>

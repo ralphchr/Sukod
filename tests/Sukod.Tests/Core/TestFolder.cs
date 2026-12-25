@@ -68,6 +68,22 @@ public sealed class TestFolder : IDisposable
     }
 }
 
+public static class CancelTimer
+{
+    /// <summary>
+    /// Milliseconds from a cancel to the end of a task. Measured on the thread that ends it, because the test itself
+    /// can wait much longer for its turn when many tests run.
+    /// </summary>
+    public static async Task<long> CancelAndTimeAsync(this CancellationTokenSource cancel, Task running)
+    {
+        var clock = Stopwatch.StartNew();
+        var time = running.ContinueWith(
+            _ => clock.ElapsedMilliseconds, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        cancel.Cancel();
+        return await time;
+    }
+}
+
 /// <summary>Lists whatever a test wants, without a disk.</summary>
 public sealed class FakeLister(Action<string, List<NewEntry>, List<ScanIssue>, CancellationToken> list) : IFileLister
 {
