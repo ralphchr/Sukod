@@ -17,6 +17,7 @@ public sealed unsafe partial class WindowsRemover : IFileRemover
     private const uint SIGDN_FILESYSPATH = 0x80058000;
 
     private readonly WindowsLister _lister = new();
+    private BinRoom? _lastRoom;
 
     /// <summary>Where Windows keeps the user's Recycle Bin settings per volume. Tests use their own key.</summary>
     internal string SettingsKey { get; init; } =
@@ -109,14 +110,31 @@ public sealed unsafe partial class WindowsRemover : IFileRemover
     private static bool IsPlain(string path) =>
         !path.StartsWith(@"\\", StringComparison.Ordinal) && Path.IsPathFullyQualified(path) && Path.GetFullPath(path) == path;
 
-    /// <summary>Largest item the bin of this path's volume takes, or null when it has no bin.</summary>
+    /// <summary>
+    /// Largest item the bin takes from this path, or null when there is no bin. Asking Windows takes long compared to the
+    /// rest, so files from one folder share the answer for a second.
+    /// </summary>
     private long? RoomInBin(string path)
     {
-        var root = stackalloc char[path.Length + 2];
-        var volume = stackalloc char[64];
-        if (!GetVolumePathName(path, root, path.Length + 2))
+        if (Path.GetDirectoryName(path) is not { } folder)
             return null;
-        var rootPath = new string(root);
+        var last = _lastRoom;
+        if (last?.Folder != folder || Environment.TickCount64 - last.At > 1000)
+            _lastRoom = last = new BinRoom(folder, FindRoom(folder), Environment.TickCount64);
+        return last.Room;
+    }
+
+    private long? FindRoom(string folder)
+    {
+        var root = new char[folder.Length + 2];
+        fixed (char* start = root)
+        {
+            if (!GetVolumePathName(folder, start, root.Length))
+                return null;
+        }
+
+        var rootPath = new string(root, 0, Array.IndexOf(root, '\0'));
+        var volume = stackalloc char[64];
         // network and "subst" drives have no volume name, and removable drives have no bin
         if (new DriveInfo(rootPath).DriveType != DriveType.Fixed || !GetVolumeNameForVolumeMountPoint(rootPath, volume, 64))
             return null;
@@ -196,6 +214,8 @@ public sealed unsafe partial class WindowsRemover : IFileRemover
             _ => new IOException($"Windows didn't move it to the Recycle Bin (0x{error:X8}).", error),
         };
     }
+
+    private sealed record BinRoom(string Folder, long? Room, long At);
 
     [LibraryImport("shell32", StringMarshalling = StringMarshalling.Utf16)]
     private static partial int SHCreateItemFromParsingName(string path, nint context, in Guid type, out IShellItem item);
