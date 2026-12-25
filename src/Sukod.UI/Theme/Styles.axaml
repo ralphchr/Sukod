@@ -213,6 +213,11 @@
   </Style>
   <Style Selector=".narrow Border.segments TabStripItem"><Setter Property="Padding" Value="11,0" /></Style>
 
+  <!-- parts of a row that only fit on one kind of screen -->
+  <Style Selector=":is(Control).small-screen"><Setter Property="IsVisible" Value="False" /></Style>
+  <Style Selector=".narrow :is(Control).small-screen"><Setter Property="IsVisible" Value="True" /></Style>
+  <Style Selector=".narrow :is(Control).big-screen"><Setter Property="IsVisible" Value="False" /></Style>
+
   <!-- lists with selectable rows -->
   <Style Selector="ListBox.rows"><Setter Property="Background" Value="Transparent" /><Setter Property="Padding" Value="0" /></Style>
   <Style Selector="ListBox.rows ListBoxItem">

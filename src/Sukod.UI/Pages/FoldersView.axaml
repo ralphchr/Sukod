@@ -9,9 +9,6 @@
     <Style Selector="TextBlock.size"><Setter Property="Width" Value="136" /></Style>
     <Style Selector=".narrow TextBlock.size"><Setter Property="Width" Value="124" /></Style>
     <Style Selector="StackPanel.share"><Setter Property="Orientation" Value="Horizontal" /><Setter Property="Width" Value="190" /></Style>
-    <Style Selector=":is(Control).small-screen"><Setter Property="IsVisible" Value="False" /></Style>
-    <Style Selector=".narrow :is(Control).small-screen"><Setter Property="IsVisible" Value="True" /></Style>
-    <Style Selector=".narrow :is(Control).big-screen"><Setter Property="IsVisible" Value="False" /></Style>
     <Style Selector="ListBoxItem" x:DataType="p:TreeRow">
       <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
     </Style>

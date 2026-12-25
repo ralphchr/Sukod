@@ -68,9 +68,12 @@ public sealed class BreakdownPage : Page
 
     public FileList Files { get; }
 
-    public string Title => _scan.Folder == FileTree.Root ? _scan.Name : _scan.Tree.Name(_scan.Folder);
+    public override string Title => _scan.Folder == FileTree.Root ? _scan.Name : _scan.Tree.Name(_scan.Folder);
 
-    public string Summary => $"{ByteSize.Format(Total)} in {Texts.Files(_scan.Tree.FileCount(_scan.Folder))}";
+    public string Path => _scan.Tree.FullPath(_scan.Folder);
+
+    public string Summary =>
+        $"{(_scan.IsIncomplete(_scan.Folder) ? "At least " : "")}{ByteSize.Format(Total)} in {Texts.Files(_scan.Tree.FileCount(_scan.Folder))}";
 
     public bool IsInsideFolder => _scan.Folder != FileTree.Root;
 

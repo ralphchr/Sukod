@@ -9,21 +9,25 @@ public partial class FileListView : UserControl
     public FileListView()
     {
         InitializeComponent();
-        List.SelectionChanged += (_, _) => Selected();
+        List.SelectionChanged += (_, _) => CountSelected();
         List.AddHandler(KeyDownEvent, KeyPressed, RoutingStrategies.Tunnel);
         List.DoubleTapped += (_, _) => ShowSelected();
         Show.Click += (_, _) => ShowSelected();
         Delete.Click += (_, _) => DeleteSelected();
     }
 
-    private void Selected()
+    protected override void OnLoaded(RoutedEventArgs e)
+    {
+        base.OnLoaded(e);
+        // the page still knows what was marked when it was left
+        CountSelected();
+    }
+
+    private void CountSelected()
     {
         // a list that is left clears its selection when the page is already gone
-        if (DataContext is not FileList files)
-            return;
-        files.SelectedCount = List.Selection.Count;
-        if (List.SelectedItem is FileRow row)
-            files.Mark(row);
+        if (DataContext is FileList files)
+            files.SelectedCount = List.Selection.Count;
     }
 
     private void KeyPressed(object? sender, KeyEventArgs e)

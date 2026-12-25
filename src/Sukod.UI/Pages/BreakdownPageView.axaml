@@ -4,8 +4,12 @@
              xmlns:p="using:Sukod.UI.Pages"
              x:Class="Sukod.UI.Pages.BreakdownPageView" x:DataType="p:BreakdownPage" Classes="page">
   <UserControl.Styles>
-    <Style Selector="ListBox.groups ListBoxItem"><Setter Property="Padding" Value="12,10" /></Style>
+    <Style Selector="ListBox.groups ListBoxItem" x:DataType="p:ShareRow">
+      <Setter Property="Padding" Value="12,10" />
+      <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
+    </Style>
     <Style Selector=".narrow c|ColourField"><Setter Property="IsVisible" Value="False" /></Style>
+    <Style Selector="Border#Groups"><Setter Property="Grid.Column" Value="1" /></Style>
     <Style Selector=".narrow Border#Groups"><Setter Property="Grid.Column" Value="0" /><Setter Property="Grid.ColumnSpan" Value="2" /></Style>
   </UserControl.Styles>
   <DockPanel Classes="body">
@@ -20,9 +24,10 @@
       <StackPanel Orientation="Horizontal" Spacing="16">
         <StackPanel>
           <TextBlock Classes="heading cut" Text="{Binding Title}" />
+          <TextBlock Classes="soft small" Text="{Binding Path}" TextTrimming="PathSegmentEllipsis" IsVisible="{Binding IsInsideFolder}" />
           <TextBlock Classes="soft cut" Text="{Binding Summary}" />
         </StackPanel>
-        <Button Content="Show everything" Command="{Binding ShowEverything}" IsVisible="{Binding IsInsideFolder}" />
+        <Button VerticalAlignment="Center" Content="Show everything" Command="{Binding ShowEverything}" IsVisible="{Binding IsInsideFolder}" />
       </StackPanel>
     </DockPanel>
     <Grid ColumnDefinitions="5*,7*" ColumnSpacing="16">
@@ -37,7 +42,7 @@
           </StackPanel>
         </DockPanel>
       </c:ColourField>
-      <Border Name="Groups" Grid.Column="1" Classes="card" Padding="12">
+      <Border Name="Groups" Classes="card" Padding="12">
         <Panel>
           <ListBox Classes="rows groups" ItemsSource="{Binding Rows}" IsVisible="{Binding ShowsGroups}" AutomationProperties.Name="{Binding View.Name}" />
           <p:FileListView DataContext="{Binding Files}" IsVisible="{Binding $parent[p:BreakdownPageView].((p:BreakdownPage)DataContext).ShowsFiles}" />

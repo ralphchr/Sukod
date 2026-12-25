@@ -11,7 +11,11 @@ public sealed class FileList(Shell shell, OpenScan scan) : Observable
     public IReadOnlyList<FileRow> Rows
     {
         get => _rows;
-        set => Set(ref _rows, value);
+        set
+        {
+            if (Set(ref _rows, value))
+                SelectedCount = 0;
+        }
     }
 
     public bool CanDelete => scan.IsFromThisSystem;
@@ -36,7 +40,7 @@ public sealed class FileList(Shell shell, OpenScan scan) : Observable
     public string DeleteText => HasSelection ? $"Delete {Texts.Items(_selected)}" : "Delete";
 
     /// <summary>Makes the rows for entries. Can run on any thread.</summary>
-    public FileRow[] RowsFor(int[] entries) => Array.ConvertAll(entries, index => new FileRow(scan.Tree, index));
+    public FileRow[] RowsFor(int[] entries) => Array.ConvertAll(entries, index => new FileRow(scan, index));
 
     public Task DeleteAsync(IEnumerable<FileRow> rows) => DeleteFlow.RunAsync(shell, scan, rows.Select(row => row.Index).ToArray());
 
@@ -45,26 +49,29 @@ public sealed class FileList(Shell shell, OpenScan scan) : Observable
         scan.LookAt(scan.Tree.Parent(row.Index), row.Index);
         shell.Show(shell.Tabs.First(tab => tab.Page is FoldersPage).Page);
     }
-
-    public void Mark(FileRow row) => scan.LookAt(scan.Tree.Parent(row.Index), row.Index);
 }
 
 /// <summary>One file or folder of a <see cref="FileList"/>. Texts are made when the row is drawn.</summary>
-public sealed class FileRow(FileTree tree, int index)
+public sealed class FileRow(OpenScan scan, int index)
 {
+    private readonly FileTree _tree = scan.Tree;
+
     public int Index { get; } = index;
 
-    public string Name => tree.Name(Index);
+    public string Name => _tree.Name(Index);
 
-    public string Folder => tree.FullPath(tree.Parent(Index));
+    public string Folder => _tree.FullPath(_tree.Parent(Index));
 
-    public string Icon => tree.Has(Index, EntryFlags.Link) ? "IconLink" : tree.IsFolder(Index) ? "IconFolder" : "IconFile";
+    public string Icon => Badge.IconOf(_tree, Index);
 
-    public string SizeText => ByteSize.Format(tree.Size(Index));
+    public string SizeText => scan.SizeText(Index);
 
-    public string DateText => tree.Modified(Index) is { } time ? Texts.Day(time) : "";
+    public string DateText => _tree.Modified(Index) is { } time ? Texts.Day(time) : "";
 
-    public IReadOnlyList<Badge> Badges => Badge.For(tree.Flags(Index));
+    public IReadOnlyList<Badge> Badges => Badge.For(scan, Index);
+
+    /// <summary>Second line on narrow screens.</summary>
+    public string Details => string.Join(", ", Badges.Select(badge => badge.Text).Append(Folder));
 
     /// <summary>What a screen reader says.</summary>
     public string Label => string.Join(", ", new[] { Name, SizeText, DateText, Folder }
