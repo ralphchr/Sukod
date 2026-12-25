@@ -14,6 +14,7 @@ namespace Sukod.Windows;
 public sealed unsafe class WindowsLister : IFileLister
 {
     private const int BufferSize = 64 * 1024; // some network shares refuse more
+    internal const string InvalidDate = "The file has an invalid date.";
     private const long LastValidTime = 2650467743999999999; // the end of year 9999
 
     // offsets shared by all three information classes
@@ -164,7 +165,7 @@ public sealed unsafe class WindowsLister : IFileLister
                 if (allocated == 0 && size > 0 && (attributes & FILE_ATTRIBUTE_SPARSE_FILE) == 0 && !IsCloudOnly(attributes))
                     allocated = MeasureAllocated(Path.Join(folder, name), size);
                 if (!TryGetSeconds(*(long*)(item + LastWriteTime), out var modified))
-                    issues.Add(new ScanIssue(Path.Join(folder, name), IssueReason.ReadError, "The file has an invalid date."));
+                    issues.Add(new ScanIssue(Path.Join(folder, name), IssueReason.ReadError, InvalidDate));
 
                 entries.Add(new NewEntry(
                     name,

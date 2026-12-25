@@ -8,38 +8,56 @@ namespace Sukod.Windows;
 public sealed unsafe partial class WindowsRemover : IFileRemover
 {
     private const EntryFlags Kind = EntryFlags.Folder | EntryFlags.Link;
-    private const string PolicyKey = @"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer";
 
-    // no dialogs at all, and never give up on the bin without an error
+    // no dialogs at all, never give up on the bin without an error, and leave "report_files" alone when "report.htm" goes
     private const uint FOF_SILENT = 0x4, FOF_NOCONFIRMATION = 0x10, FOF_ALLOWUNDO = 0x40, FOF_NOERRORUI = 0x400,
-        FOFX_RECYCLEONDELETE = 0x80000, FOFX_EARLYFAILURE = 0x100000;
+        FOF_NO_CONNECTED_ELEMENTS = 0x2000, FOFX_RECYCLEONDELETE = 0x80000, FOFX_EARLYFAILURE = 0x100000;
 
     private const uint SIGDN_FILESYSPATH = 0x80058000;
 
     private readonly WindowsLister _lister = new();
+    private FolderRoot? _lastRoot;
     private BinRoom? _lastRoom;
 
-    /// <summary>Where Windows keeps the user's Recycle Bin settings per volume. Tests use their own key.</summary>
-    internal string SettingsKey { get; init; } =
-        @"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume";
+    private readonly Lock _gate = new();
 
-    public bool CanRecycle(string path)
-    {
-        try
-        {
-            return IsPlain(path) && RoomInBin(path) is { } room && SizeUpTo(path, room) <= room;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            return false; // unknown content could be too big, and Windows would then delete it for good
-        }
-    }
+    /// <summary>Where Windows keeps the user's Recycle Bin settings. Tests use their own key.</summary>
+    internal string SettingsKey { get; init; } = @"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket";
+
+    internal string PolicyKey { get; init; } = @"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer";
+
+    public bool CanRecycle(string path) => MeasureForBin(path) is not null;
 
     public void Recycle(string path)
     {
-        if (!CanRecycle(path))
-            throw new IOException("This item can't go to the Recycle Bin.");
+        // one at a time, so that each item counts what the ones before it took up
+        lock (_gate)
+        {
+            if (MeasureForBin(path) is not { } size)
+                throw new IOException("This item can't go to the Recycle Bin.");
+            RecycleOnShellThread(path);
+            if (_lastRoom is { } last)
+                _lastRoom = last with { Room = last.Room - size };
+        }
+    }
 
+    /// <summary>Size of an item, or null when Windows would delete it for good, or something else for its sake.</summary>
+    private long? MeasureForBin(string path)
+    {
+        try
+        {
+            return IsPlain(path) && RoomInBin(path) is { } room && SizeUpTo(path, room) is var size && size <= room
+                ? size
+                : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null; // unknown content could be too big
+        }
+    }
+
+    private static void RecycleOnShellThread(string path)
+    {
         // the shell only works on a thread of this kind
         Exception? failure = null;
         var thread = new Thread(() =>
@@ -111,79 +129,134 @@ public sealed unsafe partial class WindowsRemover : IFileRemover
         !path.StartsWith(@"\\", StringComparison.Ordinal) && Path.IsPathFullyQualified(path) && Path.GetFullPath(path) == path;
 
     /// <summary>
-    /// Largest item the bin takes from this path, or null when there is no bin. Asking Windows takes long compared to the
-    /// rest, so files from one folder share the answer for a second.
+    /// Free space in the bin this path would go to, or null when there is none or that can't be told for sure. When a bin
+    /// is full, Windows deletes its oldest items for good. Asking takes long, so the answer is used for a second.
     /// </summary>
     private long? RoomInBin(string path)
     {
-        if (Path.GetDirectoryName(path) is not { } folder)
+        if (Path.GetDirectoryName(path) is not { } folder || VolumeRoot(folder) is not { } root
+            || IsInside(folder, root + "$Recycle.Bin") || HasOwnBin(folder))
             return null;
         var last = _lastRoom;
-        if (last?.Folder != folder || Environment.TickCount64 - last.At > 1000)
-            _lastRoom = last = new BinRoom(folder, FindRoom(folder), Environment.TickCount64);
+        if (last?.Root != root || Environment.TickCount64 - last.At > 1000)
+        {
+            var room = FindRoom(root);
+            _lastRoom = last = new BinRoom(root, room, Environment.TickCount64);
+        }
+
         return last.Room;
     }
 
-    private long? FindRoom(string folder)
+    /// <summary>The drive or mounted folder a folder is in. This is slow too, and most items share their folder.</summary>
+    private string? VolumeRoot(string folder)
     {
-        var root = new char[folder.Length + 2];
-        fixed (char* start = root)
+        var last = _lastRoot;
+        if (last?.Folder == folder)
+            return last.Root;
+        var buffer = new char[folder.Length + 2];
+        fixed (char* start = buffer)
         {
-            if (!GetVolumePathName(folder, start, root.Length))
+            if (!GetVolumePathName(folder, start, buffer.Length))
                 return null;
+            _lastRoot = last = new FolderRoot(folder, new string(start));
         }
 
-        var rootPath = new string(root, 0, Array.IndexOf(root, '\0'));
-        var volume = stackalloc char[64];
-        // network and "subst" drives have no volume name, and removable drives have no bin
-        if (new DriveInfo(rootPath).DriveType != DriveType.Fixed || !GetVolumeNameForVolumeMountPoint(rootPath, volume, 64))
-            return null;
-        if (IsSet(Registry.CurrentUser, PolicyKey, "NoRecycleFiles") || IsSet(Registry.LocalMachine, PolicyKey, "NoRecycleFiles"))
-            return null;
-
-        var name = new string(volume); // \\?\Volume{id}\
-        var key = $@"{SettingsKey}\{name[name.IndexOf('{')..^1]}";
-        if (IsSet(Registry.CurrentUser, key, "NukeOnDelete"))
-            return null;
-        using var settings = Registry.CurrentUser.OpenSubKey(key);
-        if (settings?.GetValue("MaxCapacity") is int megabytes)
-            return (long)(uint)megabytes << 20;
-        // never used yet: Windows starts with about 5 percent of the volume
-        return GetDiskFreeSpaceEx(rootPath, 0, out var total, out _) ? total / 20 : null;
+        return last.Root;
     }
 
-    private static bool IsSet(RegistryKey root, string key, string value)
+    private long? FindRoom(string root)
     {
-        using var opened = root.OpenSubKey(key);
-        return opened?.GetValue(value) is int and not 0;
+        var name = stackalloc char[64];
+        // network and "subst" drives have no volume name, and removable drives have no bin
+        if (!GetVolumeNameForVolumeMountPoint(root, name, 64))
+            return null;
+        var volume = new string(name); // \\?\Volume{id}\
+        if (GetDriveType(volume) != DRIVE_FIXED || HasPolicy())
+            return null;
+
+        using var settings = Registry.CurrentUser.OpenSubKey($@"{SettingsKey}\Volume\{volume[volume.IndexOf('{')..^1]}");
+        if (settings?.GetValue("NukeOnDelete") is int and not 0 || UsedInBin(root) is not { } used)
+            return null;
+        if (settings?.GetValue("MaxCapacity") is int megabytes)
+            return ((long)(uint)megabytes << 20) - used;
+        // never used yet: Windows starts with 5 percent of the volume, and a bit more on small ones
+        return GetDiskFreeSpaceEx(root, 0, out var total, out _) ? total / 20 - used : null;
     }
+
+    /// <summary>Size of what is in the bin of a volume, or null when Windows can't tell.</summary>
+    internal static long? UsedInBin(string root)
+    {
+        var info = stackalloc long[3]; // SHQUERYRBINFO: its own size, bytes, items
+        info[0] = 3 * sizeof(long);
+        return SHQueryRecycleBin(root, info) >= 0 ? info[1] : null;
+    }
+
+    /// <summary>True when an administrator turned the bin off or limited its size.</summary>
+    private bool HasPolicy()
+    {
+        using var user = Registry.CurrentUser.OpenSubKey(PolicyKey);
+        using var machine = Registry.LocalMachine.OpenSubKey(PolicyKey);
+        return user?.GetValue("NoRecycleFiles") is int and not 0 || machine?.GetValue("NoRecycleFiles") is int and not 0
+            || user?.GetValue("RecycleBinSize") is not null || machine?.GetValue("RecycleBinSize") is not null;
+    }
+
+    /// <summary>True for folders such as Documents that were moved and then have bin settings of their own.</summary>
+    private bool HasOwnBin(string folder)
+    {
+        using var settings = Registry.CurrentUser.OpenSubKey(SettingsKey);
+        foreach (var kind in settings?.GetSubKeyNames() ?? [])
+        {
+            if (kind == "Volume")
+                continue;
+            using var folders = settings!.OpenSubKey(kind);
+            foreach (var id in folders?.GetSubKeyNames() ?? [])
+            {
+                if (!Guid.TryParse(id, out var known) || SHGetKnownFolderPath(known, 0, 0, out var path) < 0
+                    || path is null || IsInside(folder, path))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsInside(string path, string folder) =>
+        (path + '\\').StartsWith(folder.TrimEnd('\\') + '\\', StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Size of a file or of everything in a folder. Stops counting above the limit.</summary>
     private long SizeUpTo(string path, long limit)
     {
         var item = _lister.Read(Path.GetDirectoryName(path)!, Path.GetFileName(path), CancellationToken.None)
             ?? throw new FileNotFoundException(null, path);
-        var size = item.Size;
+        var size = Check(item);
         var folders = new Stack<string>();
         if ((item.Flags & Kind) == EntryFlags.Folder)
             folders.Push(path);
         var entries = new List<NewEntry>();
+        var issues = new List<ScanIssue>();
         while (size <= limit && folders.TryPop(out var folder))
         {
             entries.Clear();
-            _lister.List(folder, entries, [], CancellationToken.None);
+            _lister.List(folder, entries, issues, CancellationToken.None);
+            if (issues.Any(issue => issue.Detail != WindowsLister.InvalidDate))
+                throw new IOException("Part of this folder is unknown.");
             foreach (var entry in entries)
             {
                 var inside = Path.Join(folder, entry.Name);
                 if (!IsPlain(inside))
                     throw new IOException("The shell can't handle a name in this folder.");
-                size += entry.Size;
+                size += Check(entry);
                 if ((entry.Flags & Kind) == EntryFlags.Folder)
                     folders.Push(inside);
             }
         }
 
         return size;
+
+        // moving a file that is only stored online could download it, or delete it for good
+        static long Check(in NewEntry entry) => (entry.Flags & EntryFlags.CloudOnly) == 0
+            ? entry.Size
+            : throw new IOException("Files that are only stored online can't be recycled.");
     }
 
     private static void RecycleHere(string path)
@@ -197,7 +270,8 @@ public sealed unsafe partial class WindowsRemover : IFileRemover
             new Guid("3ad05575-8857-4850-9277-11b85bdb8e09"), 0, 1, typeof(IFileOperation).GUID, out var operation));
         var sink = new RecycleOnly();
         operation.SetOperationFlags(
-            FOF_SILENT | FOF_NOCONFIRMATION | FOF_ALLOWUNDO | FOF_NOERRORUI | FOFX_RECYCLEONDELETE | FOFX_EARLYFAILURE);
+            FOF_SILENT | FOF_NOCONFIRMATION | FOF_ALLOWUNDO | FOF_NOERRORUI | FOF_NO_CONNECTED_ELEMENTS
+            | FOFX_RECYCLEONDELETE | FOFX_EARLYFAILURE);
         operation.Advise(sink);
         operation.DeleteItem(item, 0);
         var result = operation.PerformOperations();
@@ -214,10 +288,18 @@ public sealed unsafe partial class WindowsRemover : IFileRemover
         };
     }
 
-    private sealed record BinRoom(string Folder, long? Room, long At);
+    private sealed record FolderRoot(string Folder, string Root);
+
+    private sealed record BinRoom(string Root, long? Room, long At);
 
     [LibraryImport("shell32", StringMarshalling = StringMarshalling.Utf16)]
     private static partial int SHCreateItemFromParsingName(string path, nint context, in Guid type, out IShellItem item);
+
+    [LibraryImport("shell32", EntryPoint = "SHQueryRecycleBinW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int SHQueryRecycleBin(string root, long* info);
+
+    [LibraryImport("shell32", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int SHGetKnownFolderPath(in Guid folder, uint flags, nint user, out string? path);
 
     [LibraryImport("ole32")]
     private static partial int CoCreateInstance(in Guid type, nint outer, uint context, in Guid wanted, out IFileOperation operation);

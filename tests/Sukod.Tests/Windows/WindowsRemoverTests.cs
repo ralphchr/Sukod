@@ -166,40 +166,138 @@ public sealed class WindowsRemoverTests : IDisposable
         Assert.True(File.Exists($@"\\?\{place}{name["long".Length..]}"));
     }
 
-    [Theory]
-    [InlineData("NukeOnDelete", 1)]
-    [InlineData("MaxCapacity", 0)]
-    public void Items_survive_when_the_bin_is_off_or_too_small(string setting, int value)
+    [Fact]
+    public void Items_survive_when_the_bin_is_turned_off()
     {
         _folder.File("file", 5);
         _folder.File(@"folder\inside\file", 5);
-        _folder.File("empty", 0);
-        // a copy of the settings with the same layout, because the real ones belong to the user
-        var key = @"Software\sukod-test-" + Guid.NewGuid().ToString("N");
-        try
+
+        WithSettings(1000, 1, remover => AssertKept(remover, "file", "folder"));
+    }
+
+    [Fact]
+    public void Older_items_in_the_bin_are_never_pushed_out()
+    {
+        const int size = 3 << 20;
+        _folder.File("first", size);
+        _folder.File("second", size);
+        _folder.File(@"folder\inside\file", size);
+        _folder.File("small", 5);
+        Assert.SkipUnless(_remover.CanRecycle(_folder["first"]), "The temp folder's drive has no Recycle Bin.");
+        using var bin = new RecycleBin(_folder.Path);
+        _remover.Recycle(_folder["first"]);
+
+        // room for the first item alone, and for 1 to 2 MB next to everything that is in the bin now
+        var used = WindowsRemover.UsedInBin(Path.GetPathRoot(_folder.Path)!)!.Value;
+        Assert.InRange(used, size, long.MaxValue);
+        WithSettings((int)(used >> 20) + 2, 0, remover =>
         {
-            using var volumes = Registry.CurrentUser.CreateSubKey(key);
-            using (var settings = volumes.CreateSubKey(VolumeOf(_folder.Path)))
-            {
-                settings.SetValue("MaxCapacity", 1000);
-                settings.SetValue(setting, value);
-            }
+            AssertKept(remover, "second", "folder");
+            Assert.True(remover.CanRecycle(_folder["small"]));
+        });
+    }
 
-            var remover = new WindowsRemover { SettingsKey = key };
-            foreach (var name in (string[])["file", "folder"])
-            {
-                Assert.False(remover.CanRecycle(_folder[name]));
-                Assert.Throws<IOException>(() => remover.Recycle(_folder[name]));
-            }
+    [Fact]
+    public void Each_recycled_item_leaves_less_room_for_the_next()
+    {
+        const int size = 3 << 20;
+        foreach (var name in (string[])["first", "second"])
+            _folder.File(name, size);
+        Assert.SkipUnless(_remover.CanRecycle(_folder["first"]), "The temp folder's drive has no Recycle Bin.");
+        using var bin = new RecycleBin(_folder.Path);
+        var used = WindowsRemover.UsedInBin(Path.GetPathRoot(_folder.Path)!)!.Value;
 
-            Assert.Equal(setting == "MaxCapacity", remover.CanRecycle(_folder["empty"]));
-        }
-        finally
+        WithSettings((int)(used >> 20) + 5, 0, remover =>
         {
-            Registry.CurrentUser.DeleteSubKeyTree(key);
+            Assert.True(remover.CanRecycle(_folder["second"]));
+            remover.Recycle(_folder["first"]);
+            AssertKept(remover, "second");
+        });
+        Assert.Equal(["first"], bin.Items().Keys);
+    }
+
+    [Theory]
+    [InlineData("NoRecycleFiles", 1)]
+    [InlineData("RecycleBinSize", 5)]
+    public void Items_survive_when_an_administrator_limits_the_bin(string policy, int value)
+    {
+        _folder.File("file", 5);
+        using var key = new TestKey();
+        key.Set("", policy, value);
+
+        AssertKept(new WindowsRemover { PolicyKey = key.Name }, "file");
+    }
+
+    [Theory]
+    [InlineData("{F1B32785-6FBA-4FCF-9D55-7B8E7F157091}", false)] // local app data, which the temp folder is in
+    [InlineData("{FDD39AD0-238F-46AF-ADB4-6C85480369C7}", true)] // documents, somewhere else
+    public void Moved_folders_with_a_bin_of_their_own_are_left_alone(string knownFolder, bool recyclable)
+    {
+        _folder.File("file", 5);
+        Assert.SkipUnless(
+            _folder.Path.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)), "Temp is elsewhere.");
+        using var key = new TestKey();
+        key.Set($@"\Volume\{VolumeOf(_folder.Path)}", "MaxCapacity", 1 << 20);
+        key.Set($@"\KnownFolder\{knownFolder}", "MaxCapacity", 1);
+
+        Assert.Equal(recyclable, new WindowsRemover { SettingsKey = key.Name }.CanRecycle(_folder["file"]));
+    }
+
+    [Fact]
+    public void Files_that_are_only_online_are_not_recycled()
+    {
+        _folder.File("online", 5, FileAttributes.Offline);
+        _folder.File(@"folder\inside\online", 5, FileAttributes.Offline);
+
+        AssertKept(_remover, "online", "folder");
+    }
+
+    [Fact]
+    public void Recycling_a_web_page_leaves_the_folder_next_to_it()
+    {
+        _folder.File("report.htm", 5);
+        _folder.File(@"report_files\image", 5);
+        Assert.SkipUnless(_remover.CanRecycle(_folder["report.htm"]), "The temp folder's drive has no Recycle Bin.");
+        using var bin = new RecycleBin(_folder.Path);
+
+        _remover.Recycle(_folder["report.htm"]);
+
+        Assert.True(File.Exists(_folder[@"report_files\image"]));
+        Assert.Equal(["report.htm"], bin.Items().Keys);
+        Assert.False(_remover.CanRecycle(bin.Items()["report.htm"])); // already in the bin
+    }
+
+    private void AssertKept(WindowsRemover remover, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            Assert.False(remover.CanRecycle(_folder[name]));
+            Assert.Throws<IOException>(() => remover.Recycle(_folder[name]));
+            Assert.Contains(name, Names());
+        }
+    }
+
+    /// <summary>Uses a copy of the bin's settings, because the real ones belong to the user.</summary>
+    private void WithSettings(int megabytes, int off, Action<WindowsRemover> check)
+    {
+        using var key = new TestKey();
+        var volume = $@"\Volume\{VolumeOf(_folder.Path)}";
+        key.Set(volume, "MaxCapacity", megabytes);
+        key.Set(volume, "NukeOnDelete", off);
+        check(new WindowsRemover { SettingsKey = key.Name });
+    }
+
+    private sealed class TestKey : IDisposable
+    {
+        public string Name { get; } = @"Software\sukod-test-" + Guid.NewGuid().ToString("N");
+
+        public void Set(string below, string value, int data)
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(Name + below);
+            key.SetValue(value, data);
         }
 
-        Assert.Equal(["empty", "file", "folder"], Names());
+        public void Dispose() => Registry.CurrentUser.DeleteSubKeyTree(Name);
     }
 
     /// <summary>The {id} of a drive, as mountvol prints it.</summary>
