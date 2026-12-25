@@ -119,6 +119,16 @@ public class TreemapTests
         Assert.Equal((2, 0L, 0d), (tiles[1].Grouped, tiles[1].Size, tiles[1].Width * tiles[1].Height));
     }
 
+    [Theory]
+    [InlineData(4, 600)]
+    [InlineData(600, 4)]
+    public void Entries_in_a_strip_too_narrow_to_hit_share_one_tile(double width, double height)
+    {
+        var tree = Flat([.. Enumerable.Range(0, 5).Select(i => File($"{i}", 1))]);
+
+        Assert.Equal(new TreemapTile(FileTree.Root, 1, 0, 0, width, height, 5, 5), Assert.Single(LayOut(tree, width, height)));
+    }
+
     [Fact]
     public void Hidden_and_system_entries_are_included()
     {

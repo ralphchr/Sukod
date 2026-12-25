@@ -40,8 +40,7 @@ public static class Treemap
             for (var i = tiles.Count - 1; i >= first; i--)
             {
                 var tile = tiles[i];
-                if (!tile.IsGroup && Math.Min(tile.Width, tile.Height) >= smallest * 2
-                    && (tree.Flags(tile.Index) & (EntryFlags.Folder | EntryFlags.Link)) == EntryFlags.Folder)
+                if (!tile.IsGroup && tree.IsFolder(tile.Index) && Math.Min(tile.Width, tile.Height) >= smallest * 2)
                     folders.Push(tile);
             }
         }
