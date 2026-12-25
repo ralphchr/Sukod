@@ -133,8 +133,11 @@ public interface IFileRemover
     void Recycle(string path);
 
     /// <summary>
-    /// Deletes one file, one link (never its target) or one empty folder for good. Throws when a folder isn't empty,
-    /// so nothing unseen can be deleted along with it.
+    /// Deletes one file, one link (never its target) or one empty folder for good. Opens the item once, without
+    /// following links and without letting others write, and compares kind, size, date and (when not 0) file id with
+    /// <paramref name="expected"/> on that same handle. Throws <see cref="IOException"/> when anything differs, and only
+    /// then deletes through that handle. The date of a folder is not compared. Throws when a folder isn't empty, so
+    /// nothing unseen can be deleted along with it.
     /// </summary>
-    void DeletePermanently(string path);
+    void DeletePermanently(string path, in NewEntry expected);
 }
