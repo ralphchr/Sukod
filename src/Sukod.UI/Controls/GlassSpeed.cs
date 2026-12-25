@@ -44,16 +44,18 @@ public static class GlassSpeed
             return null;
         using var blur = SKImageFilter.CreateBlur(12, 12);
         using var paint = new SKPaint { ImageFilter = blur, Color = SKColors.Gray };
-        var clock = new Stopwatch();
-        // the first round also compiles shaders, so only the later ones count
-        for (var round = 0; round < 4; round++)
+        // the first round also compiles shaders, and apps start while the device is busy, so the fastest round counts
+        var fastest = TimeSpan.MaxValue;
+        for (var round = 0; round < 6; round++)
         {
-            if (round == 1)
-                clock.Start();
+            var start = Stopwatch.GetTimestamp();
             surface.Canvas.DrawRect(0, 0, size.Width, size.Height, paint);
             graphics.Flush(true, true);
+            var time = Stopwatch.GetElapsedTime(start);
+            if (time < fastest)
+                fastest = time;
         }
 
-        return clock.Elapsed / 3;
+        return fastest;
     }
 }
