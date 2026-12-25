@@ -24,6 +24,11 @@ public enum EntryFlags : ushort
     ViewOnly = 1 << 8,
     /// <summary>Deleted after the scan.</summary>
     Removed = 1 << 9,
+    /// <summary>
+    /// The counted name of a file that has other names, each marked <see cref="HardLinkCopy"/>.
+    /// Deleting one name frees no space while another is left.
+    /// </summary>
+    HardLinked = 1 << 10,
     /// <summary>Internal to <see cref="FileTree"/>: the name needs two bytes per character.</summary>
     WideName = 1 << 15,
 }
