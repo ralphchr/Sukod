@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using Sukod.Core;
@@ -150,6 +149,31 @@ public class ScannerTests
                 .Select(i => (tree.FullPath(i), tree.Has(i, EntryFlags.HardLinked))).OrderBy(file => file.Item1, StringComparer.Ordinal);
             Assert.Equal(expected, counted);
             Assert.Equal(expected.Length, tree.Size(FileTree.Root));
+        }
+    }
+
+    [Fact]
+    public async Task Hard_link_paths_are_compared_as_a_whole()
+    {
+        // names that start alike, with characters before and after the separator in the alphabet
+        string[] names = ["a", "a b", "a!", "az", "a.a", "b", "~"];
+        for (var seed = 0; seed < 200; seed++)
+        {
+            var random = new Random(seed);
+            var kinds = new ConcurrentDictionary<string, NewEntry[]>();
+            var lister = new FakeLister((path, entries, _, _) => entries.AddRange(kinds.GetOrAdd(path, _ =>
+            {
+                lock (random)
+                    return [.. names.Where(_ => random.Next(2) == 0).Select(name =>
+                        random.Next(path.Length < 12 ? 2 : 1) == 0 ? File(name, 1, 5) : Folder(name))];
+            })));
+
+            var tree = (await Scan(@"X:\", lister)).Tree;
+
+            var files = tree.Descendants(FileTree.Root).Where(i => !tree.IsFolder(i)).ToArray();
+            Assert.Equal(
+                files.Select(tree.FullPath).Order(StringComparer.Ordinal).Take(1),
+                files.Where(i => !tree.Has(i, EntryFlags.HardLinkCopy)).Select(tree.FullPath));
         }
     }
 
@@ -335,10 +359,8 @@ public class ScannerTests
 
         var scan = Scan(@"X:\r", lister, null, cancel.Token);
         Assert.True(stuck.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
-        var clock = Stopwatch.StartNew();
-        cancel.Cancel();
+        Assert.InRange(await cancel.CancelAndTimeAsync(scan), 0, 1000);
         var result = await scan;
-        Assert.InRange(clock.ElapsedMilliseconds, 0, 1000);
 
         release.Set();
         Assert.True(SpinWait.SpinUntil(() => late.Count == 2, TimeSpan.FromSeconds(10)));

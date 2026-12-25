@@ -95,7 +95,7 @@ public class LargeScanTests(ITestOutputHelper output)
     // the first run includes the time to compile the code
     private void Time<T>(string what, Func<T> work)
     {
-        var times = new double[5];
+        var times = new double[3];
         for (var i = 0; i < times.Length; i++)
         {
             var clock = Stopwatch.StartNew();
@@ -140,13 +140,19 @@ public class LargeScanTests(ITestOutputHelper output)
             using var stop = new CancellationTokenSource();
             var running = Scanner.ScanAsync(request, null, stop.Token);
             await Task.Delay(again.Duration * part, cancel);
-            var clock = Stopwatch.StartNew();
-            await stop.CancelAsync();
-            var stopped = await running;
-            output.WriteLine($"Cancel after {part:P0}: {clock.ElapsedMilliseconds} ms, {stopped.Tree.Count:N0} entries kept");
-            Assert.InRange(clock.ElapsedMilliseconds, 0, 1000);
+            var time = await stop.CancelAndTimeAsync(running);
+            output.WriteLine($"Cancel after {part:P0}: {time} ms, {(await running).Tree.Count:N0} entries kept");
+            Assert.InRange(time, 0, 1000);
         }
 
+        await TimeEverything(scan, again.Tree);
+        output.WriteLine($"Files are in {root} and stay there");
+    }
+
+    private async Task TimeEverything(ScanResult scan, FileTree other)
+    {
+        var tree = scan.Tree;
+        var cancel = TestContext.Current.CancellationToken;
         var everything = EntryFilter.Everything;
         Time("By category", () => TreeQueries.ByCategory(tree, everything));
         Time("By extension", () => TreeQueries.ByExtension(tree, everything));
@@ -157,7 +163,7 @@ public class LargeScanTests(ITestOutputHelper output)
         Time("Filtered sizes", () => TreeQueries.FilteredSizes(tree, new EntryFilter { Exclude = EntryFlags.Hidden }));
         Time("Search for text", () => TreeQueries.Search(tree, new EntryFilter { Text = "99" }, SortBy.Size, true, cancel));
         Time("Everything by name", () => TreeQueries.Search(tree, everything, SortBy.Name, false, cancel));
-        Time("Compare", () => ScanComparison.Compare(tree, again.Tree, cancel));
+        Time("Compare", () => ScanComparison.Compare(tree, other, cancel));
 
         using var saved = new MemoryStream();
         var clockSaved = Stopwatch.StartNew();
@@ -167,14 +173,13 @@ public class LargeScanTests(ITestOutputHelper output)
         clockSaved.Restart();
         var loaded = await SavedScans.LoadAsync(saved, cancel);
         output.WriteLine($"Load: {clockSaved.ElapsedMilliseconds:N0} ms");
-        Assert.Equal(expected.Size, loaded.Tree.Size(FileTree.Root));
+        Assert.Equal(tree.Size(FileTree.Root), loaded.Tree.Size(FileTree.Root));
         clockSaved.Restart();
         await ScanExporter.WriteCsvAsync(scan, Stream.Null, cancel);
         output.WriteLine($"CSV: {clockSaved.ElapsedMilliseconds:N0} ms");
         clockSaved.Restart();
         await ScanExporter.WriteJsonAsync(scan, Stream.Null, cancel);
         output.WriteLine($"JSON: {clockSaved.ElapsedMilliseconds:N0} ms");
-        output.WriteLine($"Files are in {root} and stay there");
     }
 
     [Fact(Explicit = true)]
@@ -206,12 +211,13 @@ public class LargeScanTests(ITestOutputHelper output)
             var running = Scanner.ScanAsync(new ScanRequest(@"X:\", AccessMode.Standard, lister), progress, stop.Token);
             while (!running.IsCompleted && (progress.Files < part * folders * filesPerFolder || part == 1))
                 await Task.Delay(5, TestContext.Current.CancellationToken);
-            var clock = Stopwatch.StartNew();
-            await stop.CancelAsync();
+            var time = await stop.CancelAndTimeAsync(running);
             var scan = await running;
-            output.WriteLine(
-                $"Cancel after {part:P0}: {clock.ElapsedMilliseconds} ms, {scan.Tree.Count:N0} entries, scan took {scan.Duration.TotalSeconds:N2} s");
+            output.WriteLine($"Cancel after {part:P0}: {time} ms, {scan.Tree.Count:N0} entries, scan took {scan.Duration.TotalSeconds:N2} s");
+            Assert.InRange(time, 0, 1000);
             progress.Files = 0;
+            if (part == 1)
+                await TimeEverything(scan, scan.Tree);
         }
 
         output.WriteLine($"Peak working set: {ByteSize.Format(Process.GetCurrentProcess().PeakWorkingSet64)}");
