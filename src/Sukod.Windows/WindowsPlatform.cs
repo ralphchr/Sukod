@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Security;
+using Microsoft.Win32;
 using Sukod.Core;
 using static Sukod.Windows.Native;
 
@@ -18,6 +20,9 @@ public sealed class WindowsPlatform(string? startupScanPath) : IPlatform
     public IFileRemover Remover { get; } = new WindowsRemover();
 
     public ProtectedPaths ProtectedPaths { get; } = FindProtectedPaths();
+
+    public IReadOnlyList<string> SyncedFolders =>
+        FindSyncedFolders(Registry.LocalMachine, @"Software\Microsoft\Windows\CurrentVersion\Explorer\SyncRootManager");
 
     public AccessState? AppUsageState => null;
 
@@ -135,6 +140,34 @@ public sealed class WindowsPlatform(string? startupScanPath) : IPlatform
             return LookupPrivilegeValue(null, "SeBackupPrivilege", out change.Luid)
                 && AdjustTokenPrivileges(token, false, change, 0, 0, 0)
                 && Marshal.GetLastPInvokeError() != ERROR_NOT_ALL_ASSIGNED;
+        }
+    }
+
+    /// <summary>
+    /// The folders of all accounts on this PC, as each cloud service registered them with Windows. A service that doesn't
+    /// register is not found.
+    /// </summary>
+    internal static IReadOnlyList<string> FindSyncedFolders(RegistryKey hive, string path)
+    {
+        try
+        {
+            var folders = new List<string>();
+            using var services = hive.OpenSubKey(path);
+            foreach (var service in services?.GetSubKeyNames() ?? [])
+            {
+                using var accounts = services!.OpenSubKey(service + @"\UserSyncRoots");
+                foreach (var account in accounts?.GetValueNames() ?? [])
+                {
+                    if (accounts!.GetValue(account) is string { Length: > 0 } folder)
+                        folders.Add(Path.TrimEndingDirectorySeparator(folder));
+                }
+            }
+
+            return folders;
+        }
+        catch (Exception e) when (e is SecurityException or UnauthorizedAccessException or IOException)
+        {
+            return [];
         }
     }
 

@@ -13,6 +13,7 @@ public sealed unsafe partial class WindowsRemover : IFileRemover
     private const uint FOF_SILENT = 0x4, FOF_NOCONFIRMATION = 0x10, FOF_ALLOWUNDO = 0x40, FOF_NOERRORUI = 0x400,
         FOF_NO_CONNECTED_ELEMENTS = 0x2000, FOFX_RECYCLEONDELETE = 0x80000, FOFX_EARLYFAILURE = 0x100000;
 
+    private const uint KF_FLAG_DONT_VERIFY = 0x4000; // the folder may be on a drive that isn't plugged in
     private const uint SIGDN_FILESYSPATH = 0x80058000;
 
     private readonly WindowsLister _lister = new();
@@ -35,7 +36,16 @@ public sealed unsafe partial class WindowsRemover : IFileRemover
         {
             if (MeasureForBin(path) is not { } size)
                 throw new IOException("This item can't go to the Recycle Bin.");
-            RecycleOnShellThread(path);
+            try
+            {
+                RecycleOnShellThread(path);
+            }
+            catch
+            {
+                _lastRoom = null; // it may have moved all the same
+                throw;
+            }
+
             if (_lastRoom is { } last)
                 _lastRoom = last with { Room = last.Room - size };
         }
@@ -135,17 +145,23 @@ public sealed unsafe partial class WindowsRemover : IFileRemover
     private long? RoomInBin(string path)
     {
         if (Path.GetDirectoryName(path) is not { } folder || VolumeRoot(folder) is not { } root
-            || IsInside(folder, root + "$Recycle.Bin") || HasOwnBin(folder))
+            || IsInside(path, root + "$Recycle.Bin") || HasOwnBin(folder))
             return null;
-        var last = _lastRoom;
-        if (last?.Root != root || Environment.TickCount64 - last.At > 1000)
+        if (Recent(root) is { } known)
+            return known.Room;
+        // not while something is on its way into the bin, or the answer would be out of date from the start
+        lock (_gate)
         {
+            if (Recent(root) is { } meanwhile)
+                return meanwhile.Room;
             var room = FindRoom(root);
-            _lastRoom = last = new BinRoom(root, room, Environment.TickCount64);
+            _lastRoom = new BinRoom(root, room, Environment.TickCount64);
+            return room;
         }
-
-        return last.Room;
     }
+
+    private BinRoom? Recent(string root) =>
+        _lastRoom is { } last && last.Root == root && Environment.TickCount64 - last.At <= 1000 ? last : null;
 
     /// <summary>The drive or mounted folder a folder is in. This is slow too, and most items share their folder.</summary>
     private string? VolumeRoot(string folder)
@@ -166,6 +182,9 @@ public sealed unsafe partial class WindowsRemover : IFileRemover
 
     private long? FindRoom(string root)
     {
+        // Windows only promises an answer about the bin for drives, and nobody tested volumes mounted in a folder
+        if (root is not [_, ':', '\\'])
+            return null;
         var name = stackalloc char[64];
         // network and "subst" drives have no volume name, and removable drives have no bin
         if (!GetVolumeNameForVolumeMountPoint(root, name, 64))
@@ -211,7 +230,7 @@ public sealed unsafe partial class WindowsRemover : IFileRemover
             using var folders = settings!.OpenSubKey(kind);
             foreach (var id in folders?.GetSubKeyNames() ?? [])
             {
-                if (!Guid.TryParse(id, out var known) || SHGetKnownFolderPath(known, 0, 0, out var path) < 0
+                if (!Guid.TryParse(id, out var known) || SHGetKnownFolderPath(known, KF_FLAG_DONT_VERIFY, 0, out var path) < 0
                     || path is null || IsInside(folder, path))
                     return true;
             }

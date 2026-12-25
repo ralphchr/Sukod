@@ -202,37 +202,13 @@ public sealed class WindowsListerTests : IDisposable
     {
         for (var i = 0; i < 3000; i++)
             _folder.File($"file with a rather long name {i:D8}");
-        // the other thread can be too late to catch the listing halfway, so allow some tries
-        var stopped = Enumerable.Range(0, 50).Any(_ =>
-        {
-            using var cancel = new CancellationTokenSource();
-            var entries = new List<NewEntry>();
-            var listing = true;
-            var canceller = Task.Run(() =>
-            {
-                while (Volatile.Read(ref listing) && entries.Count == 0)
-                {
-                }
+        using var cancel = new CancellationTokenSource();
+        var entries = new List<NewEntry>();
+        var lister = new WindowsLister { AfterBlock = cancel.Cancel };
 
-                cancel.Cancel();
-            }, TestContext.Current.CancellationToken);
-            try
-            {
-                new WindowsLister().List(_folder.Path, entries, [], cancel.Token);
-                return false;
-            }
-            catch (OperationCanceledException)
-            {
-                return entries.Count is > 0 and < 3000;
-            }
-            finally
-            {
-                Volatile.Write(ref listing, false);
-                canceller.Wait();
-            }
-        });
+        Assert.Throws<OperationCanceledException>(() => lister.List(_folder.Path, entries, [], cancel.Token));
 
-        Assert.True(stopped);
+        Assert.InRange(entries.Count, 1, 2999);
         Assert.Equal(3000, List(_folder.Path).Count);
     }
 
