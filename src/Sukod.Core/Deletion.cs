@@ -13,6 +13,8 @@ public enum DeletionBlock
     UnknownContent,
     /// <summary>Deleting it would leave no copy of a duplicate.</summary>
     LastCopy,
+    /// <summary>On a network drive or share, also when that leads back to this device.</summary>
+    NetworkPath,
 }
 
 public sealed record BlockedItem(int Index, DeletionBlock Reason);

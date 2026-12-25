@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using Sukod.Core;
@@ -53,7 +54,9 @@ public class DeletionRulesTests
     [InlineData(@"D:\", "hiberfil.sys", DeletionBlock.MemoryFile)]
     [InlineData(@"D:\", "swapfile.sys", DeletionBlock.MemoryFile)]
     [InlineData(@"\\?\Volume{00000000-0000-0000-0000-000000000000}\", "swapfile.sys", DeletionBlock.MemoryFile)]
-    [InlineData(@"\\server\share\", "pagefile.sys", DeletionBlock.MemoryFile)]
+    [InlineData(@"\\server\share\", "file", DeletionBlock.NetworkPath)]
+    [InlineData(@"\\localhost\C$\", "Windows", DeletionBlock.NetworkPath)]
+    [InlineData(@"\\?\UNC\localhost\C$\", "data", DeletionBlock.NetworkPath)]
     [InlineData(@"D:\", @"copies\pagefile.sys", DeletionBlock.None)]
     public void Windows_paths_are_compared_by_folder(string root, string path, DeletionBlock expected) =>
         Assert.Equal(expected, Check(root, path, Windows, path is "Users" or "Windows" ? EntryFlags.Folder : EntryFlags.None));
@@ -114,6 +117,66 @@ public class DeletionRulesTests
 
         var rules = new ProtectedPaths([Path.Join(real, "protected")], []);
         Assert.Equal(DeletionBlock.SystemFolder, Check(name.ToString(), "protected", rules, EntryFlags.Folder));
+    }
+
+    [Fact]
+    public void A_scan_through_a_subst_drive_is_still_protected()
+    {
+        using var folder = new TestFolder();
+        folder.File(@"real\protected\file", 1);
+        folder.File(@"real\free\file", 1);
+        var letter = Enumerable.Range('F', 20).Select(c => (char)c).Last(c => !Directory.Exists($@"{c}:\") && !Drives().Contains(c));
+        Run("subst.exe", $"{letter}:", Path.Join(folder.Path, "real"));
+        try
+        {
+            Assert.True(File.Exists($@"{letter}:\protected\file"));
+            var rules = new ProtectedPaths([Path.Join(folder.Path, @"real\protected")], []);
+            Assert.Equal(DeletionBlock.SystemFolder, Check($@"{letter}:\", "protected", rules, EntryFlags.Folder));
+            Assert.Equal(DeletionBlock.SystemFolder, Check($@"{letter}:\protected", "file", rules));
+            Assert.Equal(DeletionBlock.None, Check($@"{letter}:\", "free", rules, EntryFlags.Folder));
+
+            // and the other way around, when the rule itself uses the drive
+            rules = new([$@"{letter}:\protected"], []);
+            Assert.Equal(DeletionBlock.SystemFolder, Check(Path.Join(folder.Path, "real"), "protected", rules, EntryFlags.Folder));
+        }
+        finally
+        {
+            Run("subst.exe", $"{letter}:", "/D");
+        }
+
+        static IEnumerable<char> Drives() => DriveInfo.GetDrives().Select(drive => char.ToUpperInvariant(drive.Name[0]));
+    }
+
+    [Fact]
+    public void Nothing_is_deleted_when_the_real_path_is_unknown()
+    {
+        using var folder = new TestFolder();
+        var locked = folder.Folder("locked");
+        folder.File(@"locked\file", 1);
+        Assert.Equal(DeletionBlock.None, Check(locked, "file", Windows));
+
+        // without the right to synchronize, the folder is visible but can't be opened
+        Run("icacls.exe", locked, "/deny", "*S-1-1-0:(S)");
+        try
+        {
+            Assert.Equal(DeletionBlock.UnknownContent, Check(locked, "file", Windows));
+        }
+        finally
+        {
+            Run("icacls.exe", locked, "/remove:d", "*S-1-1-0");
+        }
+    }
+
+    private static void Run(string program, params string[] arguments)
+    {
+        using var process = Process.Start(new ProcessStartInfo(program, arguments)
+        {
+            RedirectStandardOutput = true,
+            CreateNoWindow = true,
+        })!;
+        process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        Assert.Equal(0, process.ExitCode);
     }
 
     [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
