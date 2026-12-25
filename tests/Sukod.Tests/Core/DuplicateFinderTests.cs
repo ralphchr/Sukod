@@ -68,6 +68,19 @@ public class DuplicateFinderTests
         Assert.Equal((Big, 200), (result.Groups[0].Wasted, result.Groups[1].Wasted));
     }
 
+    [Theory]
+    [InlineData(131_072)]
+    [InlineData(131_073)]
+    public async Task One_different_byte_in_the_middle_is_found_at_the_partial_hash_limit(int size)
+    {
+        var tree = Tree(("a", size, 0), ("b", size, 0), ("different", size, 0));
+
+        var result = await Find(tree, Reader(name => new MemoryStream(Content(size, 1, changeMiddle: name == "different"))));
+
+        Assert.Equal(["a", "b"], Names(tree, Assert.Single(result.Groups)));
+        Assert.Empty(result.Issues);
+    }
+
     [Fact]
     public async Task Files_that_must_not_be_read_are_never_opened()
     {

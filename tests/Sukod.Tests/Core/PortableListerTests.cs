@@ -21,7 +21,7 @@ public partial class PortableListerTests
         {
             var (entries, issues) = List(folder.Path);
 
-            Assert.True(entries["junction"].Flags.HasFlag(EntryFlags.Link));
+            Assert.Equal(EntryFlags.Folder | EntryFlags.Link | EntryFlags.Unreadable, entries["junction"].Flags);
             Assert.Equal(junction, Assert.Single(issues).Path);
         }
         finally
