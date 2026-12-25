@@ -151,7 +151,8 @@ internal static class ExportWriters
         // spreadsheets run text that starts like this as a formula, and a file name can contain anything
         if (text.Length > 0 && text[0] is '=' or '+' or '-' or '@' or '\t' or '\r' or '\n' or '＝' or '＋' or '－' or '＠')
             text = "'" + text;
-        return text.AsSpan().ContainsAny("\",\r\n") || text.StartsWith(' ') || text.EndsWith(' ')
+        // semicolon and tab: spreadsheets split at them in some countries, and what follows could be a formula again
+        return text.AsSpan().ContainsAny("\",;\t\r\n") || text.StartsWith(' ') || text.EndsWith(' ')
             ? $"\"{text.Replace("\"", "\"\"")}\""
             : text;
     }

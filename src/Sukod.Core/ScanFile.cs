@@ -88,9 +88,10 @@ internal static class ScanFile
             Check(reader.BaseStream.ReadByte() < 0);
             return result;
         }
-        // the tree checks indexes itself, and these are what it and the readers throw for impossible values
+        // the tree checks indexes itself, and these are what it and the readers throw for impossible values;
+        // a small file made to unpack to billions of entries runs out of memory
         catch (Exception ex) when (ex is EndOfStreamException or FormatException or ArgumentException
-            or InvalidOperationException or OverflowException)
+            or InvalidOperationException or OverflowException or OutOfMemoryException)
         {
             throw Damaged(ex);
         }
@@ -115,6 +116,8 @@ internal static class ScanFile
         var issues = new List<ScanIssue>();
         for (var left = reader.ReadInt32(); left > 0; left--)
         {
+            if ((left & 0xFFF) == 0)
+                cancel.ThrowIfCancellationRequested();
             var path = ReadText(reader);
             var reason = (IssueReason)reader.ReadByte();
             Check(Enum.IsDefined(reason));
@@ -135,7 +138,7 @@ internal static class ScanFile
                     cancel.ThrowIfCancellationRequested();
                 var flags = ReadFlags(reader);
                 var name = ReadText(reader);
-                Check(name.Length > 0 && !name.Contains(tree.Separator));
+                Check(name is not ("" or "." or "..") && !name.Contains(tree.Separator));
                 var modified = reader.ReadUInt32();
                 var isFolder = (flags & EntryFlags.Folder) != 0;
                 var size = isFolder ? 0 : reader.Read7BitEncodedInt64();

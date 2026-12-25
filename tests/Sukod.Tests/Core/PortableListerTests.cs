@@ -90,4 +90,32 @@ public partial class PortableListerTests
     [LibraryImport("kernel32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetFileTime(SafeFileHandle file, nint created, nint accessed, ref long modified);
+
+    [Fact]
+    public void Reads_one_entry_like_the_whole_folder()
+    {
+        using var folder = new TestFolder();
+        folder.File("hidden", 5, FileAttributes.Hidden);
+        folder.Folder("inside");
+        IFileLister lister = new PortableLister();
+        var entries = new List<NewEntry>();
+        lister.List(folder.Path, entries, [], TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, entries.Count);
+        Assert.All(entries, entry => Assert.Equal(entry, Read(lister, entry.Name)));
+        Assert.Null(Read(lister, "HIDDEN"));
+        Assert.Null(Read(lister, "gone"));
+
+        var incomplete = new FakeLister((path, _, issues, _) => issues.Add(new ScanIssue(path, IssueReason.ReadError, "partial")));
+        Assert.Throws<IOException>(() => Read(incomplete, "hidden"));
+        var unknown = new FakeLister((path, found, issues, _) =>
+        {
+            found.AddRange(entries);
+            issues.Add(new ScanIssue(Path.Join(path, "hidden"), IssueReason.ReadError, "no details"));
+        });
+        Assert.Throws<IOException>(() => Read(unknown, "hidden"));
+        Assert.NotNull(Read(unknown, "inside"));
+
+        NewEntry? Read(IFileLister from, string name) => from.Read(folder.Path, name, TestContext.Current.CancellationToken);
+    }
 }
