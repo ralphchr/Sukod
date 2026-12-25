@@ -28,6 +28,8 @@ public static class Texts
         time.TotalHours >= 1 ? time.ToString(@"h\:mm\:ss", CultureInfo.InvariantCulture)
         : time.ToString(@"m\:ss", CultureInfo.InvariantCulture);
 
+    public static string Day(DateTime utc) => utc.ToLocalTime().ToString("d", CultureInfo.CurrentCulture);
+
     public static string Date(DateTimeOffset time) => time.LocalDateTime.ToString("g", CultureInfo.CurrentCulture);
 
     /// <summary>The system's own text is only added where ours doesn't already say the same.</summary>

@@ -205,6 +205,14 @@
   </Style>
   <Style Selector="Border.strip c|Icon"><Setter Property="Margin" Value="0,0,12,0" /></Style>
 
+  <!-- a choice between views of one page -->
+  <Style Selector="Border.segments">
+    <Setter Property="Background" Value="{DynamicResource Card}" />
+    <Setter Property="CornerRadius" Value="{StaticResource PillRadius}" />
+    <Setter Property="Padding" Value="4" />
+  </Style>
+  <Style Selector=".narrow Border.segments TabStripItem"><Setter Property="Padding" Value="11,0" /></Style>
+
   <!-- lists with selectable rows -->
   <Style Selector="ListBox.rows"><Setter Property="Background" Value="Transparent" /><Setter Property="Padding" Value="0" /></Style>
   <Style Selector="ListBox.rows ListBoxItem">

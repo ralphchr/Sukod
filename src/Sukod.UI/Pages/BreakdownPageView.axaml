@@ -1,0 +1,48 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:Sukod.UI.Controls"
+             xmlns:p="using:Sukod.UI.Pages"
+             x:Class="Sukod.UI.Pages.BreakdownPageView" x:DataType="p:BreakdownPage" Classes="page">
+  <UserControl.Styles>
+    <Style Selector="ListBox.groups ListBoxItem"><Setter Property="Padding" Value="12,10" /></Style>
+    <Style Selector=".narrow c|ColourField"><Setter Property="IsVisible" Value="False" /></Style>
+    <Style Selector=".narrow Border#Groups"><Setter Property="Grid.Column" Value="0" /><Setter Property="Grid.ColumnSpan" Value="2" /></Style>
+  </UserControl.Styles>
+  <DockPanel Classes="body">
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,24">
+      <StackPanel Classes="actions">
+        <Border Classes="segments">
+          <TabStrip ItemsSource="{Binding Views}" SelectedItem="{Binding View}" AutomationProperties.Name="Split up by">
+            <TabStrip.ItemTemplate><DataTemplate DataType="p:BreakdownView"><TextBlock Text="{Binding Name}" /></DataTemplate></TabStrip.ItemTemplate>
+          </TabStrip>
+        </Border>
+      </StackPanel>
+      <StackPanel Orientation="Horizontal" Spacing="16">
+        <StackPanel>
+          <TextBlock Classes="heading cut" Text="{Binding Title}" />
+          <TextBlock Classes="soft cut" Text="{Binding Summary}" />
+        </StackPanel>
+        <Button Content="Show everything" Command="{Binding ShowEverything}" IsVisible="{Binding IsInsideFolder}" />
+      </StackPanel>
+    </DockPanel>
+    <Grid ColumnDefinitions="5*,7*" ColumnSpacing="16">
+      <c:ColourField Tone="{Binding View.Tone}" VerticalAlignment="Top" MinHeight="300">
+        <DockPanel>
+          <c:TickMeter DockPanel.Dock="Bottom" Height="48" Margin="0,24,0,0" Value="{Binding HighlightShare}" />
+          <StackPanel>
+            <TextBlock Classes="title wrap" Text="{Binding View.CardTitle}" />
+            <c:SizeText Classes="figure" FontSize="60" Bytes="{Binding HighlightSize}" />
+            <TextBlock Classes="strong wrap" Text="{Binding HighlightName}" />
+            <TextBlock Classes="soft wrap" Text="{Binding HighlightText}" />
+          </StackPanel>
+        </DockPanel>
+      </c:ColourField>
+      <Border Name="Groups" Grid.Column="1" Classes="card" Padding="12">
+        <Panel>
+          <ListBox Classes="rows groups" ItemsSource="{Binding Rows}" IsVisible="{Binding ShowsGroups}" AutomationProperties.Name="{Binding View.Name}" />
+          <p:FileListView DataContext="{Binding Files}" IsVisible="{Binding $parent[p:BreakdownPageView].((p:BreakdownPage)DataContext).ShowsFiles}" />
+        </Panel>
+      </Border>
+    </Grid>
+  </DockPanel>
+</UserControl>

@@ -3,19 +3,6 @@
              xmlns:c="using:Sukod.UI.Controls"
              xmlns:p="using:Sukod.UI.Pages"
              x:Class="Sukod.UI.Pages.OverviewView" x:DataType="p:OverviewPage" Classes="page">
-  <UserControl.DataTemplates>
-    <DataTemplate DataType="p:ShareRow">
-      <Grid ColumnDefinitions="*,Auto,64" RowDefinitions="Auto,Auto" RowSpacing="6">
-        <TextBlock Classes="cut" Margin="0,0,16,0">
-          <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  " /><Run Classes="soft" FontSize="13" Text="{Binding Details, Mode=OneWay}" />
-        </TextBlock>
-        <TextBlock Grid.Column="1" Classes="strong" Text="{Binding SizeText}" />
-        <TextBlock Grid.Column="2" Classes="soft" Text="{Binding ShareText}" TextAlignment="Right" />
-        <c:TickMeter Grid.Row="1" Grid.ColumnSpan="3" Height="10" Value="{Binding Share}" />
-      </Grid>
-    </DataTemplate>
-  </UserControl.DataTemplates>
-
   <ScrollViewer>
     <StackPanel Classes="body" Spacing="24">
       <DockPanel>
