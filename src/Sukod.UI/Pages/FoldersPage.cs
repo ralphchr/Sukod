@@ -1,0 +1,262 @@
+using Avalonia.Collections;
+using Sukod.Core;
+
+namespace Sukod.UI.Pages;
+
+/// <summary>All folders and files as a tree. Only the rows of open folders exist, in one flat list.</summary>
+public sealed class FoldersPage : Page
+{
+    private readonly OpenScan _scan;
+    private int _selected;
+
+    public FoldersPage(Shell shell, OpenScan scan) : base(shell)
+    {
+        _scan = scan;
+        scan.Changed += TakeOutDeleted;
+        Loaded = LoadAsync();
+    }
+
+    /// <summary>Completes when the first level is there.</summary>
+    public Task Loaded { get; }
+
+    public AvaloniaList<TreeRow> Rows { get; } = [];
+
+    public FileTree Tree => _scan.Tree;
+
+    public OpenScan Scan => _scan;
+
+    public override string Title => _scan.Name;
+
+    public string Summary =>
+        $"{(_scan.IsIncomplete(FileTree.Root) ? "At least " : "")}{ByteSize.Format(Tree.Size(FileTree.Root))} in {Texts.Files(Tree.FileCount(FileTree.Root))}";
+
+    public bool IsCancelled => _scan.Result.Cancelled;
+
+    public bool HasSizeOnDisk => _scan.Result.HasSizeOnDisk;
+
+    public bool CanDelete => _scan.IsFromThisSystem;
+
+    public int SelectedCount
+    {
+        get => _selected;
+        set
+        {
+            if (!Set(ref _selected, value))
+                return;
+            Changed(nameof(HasSelection));
+            Changed(nameof(DeleteText));
+        }
+    }
+
+    public bool HasSelection => _selected > 0;
+
+    public string DeleteText => HasSelection ? $"Delete {Texts.Items(_selected)}" : "Delete";
+
+    public Task ToggleAsync(TreeRow row)
+    {
+        if (!row.IsOpen)
+            return OpenAsync(row);
+        Close(row);
+        return Task.CompletedTask;
+    }
+
+    public async Task OpenAsync(TreeRow row)
+    {
+        if (row.IsOpen || !row.CanOpen)
+            return;
+        row.IsOpen = true;
+        var turn = ++row.Openings;
+        var children = await ChildrenAsync(row.Index, row.Depth + 1);
+        // it can be closed, opened once more or gone by now
+        if (row.IsOpen && turn == row.Openings && Rows.IndexOf(row) is >= 0 and var at)
+            Rows.InsertRange(at + 1, children);
+    }
+
+    public void Close(TreeRow row)
+    {
+        row.IsOpen = false;
+        var from = Rows.IndexOf(row) + 1;
+        var to = from;
+        while (to < Rows.Count && Rows[to].Depth > row.Depth)
+            to++;
+        Rows.RemoveRange(from, to - from);
+    }
+
+    /// <summary>Tells the other pages where the user is: inside an open folder, or at a closed folder or file.</summary>
+    public void LookAt(TreeRow row)
+    {
+        if (row.IsOpen)
+            _scan.LookAt(row.Index);
+        else
+            _scan.LookAt(Tree.Parent(row.Index), row.Index);
+    }
+
+    /// <summary>Opens all folders around the place the user came from. Null when that is the top.</summary>
+    public async Task<TreeRow?> RevealAsync()
+    {
+        await Loaded;
+        var path = new Stack<int>();
+        for (var i = _scan.Selected ?? _scan.Folder; i != FileTree.Root; i = Tree.Parent(i))
+            path.Push(i);
+        TreeRow? row = null;
+        while (path.TryPop(out var index))
+        {
+            if (row is not null)
+                await OpenAsync(row);
+            if (Rows.FirstOrDefault(item => item.Index == index) is not { } next)
+                break;
+            row = next;
+        }
+
+        return row;
+    }
+
+    /// <summary>The row of the folder around a row, or null at the top.</summary>
+    public TreeRow? ParentOf(TreeRow row)
+    {
+        var at = Rows.IndexOf(row);
+        while (at >= 0 && Rows[at].Depth >= row.Depth)
+            at--;
+        return at < 0 ? null : Rows[at];
+    }
+
+    public Task DeleteAsync(IEnumerable<TreeRow> rows) =>
+        DeleteFlow.RunAsync(Shell, _scan, rows.Select(row => row.Index).ToArray());
+
+    private async Task LoadAsync() => Rows.AddRange(await ChildrenAsync(FileTree.Root, 0));
+
+    private Task<TreeRow[]> ChildrenAsync(int folder, int depth)
+    {
+        // sorting a few thousand rows takes less than a frame, and the next key press can already use them
+        return Tree.Children(folder).Count < 5000 ? Task.FromResult(Children()) : Task.Run(Children);
+
+        TreeRow[] Children() => Array.ConvertAll(TreeQueries.ChildrenBySize(Tree, folder), index => new TreeRow(this, index, depth));
+    }
+
+    /// <summary>Keeps the order, so rows don't jump away under the pointer.</summary>
+    private void TakeOutDeleted()
+    {
+        for (var end = Rows.Count; end > 0; end--)
+        {
+            var start = end;
+            while (start > 0 && Tree.Has(Rows[start - 1].Index, EntryFlags.Removed))
+                start--;
+            if (start == end)
+                continue;
+            Rows.RemoveRange(start, end - start);
+            end = start + 1;
+        }
+
+        foreach (var row in Rows)
+            row.Refresh();
+        Changed("");
+    }
+}
+
+/// <summary>One visible file or folder. Texts are made when a row is drawn, so a million rows stay small.</summary>
+public sealed class TreeRow(FoldersPage page, int index, int depth) : Observable
+{
+    private const double Step = 20;
+    private const int DeepestStep = 12;
+
+    private bool _isOpen;
+
+    public int Index { get; } = index;
+
+    public int Depth { get; } = depth;
+
+    /// <summary>How often it was opened, so that only the last time adds rows.</summary>
+    public int Openings { get; set; }
+
+    public bool IsOpen
+    {
+        get => _isOpen;
+        set
+        {
+            if (!Set(ref _isOpen, value))
+                return;
+            Changed(nameof(Arrow));
+            Changed(nameof(Label));
+        }
+    }
+
+    /// <summary>Very deep folders stop moving to the right, so their names keep some room.</summary>
+    public double Indent => Math.Min(Depth, DeepestStep) * Step;
+
+    public bool CanOpen => page.Tree.Children(Index).Count > 0;
+
+    public string Arrow => IsOpen ? "IconDown" : "IconNext";
+
+    public string ArrowLabel => $"{(IsOpen ? "Close" : "Open")} {Name}";
+
+    public string Icon => Has(EntryFlags.Link) ? "IconLink" : IsFolder ? "IconFolder" : "IconFile";
+
+    public string Name => page.Tree.Name(Index);
+
+    public string SizeText => !IsUnknown ? page.Scan.SizeText(Index)
+        : page.IsCancelled && IsFolder ? "not scanned"
+        : "unknown size";
+
+    public string OnDiskText => IsUnknown ? "" : ByteSize.Format(page.Tree.Allocated(Index));
+
+    public bool HasOnDisk => page.HasSizeOnDisk;
+
+    public string FilesText => HasContent ? Texts.Number(page.Tree.FileCount(Index)) : "";
+
+    /// <summary>Part of the folder around it. Another name of a counted file adds nothing.</summary>
+    public double Share => Has(EntryFlags.HardLinkCopy) ? 0
+        : Texts.Share(page.Tree.Size(Index), page.Tree.Size(page.Tree.Parent(Index)));
+
+    public string ShareText => IsUnknown ? "" : Texts.Percent(Share);
+
+    public IReadOnlyList<Badge> Badges =>
+        Badge.For(page.Tree.Flags(Index) | (page.Scan.IsIncomplete(Index) ? EntryFlags.Unreadable : EntryFlags.None));
+
+    /// <summary>Second line on narrow screens.</summary>
+    public string Details => string.Join(", ", Badges.Select(badge => badge.Text)
+        .Append(HasContent ? Texts.Files(page.Tree.FileCount(Index)) : "")
+        .Append(HasOnDisk && !IsUnknown && OnDiskText != SizeText ? $"{OnDiskText} on disk" : "")
+        .Where(part => part.Length > 0));
+
+    /// <summary>What a screen reader says.</summary>
+    public string Label => string.Join(", ", new[] { Name, CanOpen ? IsOpen ? "open folder" : "closed folder" : IsFolder ? "folder" : "file", SizeText, ShareText }
+        .Concat(Badges.Select(badge => badge.Text)).Where(part => part.Length > 0));
+
+    private bool IsFolder => Has(EntryFlags.Folder);
+
+    /// <summary>A link leads to another place, so nothing in it is counted here.</summary>
+    private bool HasContent => IsFolder && !IsUnknown && !Has(EntryFlags.Link);
+
+    private bool IsUnknown => page.Tree.Size(Index) == 0 && page.Scan.IsIncomplete(Index);
+
+    public Task Toggle() => page.ToggleAsync(this);
+
+    public void Refresh() => Changed("");
+
+    private bool Has(EntryFlags flags) => page.Tree.Has(Index, flags);
+}
+
+/// <summary>A short mark for something special about a file or folder.</summary>
+public sealed record Badge(string Text, string Hint)
+{
+    private static readonly (EntryFlags Flag, Badge Badge)[] All =
+    [
+        (EntryFlags.Protected, new("Protected", "Belongs to the system or needs extra access")),
+        (EntryFlags.Hidden, new("Hidden", "Hidden from normal view")),
+        (EntryFlags.System, new("System", "Marked as a system file")),
+        (EntryFlags.Link, new("Link", "Leads to another place, which is not counted here")),
+        (EntryFlags.CloudOnly, new("Online only", "Stored online and takes no space here")),
+        (EntryFlags.Unreadable, new("Incomplete", "The size of this, or of something inside, is unknown")),
+        (EntryFlags.HardLinkCopy, new("Counted elsewhere", "Another name of a file that is already counted")),
+    ];
+
+    public static IReadOnlyList<Badge> For(EntryFlags flags)
+    {
+        if ((flags & ~EntryFlags.Folder) == 0)
+            return [];
+        // protected files are always hidden system files, one mark says it all
+        if ((flags & EntryFlags.Protected) != 0)
+            flags &= ~(EntryFlags.Hidden | EntryFlags.System);
+        return [.. All.Where(mark => (flags & mark.Flag) != 0).Select(mark => mark.Badge)];
+    }
+}

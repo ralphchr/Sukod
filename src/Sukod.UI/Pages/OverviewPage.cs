@@ -8,7 +8,10 @@ public sealed record ShareRow(string Name, string Details, long Size, double Sha
 {
     public string ShareText => Texts.Percent(Share);
 
-    public string SizeText => ByteSize.Format(Size);
+    /// <summary>Something inside has an unknown size.</summary>
+    public bool IsIncomplete { get; init; }
+
+    public string SizeText => Texts.Size(Size, IsIncomplete);
 }
 
 /// <summary>The totals of a scan.</summary>
@@ -95,7 +98,10 @@ public sealed class OverviewPage : Page
 
     public bool CanScanAgain => !IsSaved;
 
-    public void ShowIssues() => Shell.Open(new IssuesPage(Shell, _scan));
+    public void ShowIssues() => Shell.Open(new IssuesPage(Shell, IssueText,
+        "Whatever has an unknown size is missing from all totals. Files where only the date is invalid are counted."
+        + (_scan.Result.IsLimited ? " A scan with more access may read more." : ""),
+        _scan.Result.Issues.Select(issue => new IssueRow(issue.Path, Texts.Reason(issue))).ToList()));
 
     public Task ScanAgain() => Shell.Start.ScanAsync(Path, Title);
 
@@ -124,24 +130,14 @@ public sealed class OverviewPage : Page
             cancel => WholeFile.WriteAsync(file, output => write(_scan.Result, output, cancel)));
     }
 
-    private async Task WriteAsync(string doing, string done, Func<CancellationToken, Task> write)
+    private Task WriteAsync(string doing, string done, Func<CancellationToken, Task> write)
     {
-        using var cancel = new CancellationTokenSource();
-        Shell.Notice = new Notice(doing, "Cancel", cancel.Cancel);
-        try
+        var work = new Work(doing) { FitsWithScan = true };
+        return Shell.RunAsync(work, async () =>
         {
-            await Task.Run(() => write(cancel.Token));
+            await Task.Run(() => write(work.Token));
             Shell.Notice = new Notice(done);
-        }
-        catch (OperationCanceledException)
-        {
-            Shell.Notice = null;
-        }
-        catch (Exception e)
-        {
-            // any error at all, because Android has its own kinds and the first message would stay on screen
-            Shell.Notice = new Notice($"This couldn't be written. {e.Message}");
-        }
+        }, "This couldn't be written.");
     }
 
     private Task LoadAsync() => Loaded = LoadCoreAsync();
@@ -159,7 +155,7 @@ public sealed class OverviewPage : Page
         _hiddenFiles = tree.FileCount(FileTree.Root) - plain.Sum(row => row.Files);
         Attributes = attributes.Where(row => row.Files > 0).Select(row => Row(row.Label, Texts.Items(row.Files), row.Size)).ToList();
         Types = types.Select(row => Row(row.Label, Texts.Files(row.Files), row.Size)).ToList();
-        LargestFolders = folders.Select(index => Row(tree.Name(index), Texts.Files(tree.FileCount(index)), tree.Size(index))).ToList();
+        LargestFolders = folders.Select(index => Row(tree.Name(index), Texts.Files(tree.FileCount(index)), tree.Size(index)) with { IsIncomplete = _scan.IsIncomplete(index) }).ToList();
         _isLoaded = true;
         Changed("");
     }
