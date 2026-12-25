@@ -30,7 +30,7 @@ public sealed class OverviewPage : Page
     /// <summary>Completes when the numbers are ready.</summary>
     public Task Loaded { get; private set; } = Task.CompletedTask;
 
-    public string Name => _scan.Name;
+    public override string Title => _scan.Name;
 
     public string Path => _scan.Tree.RootPath;
 
@@ -57,6 +57,7 @@ public sealed class OverviewPage : Page
         ? $"{ByteSize.Format(usage.Used)} of {ByteSize.Format(usage.Total)} on this drive is used, {ByteSize.Format(usage.Free)} is free"
         : "";
 
+    /// <summary>False while the numbers below are being added up.</summary>
     public bool IsLoaded => _isLoaded;
 
     public long HiddenSize => _hiddenSize;
@@ -86,7 +87,9 @@ public sealed class OverviewPage : Page
 
     public bool HasIssues => IssueCount > 0;
 
-    public string IssueText => $"{Texts.Items(IssueCount)} couldn't be read";
+    public string IssueText => HasIssues ? $"{Texts.Items(IssueCount)} couldn't be read"
+        : IsCancelled ? "Nothing failed until the scan was cancelled. What comes after that is not known."
+        : "Everything in this folder was read.";
 
     public bool IsCancelled => _scan.Result.Cancelled;
 
@@ -94,7 +97,7 @@ public sealed class OverviewPage : Page
 
     public void ShowIssues() => Shell.Open(new IssuesPage(Shell, _scan));
 
-    public Task ScanAgain() => Shell.Start.ScanAsync(Path, Name);
+    public Task ScanAgain() => Shell.Start.ScanAsync(Path, Title);
 
     public Task Save() => WriteAsync("Saving the scan", "Scan saved. It is listed under Saved scans.",
         cancel => Shell.SavedScans.SaveAsync(_scan, cancel));
@@ -155,7 +158,7 @@ public sealed class OverviewPage : Page
         _hiddenSize = Total - plain.Sum(row => row.Size);
         _hiddenFiles = tree.FileCount(FileTree.Root) - plain.Sum(row => row.Files);
         Attributes = attributes.Where(row => row.Files > 0).Select(row => Row(row.Label, Texts.Items(row.Files), row.Size)).ToList();
-        Types = types.Take(Rows).Select(row => Row(row.Label, Texts.Files(row.Files), row.Size)).ToList();
+        Types = types.Select(row => Row(row.Label, Texts.Files(row.Files), row.Size)).ToList();
         LargestFolders = folders.Select(index => Row(tree.Name(index), Texts.Files(tree.FileCount(index)), tree.Size(index))).ToList();
         _isLoaded = true;
         Changed("");

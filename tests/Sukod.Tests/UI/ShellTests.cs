@@ -222,7 +222,8 @@ public sealed class ShellTests : IDisposable
         var shell = new Shell(platform);
         await shell.Start.RefreshAsync();
 
-        var scan = shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);
+        // a folder, so there is no drive usage to compare with
+        var scan = shell.ScanAsync(@"S:\Photos", "Photos", AccessMode.Standard);
         var scanning = Assert.IsType<ScanningPage>(shell.Page);
         shell.OpenSettings();
         Assert.True(shell.Back());
@@ -234,6 +235,9 @@ public sealed class ShellTests : IDisposable
         Assert.True(shell.IsCancelled);
         Assert.Equal("Limited, cancelled", shell.AccessText);
         var overview = Assert.IsType<OverviewPage>(shell.Page);
+        Assert.False(overview.HasUsage);
+        Assert.False(overview.HasIssues);
+        Assert.Contains("cancelled", overview.IssueText);
         Assert.False(overview.KnowsUnaccounted);
         Assert.Contains("cancelled", overview.UnaccountedText);
     }
@@ -249,6 +253,8 @@ public sealed class ShellTests : IDisposable
         Assert.Equal(tree.Size(FileTree.Root), overview.Total);
         Assert.InRange(overview.HiddenSize, overview.Attributes.Max(row => row.Size), overview.Total);
         Assert.Equal(2, overview.IssueCount);
+        Assert.Equal(tree.FileCount(FileTree.Root), TreeQueries.ByCategory(tree, EntryFilter.Everything).Sum(row => row.Files));
+        Assert.Equal(overview.Total, overview.Types.Sum(row => row.Size));
 
         overview.ShowIssues();
         var issues = Assert.IsType<IssuesPage>(_shell.Page);

@@ -30,6 +30,7 @@ public class ScreenshotTests
             // the test machine draws without a graphics card, where the app itself leaves blur out
             Glass.SetLevel(view, GlassLevel.Blur);
             screen.Capture(name + suffix);
+            screen.CheckNames(name + suffix);
             screen.CheckText(name + suffix);
             Glass.SetLevel(view, GlassLevel.Translucent);
             screen.CheckText(name + suffix + ", no blur");

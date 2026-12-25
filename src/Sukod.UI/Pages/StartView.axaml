@@ -55,7 +55,7 @@
             </StackPanel>
           </Button>
         </StackPanel>
-        <TextBlock Classes="heading wrap" Text="Choose what to scan" VerticalAlignment="Center" />
+        <TextBlock Classes="heading wrap" Text="{Binding Title}" VerticalAlignment="Center" />
       </DockPanel>
 
       <Border Classes="card" DataContext="{Binding Missing}" IsVisible="{Binding Converter={x:Static ObjectConverters.IsNotNull}}" x:DataType="core:AccessModeInfo">

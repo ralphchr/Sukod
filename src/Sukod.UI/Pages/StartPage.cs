@@ -13,6 +13,8 @@ public sealed class StartPage(Shell shell) : Page(shell)
     private (string Path, string Name)? _waiting;
     private bool _choseMode, _isAsking;
 
+    public override string Title => "Choose what to scan";
+
     public IReadOnlyList<ModeItem> Modes => _modes;
 
     /// <summary>The first location is shown larger.</summary>

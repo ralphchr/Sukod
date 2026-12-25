@@ -27,7 +27,8 @@
 
   <Panel>
     <Panel Name="Below">
-      <ContentControl Name="Body" Content="{Binding Page}" Classes.stacked="{Binding #Bar.IsStacked}" />
+      <ContentControl Name="Body" Content="{Binding Page}" Classes.stacked="{Binding #Bar.IsStacked}"
+                      Focusable="True" IsTabStop="False" AutomationProperties.Name="{Binding Page.Title}" />
 
       <!-- three floating parts, so the page stays visible between them -->
       <c:FloatingBar Name="Bar" Classes="bar">

@@ -9,7 +9,7 @@ public sealed class ScanningPage(Shell shell, string path, string name, AccessMo
     private ScanProgress _progress = new(0, 0, 0, 0, path, TimeSpan.Zero);
     private DriveUsage? _usage;
 
-    public string Name { get; } = name;
+    public override string Title { get; } = $"Scanning {name}";
 
     public AccessMode Mode { get; } = mode;
 

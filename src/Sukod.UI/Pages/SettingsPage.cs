@@ -2,6 +2,8 @@ namespace Sukod.UI.Pages;
 
 public sealed class SettingsPage(Shell shell) : Page(shell)
 {
+    public override string Title => "Settings";
+
     public Settings Settings => Shell.Settings;
 
     public string Version { get; } =
