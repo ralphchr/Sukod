@@ -1,0 +1,174 @@
+using System.Collections.ObjectModel;
+using Avalonia.Platform.Storage;
+using Sukod.Core;
+using Sukod.UI.Pages;
+
+namespace Sukod.UI;
+
+public sealed record Tab(string Name, string Icon, Page Page);
+
+/// <summary>State of the whole app: which page is open, the current scan, and questions and messages on top.</summary>
+public sealed class Shell : Observable
+{
+    private readonly Stack<Page> _history = new();
+    private Page _page;
+    private OpenScan? _scan;
+    private Dialog? _dialog;
+    private Notice? _notice;
+
+    public Shell(IPlatform platform)
+    {
+        Platform = platform;
+        Settings = new Settings(platform.DataFolder);
+        SavedScans = new SavedScanFolder(Path.Combine(platform.DataFolder, "scans"));
+        Start = new StartPage(this);
+        _page = Start;
+        Tabs = [new Tab("Scan", "IconDrive", Start)];
+    }
+
+    public IPlatform Platform { get; }
+
+    public Settings Settings { get; }
+
+    public SavedScanFolder SavedScans { get; }
+
+    public StartPage Start { get; }
+
+    public ObservableCollection<Tab> Tabs { get; }
+
+    /// <summary>File pickers of the window, set while the interface is on screen.</summary>
+    public IStorageProvider? Storage { get; set; }
+
+    public Page Page => _page;
+
+    /// <summary>The tab of the current page, or null on pages without one.</summary>
+    public Tab? CurrentTab
+    {
+        get => Tabs.FirstOrDefault(tab => tab.Page == _page);
+        set
+        {
+            if (value is not null && value.Page != _page)
+                Show(value.Page);
+        }
+    }
+
+    public OpenScan? Scan => _scan;
+
+    public Dialog? Dialog
+    {
+        get => _dialog;
+        private set => Set(ref _dialog, value);
+    }
+
+    public Notice? Notice
+    {
+        get => _notice;
+        set => Set(ref _notice, value);
+    }
+
+    /// <summary>Access of the scan on screen, or the one the next scan will use.</summary>
+    public string AccessText => ModeName(_page is ScanningPage scanning ? scanning.Mode : _scan?.Result.Mode ?? Start.Mode);
+
+    public bool IsLimited => _page is not ScanningPage && _scan is { Result.IsLimited: true };
+
+    public bool IsCancelled => _page is not ScanningPage && _scan is { Result.Cancelled: true };
+
+    public bool CanGoBack => _history.Count > 0;
+
+    public string ModeName(AccessMode mode) =>
+        Start.Modes.FirstOrDefault(item => item.Info.Mode == mode)?.Info.Name ?? Texts.Mode(mode);
+
+    /// <summary>Opens a page from a tab. There is nothing to go back to.</summary>
+    public void Show(Page page)
+    {
+        _history.Clear();
+        SetPage(page);
+    }
+
+    /// <summary>Opens a page on top of the current one.</summary>
+    public void Open(Page page)
+    {
+        _history.Push(_page);
+        SetPage(page);
+    }
+
+    public void OpenSettings()
+    {
+        if (_page is not SettingsPage)
+            Open(new SettingsPage(this));
+    }
+
+    /// <summary>Closes the topmost thing. False when there is nothing left to close.</summary>
+    public bool Back()
+    {
+        if (Dialog is { } dialog)
+            dialog.No();
+        else if (_page is ScanningPage scanning)
+            scanning.Cancel();
+        else if (_history.TryPop(out var previous))
+            SetPage(previous);
+        else if (_page != Start)
+            Show(Start);
+        else
+            return false;
+        return true;
+    }
+
+    public async Task<bool> AskAsync(Dialog dialog)
+    {
+        Dialog?.No();
+        Dialog = dialog;
+        var answer = await dialog.Answer;
+        if (Dialog == dialog)
+            Dialog = null;
+        return answer;
+    }
+
+    public async Task ScanAsync(string path, string name, AccessMode mode)
+    {
+        Notice = null;
+        var page = new ScanningPage(this, path, name, mode);
+        Show(page);
+        try
+        {
+            Use(new OpenScan(await page.RunAsync(), name));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Show(Start);
+            Notice = new Notice($"{name} couldn't be scanned. {e.Message}");
+        }
+    }
+
+    /// <summary>Shows the results of a scan in new pages.</summary>
+    public void Use(OpenScan scan)
+    {
+        _scan = scan;
+        while (Tabs.Count > 1)
+            Tabs.RemoveAt(Tabs.Count - 1);
+        var overview = new OverviewPage(this, scan);
+        Tabs.Add(new Tab("Overview", "IconOverview", overview));
+        Show(overview);
+        Changed(nameof(Scan));
+    }
+
+    public void DismissNotice() => Notice = null;
+
+    /// <summary>Call after something that <see cref="AccessText"/> depends on changed.</summary>
+    public void AccessChanged()
+    {
+        Changed(nameof(AccessText));
+        Changed(nameof(IsLimited));
+        Changed(nameof(IsCancelled));
+    }
+
+    private void SetPage(Page page)
+    {
+        _page = page;
+        page.Shown();
+        Changed(nameof(Page));
+        Changed(nameof(CurrentTab));
+        Changed(nameof(CanGoBack));
+        AccessChanged();
+    }
+}
