@@ -1,0 +1,159 @@
+using Avalonia.Headless.XUnit;
+using Sukod.Core;
+using Sukod.UI;
+using Sukod.UI.Pages;
+
+namespace Sukod.Tests;
+
+public sealed class ShellTests : IDisposable
+{
+    private readonly SamplePlatform _platform = new();
+    private readonly Shell _shell;
+
+    public ShellTests() => _shell = new Shell(_platform);
+
+    private StartPage Start => _shell.Start;
+
+    public void Dispose() => _platform.Dispose();
+
+    [AvaloniaFact]
+    public async Task Declined_full_access_still_scans_and_is_labelled_limited()
+    {
+        await Start.RefreshAsync();
+        Assert.Equal(AccessMode.Full, Start.Mode);
+
+        await Start.Locations[0].Scan();
+
+        Assert.Equal([AccessMode.Full], _platform.Requests);
+        Assert.IsType<OverviewPage>(_shell.Page);
+        Assert.Equal(AccessMode.Standard, _shell.Scan!.Result.Mode);
+        Assert.True(_shell.IsLimited);
+        Assert.Equal("Standard access", _shell.AccessText);
+    }
+
+    [AvaloniaFact]
+    public async Task Choosing_standard_access_asks_for_nothing()
+    {
+        await Start.RefreshAsync();
+        Start.Modes[0].IsSelected = true;
+        Assert.False(Start.Modes[1].IsSelected);
+        await Start.RefreshAsync();
+
+        await Start.Locations[0].Scan();
+
+        Assert.Empty(_platform.Requests);
+        Assert.Equal(AccessMode.Standard, _shell.Scan!.Result.Mode);
+    }
+
+    [AvaloniaFact]
+    public async Task Scan_waits_for_the_system_settings_and_then_starts_by_itself()
+    {
+        _platform.Modes = [new(AccessMode.Standard, "All files", AccessState.NeedsApproval, "")];
+        _platform.Answer = AccessRequestResult.SettingsOpened;
+        await Start.RefreshAsync();
+        await Start.Locations[0].Scan();
+        Assert.Null(_shell.Scan);
+
+        _platform.Modes = [new(AccessMode.Standard, "All files", AccessState.Granted, "")];
+        await Start.ResumedAsync();
+
+        Assert.NotNull(_shell.Scan);
+    }
+
+    [AvaloniaFact]
+    public async Task Restarted_app_continues_with_its_scan()
+    {
+        _platform.StartupScanPath = SamplePlatform.Drive;
+        _platform.Modes = [_platform.Modes[0], _platform.Modes[1] with { State = AccessState.Granted }];
+
+        await Start.ContinueAsync();
+
+        Assert.Equal(AccessMode.Full, _shell.Scan!.Result.Mode);
+        Assert.Equal("System drive", _shell.Scan.Name);
+        Assert.False(_shell.IsLimited);
+    }
+
+    [AvaloniaFact]
+    public async Task Unreadable_place_returns_to_the_start_with_the_reason()
+    {
+        await _shell.ScanAsync(@"X:\", "Missing", AccessMode.Standard);
+
+        Assert.Same(Start, _shell.Page);
+        Assert.Contains("Missing couldn't be scanned", _shell.Notice!.Text);
+    }
+
+    [AvaloniaFact]
+    public async Task Cancelled_scan_shows_what_was_found_and_says_so()
+    {
+        using var gate = new ManualResetEventSlim();
+        using var platform = new SamplePlatform { Files = new SampleDrive { Gate = gate } };
+        var shell = new Shell(platform);
+
+        var scan = shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);
+        Assert.IsType<ScanningPage>(shell.Page);
+        await Task.Delay(100);
+        Assert.True(shell.Back());
+        await scan;
+
+        Assert.True(shell.IsCancelled);
+        var overview = Assert.IsType<OverviewPage>(shell.Page);
+        Assert.False(overview.KnowsUnaccounted);
+        Assert.Contains("cancelled", overview.UnaccountedText);
+    }
+
+    [AvaloniaFact]
+    public async Task Overview_adds_up_and_leads_to_the_unreadable_items()
+    {
+        await _shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);
+        var overview = (OverviewPage)_shell.Page;
+        await overview.Loaded;
+        var tree = _shell.Scan!.Tree;
+
+        Assert.Equal(tree.Size(FileTree.Root), overview.Total);
+        Assert.InRange(overview.HiddenSize, overview.Attributes.Max(row => row.Size), overview.Total);
+        Assert.Equal(2, overview.IssueCount);
+
+        overview.ShowIssues();
+        var issues = Assert.IsType<IssuesPage>(_shell.Page);
+        Assert.Contains(issues.Rows, row => row is { Path: @"S:\Recovery", Reason: "Access denied" });
+
+        Assert.True(_shell.Back());
+        Assert.Same(overview, _shell.Page);
+        Assert.True(_shell.Back());
+        Assert.Same(Start, _shell.Page);
+        Assert.False(_shell.Back());
+    }
+
+    [AvaloniaFact]
+    public async Task Saved_scan_can_be_opened_again_and_is_marked_as_saved()
+    {
+        await _shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);
+        await ((OverviewPage)_shell.Page).Save();
+        await Start.RefreshAsync();
+        var total = _shell.Scan!.Tree.Size(FileTree.Root);
+
+        await Assert.Single(Start.Saved).Open();
+
+        Assert.NotNull(_shell.Scan!.SavedAt);
+        Assert.Equal(total, _shell.Scan.Tree.Size(FileTree.Root));
+        Assert.False(((OverviewPage)_shell.Page).CanScanAgain);
+    }
+
+    [AvaloniaFact]
+    public async Task Damaged_saved_scan_gives_a_plain_message()
+    {
+        await Start.OpenAsync(() => Task.FromResult<Stream>(new MemoryStream([1, 2, 3])), "Old scan", null);
+
+        Assert.Same(Start, _shell.Page);
+        Assert.Equal("Old scan is damaged or isn't a saved scan.", _shell.Notice!.Text);
+    }
+
+    [AvaloniaFact]
+    public void Reduced_effects_are_remembered()
+    {
+        _shell.Settings.ReduceEffects = true;
+        Assert.True(new Shell(_platform).Settings.ReduceEffects);
+        _shell.Settings.ReduceEffects = false;
+        Assert.False(new Shell(_platform).Settings.ReduceEffects);
+    }
+}

@@ -30,7 +30,14 @@ internal sealed class Screen : IDisposable
 
     public Pixels Capture(string? name = null)
     {
-        Dispatcher.UIThread.RunJobs();
+        // long enough for entry animations to end
+        for (var i = 0; i < 25; i++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Thread.Sleep(16);
+        }
+
         var frame = _window.CaptureRenderedFrame() ?? throw new InvalidOperationException("Nothing was drawn.");
         if (name is not null && ShotFolder is { } folder)
             frame.Save(Path.Combine(Directory.CreateDirectory(folder).FullName, name + ".png"), PngBitmapEncoderOptions.Default);
