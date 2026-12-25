@@ -1,0 +1,128 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using Sukod.Core;
+
+namespace Sukod.Tests;
+
+public class ScanExporterTests
+{
+    private static ScanResult Sample()
+    {
+        var tree = new FileTree(@"C:\");
+        var first = tree.AddChildren(FileTree.Root,
+        [
+            new("Folder", 0, 0, 0, EntryFlags.Folder | EntryFlags.Hidden),
+            new("a, \"b\"", 1000, 4096, 1_700_000_000, EntryFlags.Hidden | EntryFlags.System),
+            new("gone", 5, 5, 0, EntryFlags.None),
+        ]);
+        tree.AddChildren(first, [new("half \uD800", 5, 8, 0, EntryFlags.None), new("link", 0, 0, 0, EntryFlags.Folder | EntryFlags.Link)]);
+        tree.Complete();
+        tree.Remove(first + 2);
+        return SavedScansTests.Result(
+            tree, new(@"C:\secret", IssueReason.AccessDenied, "=1+1"), new("@odd", IssueReason.ReadError, "line 1\r\nline 2"));
+    }
+
+    private static async Task<byte[]> Export(Func<ScanResult, Stream, CancellationToken, Task> export, ScanResult scan)
+    {
+        using var stream = new MemoryStream();
+        await export(scan, stream, TestContext.Current.CancellationToken);
+        return stream.ToArray();
+    }
+
+    [Fact]
+    public async Task Csv_is_safe_for_spreadsheets()
+    {
+        // a culture with other digits and separators must not change the file
+        CultureInfo.CurrentCulture = new CultureInfo("ar-SA");
+
+        var bytes = await Export(ScanExporter.WriteCsvAsync, Sample());
+
+        Assert.Equal([0xEF, 0xBB, 0xBF], bytes[..3]);
+        Assert.Equal(
+            string.Join("\r\n",
+                "Path,Type,Size,Size on disk,Modified,Flags,Details",
+                @"C:\,Scan,1005,4104,2026-06-15T04:30:00Z,,Access: Full. Limited: no. Stopped early: yes. Unreadable items: 2.",
+                @"C:\Folder,Folder,5,8,,Hidden,",
+                "\"C:\\a, \"\"b\"\"\",File,1000,4096,2023-11-14T22:13:20Z,\"Hidden, System\",",
+                "C:\\Folder\\half \uFFFD,File,5,8,,,",
+                @"C:\Folder\link,Link,0,0,,Link,",
+                @"C:\secret,Unreadable,,,,AccessDenied,'=1+1",
+                "'@odd,Unreadable,,,,ReadError,\"line 1\r\nline 2\"",
+                ""),
+            Encoding.UTF8.GetString(bytes[3..]));
+    }
+
+    [Fact]
+    public async Task Json_contains_the_scan_its_issues_and_all_entries()
+    {
+        using var json = JsonDocument.Parse(await Export(ScanExporter.WriteJsonAsync, Sample()));
+        var root = json.RootElement;
+
+        Assert.Equal(@"C:\", root.GetProperty("root").GetString());
+        Assert.Equal("Full", root.GetProperty("mode").GetString());
+        Assert.False(root.GetProperty("limited").GetBoolean());
+        Assert.True(root.GetProperty("cancelled").GetBoolean());
+        Assert.False(root.GetProperty("complete").GetBoolean());
+        Assert.Equal((1005, 2), (root.GetProperty("size").GetInt64(), root.GetProperty("files").GetInt32()));
+        Assert.Equal(["C:\\secret|AccessDenied|=1+1", "@odd|ReadError|line 1\r\nline 2"], root.GetProperty("issues").EnumerateArray()
+            .Select(i => $"{i.GetProperty("path")}|{i.GetProperty("reason")}|{i.GetProperty("detail")}"));
+        var entries = root.GetProperty("entries").EnumerateArray().ToDictionary(e => e.GetProperty("path").GetString()!);
+        Assert.Equal([@"C:\Folder", "C:\\Folder\\half \uFFFD", @"C:\Folder\link", "C:\\a, \"b\""], entries.Keys.Order(StringComparer.Ordinal));
+        var file = entries["C:\\a, \"b\""];
+        Assert.Equal(
+            ("file", 1000, 4096, "2023-11-14T22:13:20Z", "Hidden, System"),
+            (file.GetProperty("type").GetString(), file.GetProperty("size").GetInt64(), file.GetProperty("sizeOnDisk").GetInt64(),
+                file.GetProperty("modified").GetString(), file.GetProperty("flags").GetString()));
+        Assert.False(entries["C:\\Folder\\half \uFFFD"].TryGetProperty("modified", out _));
+    }
+
+    [Fact]
+    public async Task Size_on_disk_is_left_out_when_unknown()
+    {
+        var tree = new FileTree("/r");
+        tree.AddChildren(FileTree.Root, [new("a", 1, 1, 0, 0)]);
+        tree.Complete();
+        var scan = new ScanResult
+        {
+            Tree = tree, Issues = [], Mode = AccessMode.Standard, StartedAt = default, Duration = default, FoundOnDisk = 1,
+        };
+
+        Assert.Contains("\r\n/r/a,File,1,,,,\r\n", Encoding.UTF8.GetString(await Export(ScanExporter.WriteCsvAsync, scan)));
+        Assert.DoesNotContain("sizeOnDisk", Encoding.UTF8.GetString(await Export(ScanExporter.WriteJsonAsync, scan)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            ScanExporter.WriteJsonAsync(scan, new MemoryStream(), new CancellationToken(true)));
+    }
+
+    [Fact]
+    public async Task Large_scans_are_streamed()
+    {
+        var tree = new FileTree("/r");
+        tree.AddChildren(FileTree.Root, [.. Enumerable.Range(0, 20_000).Select(i => new NewEntry($"file {i}", 1, 1, 0, 0))]);
+        tree.Complete();
+        var output = new BiggestWrite();
+
+        await ScanExporter.WriteJsonAsync(SavedScansTests.Result(tree), output, TestContext.Current.CancellationToken);
+
+        Assert.InRange(output.Biggest, 1, 200_000);
+        using var json = JsonDocument.Parse(output.ToArray());
+        Assert.Equal(20_000, json.RootElement.GetProperty("entries").GetArrayLength());
+    }
+
+    private sealed class BiggestWrite : MemoryStream
+    {
+        public int Biggest { get; private set; }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            Biggest = Math.Max(Biggest, count);
+            base.Write(buffer, offset, count);
+        }
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            Biggest = Math.Max(Biggest, buffer.Length);
+            base.Write(buffer);
+        }
+    }
+}

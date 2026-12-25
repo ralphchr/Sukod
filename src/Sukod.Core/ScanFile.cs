@@ -1,0 +1,197 @@
+using System.IO.Compression;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace Sukod.Core;
+
+/// <summary>
+/// The format of saved scans: 8 bytes that identify it, a version byte, then everything else compressed with a
+/// checksum. Entries are written folder by folder in the order of the tree, so every index stays the same.
+/// </summary>
+internal static class ScanFile
+{
+    private const byte Version = 1;
+
+    private const EntryFlags KnownFlags = (EntryFlags)((int)EntryFlags.HardLinked * 2 - 1);
+
+    private static ReadOnlySpan<byte> Magic => "SUKODSCN"u8;
+
+    public static void Save(ScanResult scan, Stream output, CancellationToken cancel)
+    {
+        output.Write(Magic);
+        output.WriteByte(Version);
+        using var compressed = new ZLibStream(output, CompressionLevel.Fastest, leaveOpen: true);
+        using var writer = new BinaryWriter(new BufferedStream(compressed, 1 << 16));
+
+        var tree = scan.Tree;
+        WriteText(writer, tree.RootPath);
+        writer.Write((ushort)tree.Flags(FileTree.Root));
+        writer.Write((byte)scan.Mode);
+        writer.Write(scan.StartedAt.Ticks);
+        writer.Write((short)scan.StartedAt.TotalOffsetMinutes);
+        writer.Write(scan.Duration.Ticks);
+        writer.Write(scan.Cancelled);
+        writer.Write(scan.HasSizeOnDisk);
+        writer.Write(scan.FoundOnDisk);
+        writer.Write(scan.Usage is not null);
+        if (scan.Usage is not null)
+        {
+            writer.Write(scan.Usage.Total);
+            writer.Write(scan.Usage.Free);
+        }
+
+        writer.Write(scan.Issues.Count);
+        foreach (var issue in scan.Issues)
+        {
+            WriteText(writer, issue.Path);
+            writer.Write((byte)issue.Reason);
+            WriteText(writer, issue.Detail);
+        }
+
+        writer.Write(tree.Count);
+        for (var index = 1; index < tree.Count;)
+        {
+            var folder = tree.Parent(index);
+            var end = index + tree.Children(folder).Count;
+            writer.Write7BitEncodedInt(folder);
+            writer.Write7BitEncodedInt(end - index);
+            for (; index < end; index++)
+            {
+                if ((index & 0xFFF) == 0)
+                    cancel.ThrowIfCancellationRequested();
+                var flags = tree.Flags(index);
+                writer.Write((ushort)flags);
+                WriteText(writer, tree.Name(index));
+                writer.Write(tree.Modified(index) is { } modified ? FileTree.ToSeconds(modified) : 0);
+                if ((flags & EntryFlags.Folder) != 0)
+                    continue;
+                writer.Write7BitEncodedInt64(tree.Size(index));
+                writer.Write7BitEncodedInt64(tree.Allocated(index));
+            }
+        }
+    }
+
+    public static ScanResult Load(Stream input, CancellationToken cancel)
+    {
+        try
+        {
+            var magic = new byte[Magic.Length];
+            input.ReadExactly(magic);
+            if (!Magic.SequenceEqual(magic))
+                throw new InvalidDataException("This is not a saved scan.");
+            if (input.ReadByte() != Version)
+                throw new InvalidDataException("This scan was saved by another version of Sukod.");
+            using var compressed = new ZLibStream(input, CompressionMode.Decompress, leaveOpen: true);
+            using var reader = new BinaryReader(new BufferedStream(compressed, 1 << 16));
+            var result = Read(reader, cancel);
+            // reading past the end also makes the stream compare its checksum
+            Check(reader.BaseStream.ReadByte() < 0);
+            return result;
+        }
+        // the tree checks indexes itself, and these are what it and the readers throw for impossible values
+        catch (Exception ex) when (ex is EndOfStreamException or FormatException or ArgumentException
+            or InvalidOperationException or OverflowException)
+        {
+            throw Damaged(ex);
+        }
+    }
+
+    private static ScanResult Read(BinaryReader reader, CancellationToken cancel)
+    {
+        var root = ReadText(reader);
+        Check(root.Length > 0);
+        var tree = new FileTree(root);
+        tree.AddFlags(FileTree.Root, ReadFlags(reader));
+        var mode = (AccessMode)reader.ReadByte();
+        Check(Enum.IsDefined(mode));
+        var startedAt = new DateTimeOffset(reader.ReadInt64(), TimeSpan.FromMinutes(reader.ReadInt16()));
+        var duration = new TimeSpan(reader.ReadInt64());
+        var cancelled = reader.ReadBoolean();
+        var hasSizeOnDisk = reader.ReadBoolean();
+        var foundOnDisk = reader.ReadInt64();
+        var usage = reader.ReadBoolean() ? new DriveUsage(reader.ReadInt64(), reader.ReadInt64()) : null;
+
+        // counts in a damaged file can be anything, so nothing is reserved for them in advance
+        var issues = new List<ScanIssue>();
+        for (var left = reader.ReadInt32(); left > 0; left--)
+        {
+            var path = ReadText(reader);
+            var reason = (IssueReason)reader.ReadByte();
+            Check(Enum.IsDefined(reason));
+            issues.Add(new ScanIssue(path, reason, ReadText(reader)));
+        }
+
+        var total = reader.ReadInt32();
+        var entries = new List<NewEntry>();
+        while (tree.Count < total)
+        {
+            var folder = reader.Read7BitEncodedInt();
+            var count = reader.Read7BitEncodedInt();
+            Check(count > 0 && count <= total - tree.Count);
+            entries.Clear();
+            for (var i = 0; i < count; i++)
+            {
+                if ((i & 0xFFF) == 0)
+                    cancel.ThrowIfCancellationRequested();
+                var flags = ReadFlags(reader);
+                var name = ReadText(reader);
+                Check(name.Length > 0 && !name.Contains(tree.Separator));
+                var modified = reader.ReadUInt32();
+                var isFolder = (flags & EntryFlags.Folder) != 0;
+                var size = isFolder ? 0 : reader.Read7BitEncodedInt64();
+                var allocated = isFolder ? 0 : reader.Read7BitEncodedInt64();
+                Check(size >= 0 && allocated >= 0);
+                entries.Add(new NewEntry(name, size, allocated, modified, flags));
+            }
+
+            tree.AddChildren(folder, CollectionsMarshal.AsSpan(entries));
+        }
+
+        Check(tree.Count == total);
+        tree.Complete();
+        return new ScanResult
+        {
+            Tree = tree,
+            Issues = issues,
+            Mode = mode,
+            StartedAt = startedAt,
+            Duration = duration,
+            Cancelled = cancelled,
+            HasSizeOnDisk = hasSizeOnDisk,
+            FoundOnDisk = foundOnDisk,
+            Usage = usage,
+        };
+    }
+
+    private static EntryFlags ReadFlags(BinaryReader reader)
+    {
+        var flags = (EntryFlags)reader.ReadUInt16();
+        Check((flags & ~KnownFlags) == 0);
+        return flags;
+    }
+
+    // BinaryWriter's own strings are UTF-8, which would damage names that aren't valid text
+    private static void WriteText(BinaryWriter writer, string text)
+    {
+        var wide = text.AsSpan().ContainsAnyExceptInRange('\0', '\u00FF');
+        writer.Write7BitEncodedInt((text.Length << 1) | (wide ? 1 : 0));
+        writer.Write(wide ? MemoryMarshal.AsBytes(text.AsSpan()) : Encoding.Latin1.GetBytes(text));
+    }
+
+    private static string ReadText(BinaryReader reader)
+    {
+        var length = reader.Read7BitEncodedInt();
+        Check(length is >= 0 and < 1 << 24);
+        var bytes = reader.ReadBytes((length >> 1) * ((length & 1) + 1));
+        Check(bytes.Length == (length >> 1) * ((length & 1) + 1));
+        return (length & 1) != 0 ? new string(MemoryMarshal.Cast<byte, char>(bytes)) : Encoding.Latin1.GetString(bytes);
+    }
+
+    private static void Check(bool valid)
+    {
+        if (!valid)
+            throw Damaged(null);
+    }
+
+    private static InvalidDataException Damaged(Exception? cause) => new("The saved scan is damaged.", cause);
+}
