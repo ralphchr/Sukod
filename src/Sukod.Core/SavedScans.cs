@@ -40,16 +40,23 @@ public sealed record ScanChange(string Path, bool IsFolder, ChangeKind Kind, lon
     public long Difference => NewSize - OldSize;
 }
 
+/// <param name="Changes">Biggest difference first.</param>
+/// <param name="NotCompared">
+/// Folders whose content is unknown in at least one scan, so anything can have changed there. An empty path is the root.
+/// </param>
+public sealed record ComparisonResult(IReadOnlyList<ScanChange> Changes, IReadOnlyList<string> NotCompared);
+
 public static class ScanComparison
 {
     private const EntryFlags Kind = EntryFlags.Folder | EntryFlags.Link;
 
     /// <summary>
-    /// Changes between two scans of the same root, biggest difference first. Paths are relative to the root.
-    /// A new or missing folder is one change, without a list of its content. A folder that only one scan could read
-    /// is left out, and so are the totals of the folders around it, because they can't be compared.
+    /// Compares two scans of the same root. Paths are relative to the root.
+    /// A new or missing folder is one change, without a list of its content. A folder whose content is unknown in one
+    /// of the scans is only listed as not compared. When its known size differs, the folders around it have no change
+    /// of their own either, because nobody knows how much of that is real.
     /// </summary>
-    public static IReadOnlyList<ScanChange> Compare(FileTree older, FileTree newer, CancellationToken cancel)
+    public static ComparisonResult Compare(FileTree older, FileTree newer, CancellationToken cancel)
     {
         var changes = new List<ScanChange>();
         // folders in both scans, parents first
@@ -59,9 +66,10 @@ public static class ScanComparison
         {
             cancel.ThrowIfCancellationRequested();
             var (oldFolder, newFolder, _) = folders[at];
-            if (older.Has(oldFolder, EntryFlags.Unreadable) != newer.Has(newFolder, EntryFlags.Unreadable))
+            if (older.Has(oldFolder, EntryFlags.Unreadable) || newer.Has(newFolder, EntryFlags.Unreadable))
             {
-                unknown.Add(at);
+                if (older.Size(oldFolder) != newer.Size(newFolder))
+                    unknown.Add(at);
                 continue;
             }
 
@@ -101,7 +109,8 @@ public static class ScanComparison
             var bySize = Math.Abs(b.Difference).CompareTo(Math.Abs(a.Difference));
             return bySize != 0 ? bySize : string.CompareOrdinal(a.Path, b.Path);
         });
-        return changes;
+        return new ComparisonResult(
+            changes, [.. UnknownFolders(older, cancel).Union(UnknownFolders(newer, cancel)).Order(StringComparer.Ordinal)]);
 
         void AddIfResized(int before, int now)
         {
@@ -109,6 +118,17 @@ public static class ScanComparison
             if (oldSize != newSize)
                 changes.Add(new(
                     PathOf(newer, now), newer.IsFolder(now), newSize > oldSize ? ChangeKind.Grown : ChangeKind.Shrunk, oldSize, newSize));
+        }
+    }
+
+    private static IEnumerable<string> UnknownFolders(FileTree tree, CancellationToken cancel)
+    {
+        for (var i = 0; i < tree.Count; i++)
+        {
+            if ((i & 0xFFF) == 0)
+                cancel.ThrowIfCancellationRequested();
+            if (tree.Has(i, EntryFlags.Unreadable) && !tree.Has(i, EntryFlags.Removed))
+                yield return PathOf(tree, i);
         }
     }
 

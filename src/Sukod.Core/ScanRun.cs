@@ -26,7 +26,7 @@ internal sealed class ScanRun(ScanRequest request, IProgress<ScanProgress>? prog
     public ScanResult Run()
     {
         // the lister would complete such a path with whatever folder is current
-        if (!request.Root.StartsWith('/') && !WindowsPath.IsFull(request.Root))
+        if (!(OperatingSystem.IsWindows() ? WindowsPath.IsFull(request.Root) : request.Root.StartsWith('/')))
             throw new IOException($"{request.Root} is not a full path.");
 
         var startedAt = DateTimeOffset.Now;

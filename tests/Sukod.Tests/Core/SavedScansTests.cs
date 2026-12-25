@@ -139,6 +139,55 @@ public class SavedScansTests
         Assert.InRange(refused, 100, 999);
     }
 
+    [Theory]
+    [InlineData(".")]
+    [InlineData("..")]
+    [InlineData("a\\b")]
+    public async Task Names_that_lead_elsewhere_are_refused(string name)
+    {
+        var tree = new FileTree(@"C:\");
+        tree.AddChildren(FileTree.Root, [new(name, 0, 0, 0, EntryFlags.Folder)]);
+        tree.Complete();
+        var file = await Save(Result(tree));
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => Load(file));
+    }
+
+    [Fact]
+    public async Task Endless_issues_and_too_little_memory_are_no_problem()
+    {
+        // the last four bytes before the entries hold the number of issues
+        var tree = new FileTree("/");
+        var good = await Save(Result(tree));
+        const int header = 9, count = 10_000_000;
+        using var zlib = new ZLibStream(new MemoryStream(good[header..]), CompressionMode.Decompress);
+        using var plain = new MemoryStream();
+        zlib.CopyTo(plain);
+        var start = plain.ToArray()[..^8];
+        using var bad = new MemoryStream();
+        bad.Write(good.AsSpan(0, header));
+        await using (var compressed = new ZLibStream(bad, CompressionLevel.Fastest, leaveOpen: true))
+        {
+            compressed.Write(start);
+            compressed.Write(BitConverter.GetBytes(count));
+            compressed.Write(new byte[3 * count]);
+        }
+
+        bad.Position = 0;
+        using var cancel = new CancellationTokenSource(20);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SavedScans.LoadAsync(bad, cancel.Token));
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            SavedScans.LoadAsync(new NoMemory(good), TestContext.Current.CancellationToken));
+    }
+
+    private sealed class NoMemory(byte[] content) : MemoryStream(content)
+    {
+        public override int Read(byte[] buffer, int offset, int count) =>
+            Position < 9 ? base.Read(buffer, offset, count) : throw new OutOfMemoryException();
+
+        public override int Read(Span<byte> buffer) => Position < 9 ? base.Read(buffer) : throw new OutOfMemoryException();
+    }
+
     [Fact]
     public async Task Saving_and_loading_can_be_cancelled()
     {

@@ -97,11 +97,11 @@ public class ScannerTests
         var other = (UInt128)7 << 64;
         var lister = new FakeLister((path, entries, _, _) => entries.AddRange(path switch
         {
-            "/r" => [Folder("a"), Folder("b"), File("one", 100, 7), File("unknown", 1), File("unknown2", 1)],
-            _ => [File("again", 100, 7), File("same half", 10, other + (path == "/r/a" ? 1u : 2u)), File("zero half", 1000, other)],
+            @"X:\r" => [Folder("a"), Folder("b"), File("one", 100, 7), File("unknown", 1), File("unknown2", 1)],
+            _ => [File("again", 100, 7), File("same half", 10, other + (path == @"X:\r\a" ? 1u : 2u)), File("zero half", 1000, other)],
         }));
 
-        var tree = (await Scan("/r", lister)).Tree;
+        var tree = (await Scan(@"X:\r", lister)).Tree;
 
         Assert.Equal(100 + 1 + 1 + 10 + 10 + 1000, tree.Size(FileTree.Root));
         Assert.Equal(9, tree.FileCount(FileTree.Root));
@@ -118,7 +118,7 @@ public class ScannerTests
             new((ulong)(folder % 2), (ulong)new Random(folder * files + file).Next(1, 8_000));
 
         var paths = Enumerable.Range(0, folders)
-            .SelectMany(d => Enumerable.Range(0, files).Select(f => (Path: $"/r/{Name(d)}/{f}", Id: Id(d, f))));
+            .SelectMany(d => Enumerable.Range(0, files).Select(f => (Path: $@"X:\r\{Name(d)}\{f}", Id: Id(d, f))));
         var expected = paths.GroupBy(p => p.Id)
             .Select(g => (Path: g.Select(p => p.Path).Min(StringComparer.Ordinal)!, Linked: g.Count() > 1))
             .OrderBy(file => file.Path, StringComparer.Ordinal).ToArray();
@@ -130,7 +130,7 @@ public class ScannerTests
             var seed = run;
             var lister = new FakeLister((path, entries, _, _) =>
             {
-                if (path == "/r")
+                if (path == @"X:\r")
                 {
                     var names = Enumerable.Range(0, folders).Select(d => Folder(Name(d))).ToArray();
                     new Random(seed).Shuffle(names);
@@ -143,7 +143,7 @@ public class ScannerTests
                 entries.AddRange(Enumerable.Range(0, files).Select(f => File($"{f}", 1, Id(folder, f))));
             });
 
-            var tree = (await Scan("/r", lister)).Tree;
+            var tree = (await Scan(@"X:\r", lister)).Tree;
 
             var counted = tree.Descendants(FileTree.Root)
                 .Where(i => !tree.Has(i, EntryFlags.Folder | EntryFlags.HardLinkCopy))
@@ -170,20 +170,20 @@ public class ScannerTests
     {
         var lister = new FakeLister((path, entries, _, _) =>
         {
-            if (path == "/r")
+            if (path == @"X:\r")
             {
                 entries.AddRange([Folder("bad"), Folder("good")]);
                 return;
             }
 
             entries.Add(File("before", 5));
-            if (path == "/r/bad")
+            if (path == @"X:\r\bad")
                 throw error;
         });
 
-        var result = await Scan("/r", lister);
+        var result = await Scan(@"X:\r", lister);
 
-        Assert.Equal([new ScanIssue("/r/bad", reason, "text")], result.Issues);
+        Assert.Equal([new ScanIssue(@"X:\r\bad", reason, "text")], result.Issues);
         Assert.False(result.IsComplete);
         Assert.False(result.Cancelled);
         Assert.Equal(10, result.Tree.Size(FileTree.Root));
@@ -196,19 +196,19 @@ public class ScannerTests
     [InlineData(false)]
     public async Task A_folder_the_lister_reports_itself_is_incomplete_too(bool alsoThrows)
     {
-        var issue = new ScanIssue("/r/private", IssueReason.BlockedBySystem, "text");
-        var entryIssue = new ScanIssue("/r/private/file", IssueReason.AccessDenied, "text");
+        var issue = new ScanIssue(@"X:\r\private", IssueReason.BlockedBySystem, "text");
+        var entryIssue = new ScanIssue(@"X:\r\private\file", IssueReason.AccessDenied, "text");
         var lister = new FakeLister((path, entries, issues, _) =>
         {
-            entries.Add(path == "/r" ? Folder("private") : File("file", 5));
-            if (path == "/r")
+            entries.Add(path == @"X:\r" ? Folder("private") : File("file", 5));
+            if (path == @"X:\r")
                 return;
             issues.AddRange([issue, entryIssue]);
             if (alsoThrows)
                 throw new UnauthorizedAccessException();
         });
 
-        var result = await Scan("/r", lister);
+        var result = await Scan(@"X:\r", lister);
 
         Assert.Equal([issue, entryIssue], result.Issues);
         Assert.Equal(EntryFlags.Folder | EntryFlags.Unreadable, result.Tree.Flags(Find(result.Tree, "private")));
@@ -260,6 +260,7 @@ public class ScannerTests
     [InlineData("C:Windows")]
     [InlineData("C:")]
     [InlineData("Volume{x}")]
+    [InlineData("/Windows")]
     [InlineData(@"\Windows")]
     [InlineData(@"\\?\C:Windows")]
     public async Task A_root_that_depends_on_the_current_folder_is_refused(string root)
@@ -300,9 +301,9 @@ public class ScannerTests
     {
         const int depth = 10_000;
         var lister = new FakeLister((path, entries, _, _) =>
-            entries.Add(path.Length < depth * 2 ? Folder("d") : File("end", 9)));
+            entries.Add(path.Length < depth * 2 + 2 ? Folder("d") : File("end", 9)));
 
-        var tree = (await Scan("/", lister)).Tree;
+        var tree = (await Scan(@"X:\", lister)).Tree;
 
         Assert.Equal(9, tree.Size(FileTree.Root));
         Assert.Equal(depth, tree.FolderCount(FileTree.Root));
@@ -317,7 +318,7 @@ public class ScannerTests
         var stuck = new CountdownEvent(2);
         var lister = new FakeLister((path, entries, _, _) =>
         {
-            if (path == "/r")
+            if (path == @"X:\r")
             {
                 entries.AddRange([Folder("stuck1"), Folder("stuck2"), File("early", 5)]);
                 return;
@@ -328,11 +329,11 @@ public class ScannerTests
             release.Wait(TestContext.Current.CancellationToken);
             entries.Add(File("late", 1000));
             late.Add(path);
-            if (path == "/r/stuck2")
+            if (path == @"X:\r\stuck2")
                 throw new IOException("late");
         });
 
-        var scan = Scan("/r", lister, null, cancel.Token);
+        var scan = Scan(@"X:\r", lister, null, cancel.Token);
         Assert.True(stuck.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
         var clock = Stopwatch.StartNew();
         cancel.Cancel();
@@ -363,7 +364,7 @@ public class ScannerTests
             token.ThrowIfCancellationRequested();
         });
 
-        var result = await Scan("/r", lister, null, cancel.Token);
+        var result = await Scan(@"X:\r", lister, null, cancel.Token);
 
         Assert.True(result.Cancelled);
         Assert.Empty(result.Issues);
@@ -378,7 +379,7 @@ public class ScannerTests
         var progress = new DirectProgress(reports.Add);
         var lister = new FakeLister((path, entries, _, _) =>
         {
-            if (path == "/r")
+            if (path == @"X:\r")
             {
                 entries.AddRange(Enumerable.Range(0, 200).Select(i => Folder($"f{i}")));
                 return;
@@ -388,13 +389,13 @@ public class ScannerTests
             entries.AddRange(Enumerable.Range(0, 100).Select(i => File($"{i}", 1)));
         });
 
-        await Scan("/r", lister, progress);
+        await Scan(@"X:\r", lister, progress);
 
         Assert.InRange(reports.Count, 2, 40);
         Assert.Contains(reports, report => report.Files is > 0 and < 20_000);
         var last = reports[^1];
         Assert.Equal((20_000, 200, 20_000, 0), (last.Files, last.Folders, last.Bytes, last.Issues));
-        Assert.StartsWith("/r/f", last.CurrentFolder);
+        Assert.StartsWith(@"X:\r\f", last.CurrentFolder);
     }
 
     private sealed class DirectProgress(Action<ScanProgress> report) : IProgress<ScanProgress>
