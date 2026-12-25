@@ -108,7 +108,7 @@ public class ScanComparisonTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Files_without_details_in_one_scan_are_listed_instead_of_compared(bool inOlder)
+    public async Task Files_without_details_are_listed_instead_of_compared(bool inOlder)
     {
         var known = await Tree(disk =>
         {
@@ -116,6 +116,7 @@ public class ScanComparisonTests
             disk.File(@"a\changes", "");
             disk.File(@"b\empty and unknown", "");
             disk.File(@"b\changes", "");
+            disk.File(@"b\never known", "", modified: 0);
         });
         // this is what a lister reports when it can't read the details
         var partly = await Tree(disk =>
@@ -124,11 +125,12 @@ public class ScanComparisonTests
             disk.File(@"a\changes", Size(3));
             disk.File(@"b\empty and unknown", "", modified: 0);
             disk.File(@"b\changes", Size(4));
+            disk.File(@"b\never known", "", modified: 0);
         });
 
         var result = inOlder ? Compare(partly, known) : Compare(known, partly);
 
-        Assert.Equal([@"a\unknown", @"b\empty and unknown"], result.NotCompared);
+        Assert.Equal([@"a\unknown", @"b\empty and unknown", @"b\never known"], result.NotCompared);
         // nobody knows what "a" gained or lost, while the unknown file in "b" makes no difference to its size
         Assert.Equal(["b", @"b\changes", @"a\changes"], result.Changes.Select(change => change.Path));
     }
