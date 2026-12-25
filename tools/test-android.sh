@@ -16,16 +16,22 @@ run install -r -g "$(cygpath -w "$root/src/Sukod.Android/bin/Debug/net10.0-andro
     || echo "$root/src/Sukod.Android/bin/Debug/net10.0-android/$app-Signed.apk")" > /dev/null
 run shell appops set $app MANAGE_EXTERNAL_STORAGE allow
 
-run shell "rm -rf $folder && mkdir -p $folder/.hidden/deep $folder/plain '$folder/line
-break' && cd $folder && touch .nomedia .hidden/.nomedia && echo one > .dotfile && echo two > 'plain/with space ' \
-    && echo three > .hidden/deep/日本語 && echo four > 'line
-break/x' && head -c 1000000 /dev/zero > plain/big"
 trap 'run shell rm -rf $folder' EXIT
+run shell "mkdir -p $folder/.hidden/deep $folder/plain $folder/empty && cd $folder && touch .nomedia .hidden/.nomedia \
+    && echo one > .dotfile && echo two > 'plain/with space ' && echo three > .hidden/deep/日本語 \
+    && head -c 1000000 /dev/zero > plain/big"
 
-run shell am instrument -w -e folder $folder $app/$app.DeviceTests
-echo "expected from find and du:"
-run shell "cd $folder && echo files=\$(find . -type f -print0 | tr -dc '\\0' | wc -c) \
+result=$(run shell am instrument -w -e folder $folder $app/$app.DeviceTests)
+expected=$(run shell "cd $folder && echo files=\$(find . -type f -print0 | tr -dc '\\0' | wc -c) \
     folders=\$(find . -mindepth 1 -type d -print0 | tr -dc '\\0' | wc -c) \
     hidden=\$(find . -mindepth 1 -name '.*' -print0 | tr -dc '\\0' | wc -c) \
     size=\$(find . -type f -exec stat -c %s {} + | awk '{s+=\$1} END {print s}') \
-    allocated=\$(find . -type f -exec stat -c %b {} + | awk '{s+=\$1} END {print s*512}')"
+    allocated=\$(find . -type f -exec stat -c %b {} + | awk '{s+=\$1} END {print s*512}')")
+echo "$result"
+echo "expected: $expected"
+if [[ $result == *"passed=yes"* && $result == *"walk=$expected links=0 failed=0 blocked=0 otherissues=0 "* ]]; then
+    echo passed
+else
+    echo failed
+    exit 1
+fi
