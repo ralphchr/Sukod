@@ -135,7 +135,7 @@
           <StackPanel DockPanel.Dock="Bottom" Classes="answers" Classes.danger="{Binding IsDangerous}" Orientation="Horizontal" Spacing="8" Margin="0,24,0,0">
             <Button Name="YesForGood" Classes="primary danger" Content="{Binding Confirm}" Command="{Binding Yes}" IsVisible="{Binding ShowsDangerousYes}" IsEnabled="{Binding IsUnlocked}" />
             <Button Name="No" Content="{Binding NoText}" Command="{Binding No}" IsCancel="True" />
-            <Button Name="Yes" Classes="primary" Content="{Binding Confirm}" Command="{Binding Yes}" IsVisible="{Binding ShowsYes}" />
+            <Button Name="Yes" Classes="primary" Content="{Binding Confirm}" Command="{Binding Yes}" IsVisible="{Binding ShowsYes}" IsEnabled="{Binding IsUnlocked}" />
           </StackPanel>
           <!-- everything between title and buttons scrolls, so the buttons are there on the smallest screen too -->
           <ScrollViewer Name="Details" Margin="0,16,0,0" AutomationProperties.Name="{Binding Title}">

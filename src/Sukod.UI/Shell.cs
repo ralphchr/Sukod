@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Sukod.Core;
@@ -19,6 +20,8 @@ public sealed class Shell : Observable
     private Dialog? _dialog;
     private Notice? _notice;
     private Work? _work;
+    private Notice? _waitNotice;
+    private long? _lastAnswer;
 
     public Shell(IPlatform platform)
     {
@@ -161,11 +164,15 @@ public sealed class Shell : Observable
     {
         // a question must never change under the pointer, so the next one waits
         await _asking.WaitAsync();
+        // the second click of a double click must not answer a question that nobody has read
+        if (_lastAnswer is { } time && Stopwatch.GetElapsedTime(time) < Dialog.LockTime)
+            dialog.Lock();
         Dialog = dialog;
         // counts from when it is really on screen
         Dispatcher.UIThread.Post(() => _ = dialog.UnlockAsync(), DispatcherPriority.Background);
         var answer = await dialog.Answer;
         Dialog = null;
+        _lastAnswer = Stopwatch.GetTimestamp();
         _asking.Release();
         return answer;
     }
@@ -200,7 +207,20 @@ public sealed class Shell : Observable
         finally
         {
             Work = null;
+            if (Notice == _waitNotice)
+                Notice = null;
+            work.End();
         }
+    }
+
+    /// <summary>Stops what is going on and waits for its last step, so that closing the app never cuts anything off.</summary>
+    public async Task StopAsync()
+    {
+        if (Work is not { } work)
+            return;
+        work.Stop("Stopping, then Sukod closes");
+        Dialog?.No();
+        await work.Ended;
     }
 
     /// <summary>Shows what is going on instead of starting a scan next to it. False when nothing is.</summary>
@@ -267,7 +287,7 @@ public sealed class Shell : Observable
     {
         if (Work is null)
             return false;
-        Notice = new Notice($"{Work.Text}. {Work.Reason}");
+        Notice = _waitNotice = new Notice($"{Work.Text}. {Work.Reason}");
         return true;
     }
 

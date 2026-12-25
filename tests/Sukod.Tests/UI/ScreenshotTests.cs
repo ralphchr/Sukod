@@ -110,7 +110,7 @@ public class ScreenshotTests
         gate.Reset();
         shell.Show(folders);
         deleting = folders.DeleteAsync([folders.Rows.Single(row => row.Name == "Music")]);
-        while (shell.Dialog is null)
+        while (shell.Dialog is not { IsUnlocked: true })
             await Task.Delay(10);
         shell.Dialog.Yes();
         while (shell.Work is not { Text: "Deleting 1 item" })

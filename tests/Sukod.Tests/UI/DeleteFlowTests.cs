@@ -209,6 +209,53 @@ public sealed class DeleteFlowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Window_waits_for_the_running_item_before_it_closes()
+    {
+        var page = await ScanAsync();
+        using var recycling = new ManualResetEventSlim();
+        _platform.Files.Recycling = recycling;
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        var closed = false;
+        screen.Window.Closed += (_, _) => closed = true;
+        var deleting = page.DeleteAsync([Row(page, "Music"), Row(page, "Games")]);
+        await AgreeAsync();
+        while (_shell.Work is not { Text: "Deleting 2 items" } || !_platform.Files.IsRecycling)
+            await Task.Delay(10);
+
+        screen.Window.Close();
+        screen.Window.Close();
+        await Task.Delay(100);
+        Assert.False(closed);
+        Assert.Equal("Stopping, then Sukod closes", _shell.Work!.Text);
+
+        recycling.Set();
+        await deleting;
+        while (!closed)
+            await Task.Delay(10);
+        // the item that was running is complete, the next one was never touched
+        Assert.DoesNotContain(page.Rows, row => row.Name == "Music");
+        Assert.Contains(page.Rows, row => row.Name == "Games");
+        Assert.StartsWith("Stopped. 1 item deleted.", _shell.Notice!.Text);
+    }
+
+    [AvaloniaFact]
+    public async Task Window_closes_at_once_while_a_question_is_open()
+    {
+        var page = await ScanAsync();
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        var closed = false;
+        screen.Window.Closed += (_, _) => closed = true;
+        var deleting = page.DeleteAsync([Row(page, "Music")]);
+        await QuestionAsync();
+
+        screen.Window.Close();
+        await deleting;
+        while (!closed)
+            await Task.Delay(10);
+        Assert.Contains(page.Rows, row => row.Name == "Music");
+    }
+
+    [AvaloniaFact]
     public async Task Slow_check_can_be_stopped_and_never_replaces_an_open_question()
     {
         using var checking = new ManualResetEventSlim();
@@ -223,6 +270,14 @@ public sealed class DeleteFlowTests : IDisposable
         Assert.True(_shell.IsFree);
         Assert.Null(_shell.Dialog);
 
+        // the reason for waiting goes away together with what it was about
+        deleting = page.DeleteAsync([music]);
+        await page.DeleteAsync([music]);
+        Assert.StartsWith("Checking 1 item. ", _shell.Notice!.Text);
+        _shell.Work!.Stop();
+        await deleting;
+        Assert.Null(_shell.Notice);
+
         deleting = page.DeleteAsync([music]);
         var other = new Dialog("Remove this saved scan?", "", "Remove");
         var asking = _shell.AskAsync(other);
@@ -232,7 +287,12 @@ public sealed class DeleteFlowTests : IDisposable
         Assert.Same(other, _shell.Dialog);
         other.Yes();
         Assert.True(await asking);
-        Assert.Equal("Delete", (await QuestionAsync()).Confirm);
+        var question = await QuestionAsync();
+        Assert.Equal(("Delete", false), (question.Confirm, question.IsDangerous));
+        // it opened where the other one just was
+        Assert.False(question.IsUnlocked);
+        question.Yes();
+        Assert.False(question.Answer.IsCompleted);
         _shell.Back();
         await deleting;
         Assert.Contains(music, page.Rows);
