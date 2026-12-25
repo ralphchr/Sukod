@@ -8,11 +8,19 @@ internal static partial class SharedStorage
     /// <summary>True for Android/data and Android/obb, where the system leaves out other apps' folders without an error.</summary>
     public static bool IsPrivate(string folder) => Private().IsMatch(folder);
 
+    /// <summary>True for those folders and for everything in them.</summary>
+    public static bool IsInPrivate(string folder) => InPrivate().IsMatch(folder);
+
     /// <summary>True for everything that needs "All files access" to be seen in full.</summary>
     public static bool Contains(string path) => Shared().IsMatch(path);
 
-    [GeneratedRegex(@"^/(sdcard|storage/(emulated/[0-9]+|self/primary|[^/]+))/Android/(data|obb)/?\z", RegexOptions.IgnoreCase)]
+    private const string Folders = @"^/(sdcard|storage/(emulated/[0-9]+|self/primary|[^/]+))/Android/(data|obb)";
+
+    [GeneratedRegex(Folders + @"/?\z", RegexOptions.IgnoreCase)]
     private static partial Regex Private();
+
+    [GeneratedRegex(Folders + @"(/|\z)", RegexOptions.IgnoreCase)]
+    private static partial Regex InPrivate();
 
     [GeneratedRegex(@"^/(sdcard|storage)(/|\z)", RegexOptions.IgnoreCase)]
     private static partial Regex Shared();

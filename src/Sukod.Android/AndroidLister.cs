@@ -131,17 +131,7 @@ public sealed unsafe partial class AndroidLister : IFileLister
         return ToEntry(name, status);
     }
 
-    internal static NewEntry ToEntry(string name, in FileStatus status)
-    {
-        var flags = name[0] == '.' ? EntryFlags.Hidden : EntryFlags.None;
-        var modified = (uint)Math.Clamp(status.Modified, 0, uint.MaxValue);
-        // the same for all hard links of a file, but not for a file that is also visible through another mount
-        var id = new UInt128((ulong)status.DeviceMajor << 32 | status.DeviceMinor, status.Inode);
-        return (status.Mode & S_IFMT) switch
-        {
-            S_IFDIR => new NewEntry(name, 0, 0, modified, flags | EntryFlags.Folder, id),
-            S_IFLNK => new NewEntry(name, status.Size, status.Blocks * 512, modified, flags | EntryFlags.Link, id),
-            _ => new NewEntry(name, status.Size, status.Blocks * 512, modified, flags, id),
-        };
-    }
+    internal static NewEntry ToEntry(string name, in FileStatus status) => UnixEntry.Create(
+        name, status.Mode, status.Size, status.Blocks, status.Modified,
+        UnixEntry.Id(status.DeviceMajor, status.DeviceMinor, status.Inode));
 }

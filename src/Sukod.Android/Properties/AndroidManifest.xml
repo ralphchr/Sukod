@@ -5,5 +5,9 @@
   <!-- optional sizes per app: the sizes, and the list of apps to ask about -->
   <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
   <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
-  <application android:label="Sukod" android:allowBackup="false" />
+  <application android:label="Sukod" android:allowBackup="false">
+    <!-- Shizuku hands over its connection here. The permission keeps every normal app out. -->
+    <provider android:name="rikka.shizuku.ShizukuProvider" android:authorities="io.github.ralphchr.sukod.shizuku"
+        android:exported="true" android:multiprocess="false" android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+  </application>
 </manifest>
