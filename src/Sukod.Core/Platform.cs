@@ -117,6 +117,25 @@ public interface IFileLister
     /// </summary>
     void List(string folder, List<NewEntry> entries, List<ScanIssue> issues, CancellationToken cancel);
 
+    /// <summary>
+    /// The entry with exactly this name, including letter case, as <see cref="List"/> reports it: a link itself, never
+    /// its target, and never a download. Null only when the folder is readable in full and has no such entry.
+    /// Anything unknown throws, because a deletion takes null as proof that the entry is gone.
+    /// This default lists the whole folder. A direct read must compare the name that the system returns, because
+    /// the system also accepts short names (PROGRA~1) and other letter case.
+    /// </summary>
+    NewEntry? Read(string folder, string name, CancellationToken cancel)
+    {
+        var entries = new List<NewEntry>();
+        var issues = new List<ScanIssue>();
+        List(folder, entries, issues, cancel);
+        var path = Path.Join(folder, name);
+        if (issues.Find(issue => issue.Path == folder || issue.Path == path) is { } problem)
+            throw new IOException(problem.Detail);
+        var index = entries.FindIndex(entry => entry.Name == name);
+        return index < 0 ? null : entries[index];
+    }
+
     /// <summary>Opens a file for reading without locking others out. Must fail rather than download a cloud-only file.</summary>
     Stream OpenRead(string path);
 }
