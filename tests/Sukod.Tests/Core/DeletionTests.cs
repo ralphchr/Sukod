@@ -323,6 +323,56 @@ public class DeletionTests
     }
 
     [Fact]
+    public async Task A_cancel_at_any_moment_is_never_reported_as_a_failure()
+    {
+        for (var moment = 1; ; moment++)
+        {
+            using var cancel = new CancellationTokenSource();
+            var disk = new FakeDisk();
+            disk.File(@"a\copy", "same", id: 1);
+            disk.File("kept", "same", id: 2);
+            disk.NotRecyclable.Add("a");
+            var tree = await disk.Scan();
+            DuplicateGroup[] groups = [Group(tree, @"a\copy", "kept")];
+            var plan = Deletion.Plan(tree, [Find(tree, "a")], disk, groups);
+            var listed = 0;
+            disk.BeforeList = _ =>
+            {
+                if (++listed == moment)
+                    cancel.Cancel();
+            };
+
+            var report = await Deletion.ExecuteAsync(tree, plan, disk, disk, allowPermanent: true, groups, cancel.Token);
+
+            Assert.Empty(report.Failed);
+            if (report.Deleted.Count > 0)
+                break;
+            Assert.True(report.Cancelled);
+            Assert.Contains(@"a\copy", disk.Names);
+        }
+    }
+
+    [Fact]
+    public async Task A_kept_copy_that_cannot_be_checked_afterwards_is_reported()
+    {
+        _disk.File("copy", "same", id: 1);
+        _disk.File(@"b\kept", "same", id: 2);
+        var tree = await _disk.Scan();
+        DuplicateGroup[] groups = [Group(tree, "copy", @"b\kept")];
+        var plan = Deletion.Plan(tree, [Find(tree, "copy")], _disk, groups);
+        _disk.BeforeDelete = _ => _disk.BeforeList = name =>
+        {
+            if (name == "b")
+                throw new IOException("The drive is gone.");
+        };
+
+        var report = await Execute(tree, plan, duplicates: groups);
+
+        Assert.Equal(["copy"], Names(tree, report.Deleted));
+        Assert.Equal(@"X:\data\b\kept", Assert.Single(report.Failed).Path);
+    }
+
+    [Fact]
     public async Task Protected_items_are_refused_even_when_a_plan_lists_them()
     {
         _disk.File(@"core\file");

@@ -23,6 +23,9 @@ public sealed class FakeDisk : FakePlatform, IFileLister, IFileRemover
     /// <summary>Runs when a file was opened for reading, which still sees the old content.</summary>
     public Action<string>? AfterOpen { get; set; }
 
+    /// <summary>Runs before a folder is listed.</summary>
+    public Action<string>? BeforeList { get; set; }
+
     public string[] Names => [.. _items.Keys];
 
     public void File(string name, string content = "x", EntryFlags flags = 0, uint modified = 1000, UInt128 id = default)
@@ -63,8 +66,9 @@ public sealed class FakeDisk : FakePlatform, IFileLister, IFileRemover
 
     void IFileLister.List(string folder, List<NewEntry> entries, List<ScanIssue> issues, CancellationToken cancel)
     {
-        cancel.ThrowIfCancellationRequested();
         var parent = Relative(folder);
+        BeforeList?.Invoke(parent);
+        cancel.ThrowIfCancellationRequested();
         if (parent != "" && !_items.ContainsKey(parent))
             throw new DirectoryNotFoundException(folder);
         foreach (var (name, item) in _items)
