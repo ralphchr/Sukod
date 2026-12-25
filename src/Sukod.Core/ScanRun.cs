@@ -7,11 +7,6 @@ namespace Sukod.Core;
 /// <summary>One running scan. Everything the workers share is guarded by the gate.</summary>
 internal sealed class ScanRun(ScanRequest request, IProgress<ScanProgress>? progress, CancellationToken cancel)
 {
-    private static readonly TimeSpan ReportEvery = TimeSpan.FromMilliseconds(100);
-
-    /// <summary>Lets workers hand over what they already read, while still returning well within a second.</summary>
-    private static readonly TimeSpan CancelGrace = TimeSpan.FromMilliseconds(300);
-
     private readonly object _gate = new();
     private readonly FileTree _tree = new(request.Root);
     private readonly List<ScanIssue> _issues = [];
@@ -20,46 +15,38 @@ internal sealed class ScanRun(ScanRequest request, IProgress<ScanProgress>? prog
     // last in, first out: finishing one branch before the next keeps this short
     private readonly Stack<(int Folder, string ParentPath)> _waiting = new();
     private readonly HashSet<int> _busy = [];
-    private readonly TaskCompletionSource _finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Stopwatch _clock = Stopwatch.StartNew();
-    private int _workers = Math.Clamp(Environment.ProcessorCount, 2, 8);
     private long _files, _folders, _bytes;
     private string _currentFolder = request.Root;
-    private Exception? _failure;
     private bool _interrupted;
     private bool _closed;
 
-    private bool Stopped => _closed || _failure is not null || cancel.IsCancellationRequested;
+    private bool Stopped => _closed || cancel.IsCancellationRequested;
 
     public async Task<ScanResult> RunAsync()
     {
         var startedAt = DateTimeOffset.Now;
         _waiting.Push((FileTree.Root, ""));
-        for (var i = _workers; i > 0; i--)
-            new Thread(Work) { IsBackground = true, Name = "Scan" }.Start();
-
-        using (cancel.Register(WakeAll))
+        try
         {
-            while (!_finished.Task.IsCompleted && !cancel.IsCancellationRequested)
+            using (cancel.Register(WakeAll))
             {
-                await Task.WhenAny(_finished.Task, Task.Delay(ReportEvery, cancel)).ConfigureAwait(false);
-                progress?.Report(Snapshot());
+                await Workers.RunAsync(
+                    Math.Clamp(Environment.ProcessorCount, 2, 8), Work, () => progress?.Report(Snapshot()), cancel)
+                    .ConfigureAwait(false);
             }
-
-            // a worker can be stuck in a slow system call, so don't wait for all of them
-            await Task.WhenAny(_finished.Task, Task.Delay(CancelGrace, CancellationToken.None)).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_gate)
+                _closed = true;
+            WakeAll();
         }
 
-        lock (_gate)
+        foreach (var folder in _waiting.Select(next => next.Folder).Concat(_busy))
         {
-            _closed = true;
-            if (_failure is not null)
-                throw _failure;
-            foreach (var folder in _waiting.Select(next => next.Folder).Concat(_busy))
-            {
-                _interrupted = true;
-                _tree.AddFlags(folder, EntryFlags.Unreadable);
-            }
+            _interrupted = true;
+            _tree.AddFlags(folder, EntryFlags.Unreadable);
         }
 
         SettleHardLinks();
@@ -83,41 +70,27 @@ internal sealed class ScanRun(ScanRequest request, IProgress<ScanProgress>? prog
     {
         var entries = new List<NewEntry>();
         var issues = new List<ScanIssue>();
-        try
+        while (TryTake(out var folder, out var parentPath))
         {
-            while (TryTake(out var folder, out var parentPath))
+            var path = PathOf(folder, parentPath);
+            Volatile.Write(ref _currentFolder, path);
+            Exception? error = null;
+            try
             {
-                var path = PathOf(folder, parentPath);
-                Volatile.Write(ref _currentFolder, path);
-                Exception? error = null;
-                try
-                {
-                    request.Lister.List(path, entries, issues, cancel);
-                }
-                catch (Exception ex)
-                {
-                    error = ex;
-                }
-
-                Finish(folder, path, entries, issues, error);
-                issues.Clear();
-                // don't hold on to the memory of one huge folder
-                if (entries.Capacity > 1 << 16)
-                    entries = [];
-                else
-                    entries.Clear();
+                request.Lister.List(path, entries, issues, cancel);
             }
-        }
-        catch (Exception ex)
-        {
-            lock (_gate)
-                _failure ??= ex;
-            WakeAll();
-        }
-        finally
-        {
-            if (Interlocked.Decrement(ref _workers) == 0)
-                _finished.SetResult();
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+
+            Finish(folder, path, entries, issues, error);
+            issues.Clear();
+            // don't hold on to the memory of one huge folder
+            if (entries.Capacity > 1 << 16)
+                entries = [];
+            else
+                entries.Clear();
         }
     }
 
