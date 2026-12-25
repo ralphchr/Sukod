@@ -15,6 +15,9 @@ public sealed class SamplePlatform : IPlatform, IDisposable
 
     public AccessRequestResult Answer { get; set; } = AccessRequestResult.Declined;
 
+    /// <summary>Replaces <see cref="Answer"/> to hold back the answer or to fail.</summary>
+    public Func<Task<AccessRequestResult>>? Ask { get; set; }
+
     public List<AccessMode> Requests { get; } = [];
 
     public IReadOnlyList<AccessModeInfo> Modes { get; set; } =
@@ -28,7 +31,7 @@ public sealed class SamplePlatform : IPlatform, IDisposable
     public Task<AccessRequestResult> RequestAccessAsync(AccessMode mode, string? scanPath)
     {
         Requests.Add(mode);
-        return Task.FromResult(Answer);
+        return Ask?.Invoke() ?? Task.FromResult(Answer);
     }
 
     public string? StartupScanPath { get; set; }
@@ -42,7 +45,16 @@ public sealed class SamplePlatform : IPlatform, IDisposable
 
     public DriveUsage? GetUsage(string path) => GetLocations(AccessMode.Standard).FirstOrDefault(place => place.Path == path)?.Usage;
 
-    public IFileLister CreateLister(AccessMode mode) => Files;
+    /// <summary>Thrown when a scan starts.</summary>
+    public Exception? Failure { get; set; }
+
+    public int Scans { get; private set; }
+
+    public IFileLister CreateLister(AccessMode mode)
+    {
+        Scans++;
+        return Failure is null ? Files : throw Failure;
+    }
 
     public IFileRemover Remover => throw new NotSupportedException();
 

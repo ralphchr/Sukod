@@ -11,7 +11,7 @@ public sealed class StartPage(Shell shell) : Page(shell)
     private IReadOnlyList<LocationItem> _locations = [];
     private IReadOnlyList<SavedScanItem> _saved = [];
     private (string Path, string Name)? _waiting;
-    private bool _choseMode;
+    private bool _choseMode, _isAsking;
 
     public IReadOnlyList<ModeItem> Modes => _modes;
 
@@ -82,7 +82,7 @@ public sealed class StartPage(Shell shell) : Page(shell)
     {
         if (Missing is not { } missing)
             return;
-        var answer = await Shell.Platform.RequestAccessAsync(missing.Mode, null);
+        var answer = await RequestAsync(missing.Mode, null);
         await RefreshAsync();
         if (answer == AccessRequestResult.Restarting)
             Shell.Close();
@@ -93,12 +93,14 @@ public sealed class StartPage(Shell shell) : Page(shell)
     /// <summary>Asks for the chosen access if needed. When it is declined, the scan still runs with what is allowed.</summary>
     public async Task ScanAsync(string path, string name)
     {
-        if (!CanScan || _selectedMode is not { } chosen)
+        if (Shell.ShowRunningScan() || _isAsking || !CanScan || _selectedMode is not { } chosen)
             return;
         if (chosen.Info.State == AccessState.NeedsApproval)
         {
-            switch (await Shell.Platform.RequestAccessAsync(chosen.Info.Mode, path))
+            switch (await RequestAsync(chosen.Info.Mode, path))
             {
+                case null:
+                    return;
                 case AccessRequestResult.Restarting:
                     Shell.Close();
                     return;
@@ -162,6 +164,27 @@ public sealed class StartPage(Shell shell) : Page(shell)
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             Shell.Notice = new Notice($"{name} couldn't be opened. {e.Message}");
+        }
+    }
+
+    /// <summary>One request at a time. Null when it couldn't be made, and the reason is on screen.</summary>
+    private async Task<AccessRequestResult?> RequestAsync(AccessMode mode, string? path)
+    {
+        if (_isAsking)
+            return null;
+        _isAsking = true;
+        try
+        {
+            return await Shell.Platform.RequestAccessAsync(mode, path);
+        }
+        catch (Exception e)
+        {
+            Shell.Notice = new Notice($"Sukod couldn't ask for access. {e.Message}");
+            return null;
+        }
+        finally
+        {
+            _isAsking = false;
         }
     }
 

@@ -151,23 +151,38 @@ public sealed class Shell : Observable
         return answer;
     }
 
+    /// <summary>Shows the running scan instead of starting a second one. False when there is none.</summary>
+    public bool ShowRunningScan()
+    {
+        if (_scanning is null)
+            return false;
+        Show(_scanning);
+        return true;
+    }
+
     public async Task ScanAsync(string path, string name, AccessMode mode)
     {
+        if (ShowRunningScan())
+            return;
         Notice = null;
         var page = _scanning = new ScanningPage(this, path, name, mode);
         Show(page);
+        ScanResult result;
         try
         {
-            var result = await page.RunAsync();
-            _scanning = null;
-            Use(new OpenScan(result, name));
+            result = await page.RunAsync();
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e)
         {
+            // any error at all: a page whose scan has ended would never close again
             _scanning = null;
             Show(Start);
             Notice = new Notice($"{name} couldn't be scanned. {e.Message}");
+            return;
         }
+
+        _scanning = null;
+        Use(new OpenScan(result, name));
     }
 
     /// <summary>Shows the results of a scan in new pages.</summary>
