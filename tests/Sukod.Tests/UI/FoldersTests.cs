@@ -59,6 +59,7 @@ public sealed class FoldersTests : IDisposable
         Assert.Equal(["Hidden"], Row(page, ".cache").Badges.Select(badge => badge.Text));
         Assert.Equal(["System"], Row(page, "Windows").Badges.Select(badge => badge.Text));
         Assert.Equal(["Link"], Row(page, "Old profile").Badges.Select(badge => badge.Text));
+        Assert.Equal("", Row(page, "Old profile").FilesText);
         Assert.Equal(["Hidden", "Incomplete"], Row(page, "Recovery").Badges.Select(badge => badge.Text));
         Assert.Equal(("unknown size", "", ""), (Row(page, "Recovery").SizeText, Row(page, "Recovery").ShareText, Row(page, "Recovery").OnDiskText));
         await page.OpenAsync(Row(page, "Cloud files"));
@@ -103,6 +104,38 @@ public sealed class FoldersTests : IDisposable
         Assert.Equal("Videos", Press(PhysicalKey.Enter));
         Assert.True(page.Rows[0].IsOpen);
         Assert.Equal(page.Rows[^1].Name, Press(PhysicalKey.End));
+    }
+
+    [AvaloniaFact]
+    public async Task Place_is_kept_when_the_page_changes_and_moves_up_when_it_is_deleted()
+    {
+        var page = await ScanAsync();
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        screen.Settle();
+        var folder = page.Rows[0].Index;
+        var part = page.Tree.Children(folder).First + 40;
+        var file = page.Tree.Children(part).First;
+        Assert.Equal((folder, part), (page.Tree.Parent(part), page.Tree.Parent(file)));
+
+        _shell.Show(_shell.Tabs[1].Page);
+        screen.Settle();
+        _shell.Scan!.LookAt(part, file);
+        _shell.Show(page);
+        while (screen.Window.GetVisualDescendants().OfType<ListBox>().SingleOrDefault()?.SelectedItem is not TreeRow row || row.Index != file)
+        {
+            await Task.Delay(10);
+            screen.Settle();
+        }
+
+        Assert.Equal((part, file), (_shell.Scan.Folder, _shell.Scan.Selected));
+        // leaving with a selection must not clear the place
+        _shell.Show(_shell.Tabs[1].Page);
+        screen.Settle();
+        Assert.Equal((part, file), (_shell.Scan.Folder, _shell.Scan.Selected));
+
+        page.Tree.Remove(folder);
+        _shell.Scan.ReportChange();
+        Assert.Equal((FileTree.Root, null), (_shell.Scan.Folder, _shell.Scan.Selected));
     }
 
     [AvaloniaFact]

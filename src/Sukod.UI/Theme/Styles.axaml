@@ -227,6 +227,8 @@
     </Setter>
     <Setter Property="Background" Value="Transparent" />
   </Style>
+  <!-- the base theme paints a second layer here -->
+  <Style Selector="ListBox.rows ListBoxItem /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
   <Style Selector="ListBox.rows ListBoxItem:pointerover"><Setter Property="Background" Value="{DynamicResource Hairline}" /></Style>
   <Style Selector="ListBox.rows ListBoxItem:selected"><Setter Property="Background" Value="{DynamicResource Track}" /></Style>
 

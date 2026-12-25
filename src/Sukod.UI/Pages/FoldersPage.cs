@@ -31,9 +31,6 @@ public sealed class FoldersPage : Page
 
     public bool HasSizeOnDisk => _scan.Result.HasSizeOnDisk;
 
-    /// <summary>The row to come back to when the page is opened again.</summary>
-    public TreeRow? Current { get; set; }
-
     public bool CanDelete => _scan.IsFromThisSystem;
 
     public int SelectedCount
@@ -81,6 +78,35 @@ public sealed class FoldersPage : Page
         Rows.RemoveRange(from, to - from);
     }
 
+    /// <summary>Tells the other pages where the user is: inside an open folder, or at a closed folder or file.</summary>
+    public void LookAt(TreeRow row)
+    {
+        if (row.IsOpen)
+            _scan.LookAt(row.Index);
+        else
+            _scan.LookAt(Tree.Parent(row.Index), row.Index);
+    }
+
+    /// <summary>Opens all folders around the place the user came from. Null when that is the top.</summary>
+    public async Task<TreeRow?> RevealAsync()
+    {
+        await Loaded;
+        var path = new Stack<int>();
+        for (var i = _scan.Selected ?? _scan.Folder; i != FileTree.Root; i = Tree.Parent(i))
+            path.Push(i);
+        TreeRow? row = null;
+        while (path.TryPop(out var index))
+        {
+            if (row is not null)
+                await OpenAsync(row);
+            if (Rows.FirstOrDefault(item => item.Index == index) is not { } next)
+                break;
+            row = next;
+        }
+
+        return row;
+    }
+
     /// <summary>The row of the folder around a row, or null at the top.</summary>
     public TreeRow? ParentOf(TreeRow row)
     {
@@ -95,8 +121,13 @@ public sealed class FoldersPage : Page
 
     private async Task LoadAsync() => Rows.AddRange(await ChildrenAsync(FileTree.Root, 0));
 
-    private Task<TreeRow[]> ChildrenAsync(int folder, int depth) => Task.Run(() =>
-        Array.ConvertAll(TreeQueries.ChildrenBySize(Tree, folder), index => new TreeRow(this, index, depth)));
+    private Task<TreeRow[]> ChildrenAsync(int folder, int depth)
+    {
+        // sorting a few thousand rows takes less than a frame, and the next key press can already use them
+        return Tree.Children(folder).Count < 5000 ? Task.FromResult(Children()) : Task.Run(Children);
+
+        TreeRow[] Children() => Array.ConvertAll(TreeQueries.ChildrenBySize(Tree, folder), index => new TreeRow(this, index, depth));
+    }
 
     /// <summary>Keeps the order, so rows don't jump away under the pointer.</summary>
     private void TakeOutDeleted()
@@ -164,7 +195,7 @@ public sealed class TreeRow(FoldersPage page, int index, int depth) : Observable
 
     public bool HasOnDisk => page.HasSizeOnDisk;
 
-    public string FilesText => IsFolder && !IsUnknown ? Texts.Number(page.Tree.FileCount(Index)) : "";
+    public string FilesText => HasContent ? Texts.Number(page.Tree.FileCount(Index)) : "";
 
     /// <summary>Part of the folder around it. Another name of a counted file adds nothing.</summary>
     public double Share => Has(EntryFlags.HardLinkCopy) ? 0
@@ -176,7 +207,7 @@ public sealed class TreeRow(FoldersPage page, int index, int depth) : Observable
 
     /// <summary>Second line on narrow screens.</summary>
     public string Details => string.Join(", ", Badges.Select(badge => badge.Text)
-        .Append(IsFolder && !IsUnknown ? Texts.Files(page.Tree.FileCount(Index)) : "")
+        .Append(HasContent ? Texts.Files(page.Tree.FileCount(Index)) : "")
         .Append(HasOnDisk && !IsUnknown && OnDiskText != SizeText ? $"{OnDiskText} on disk" : "")
         .Where(part => part.Length > 0));
 
@@ -185,6 +216,9 @@ public sealed class TreeRow(FoldersPage page, int index, int depth) : Observable
         .Concat(Badges.Select(badge => badge.Text)).Where(part => part.Length > 0));
 
     private bool IsFolder => Has(EntryFlags.Folder);
+
+    /// <summary>A link leads to another place, so nothing in it is counted here.</summary>
+    private bool HasContent => IsFolder && !IsUnknown && !Has(EntryFlags.Link);
 
     private bool IsUnknown => Has(EntryFlags.Unreadable) && page.Tree.FileCount(Index) == 0;
 

@@ -10,7 +10,7 @@ public partial class FoldersView : UserControl
     public FoldersView()
     {
         InitializeComponent();
-        List.SelectionChanged += (_, _) => Page.SelectedCount = List.Selection.Count;
+        List.SelectionChanged += (_, _) => Selected();
         // before the list handles the keys itself
         List.AddHandler(KeyDownEvent, KeyPressed, RoutingStrategies.Tunnel);
         List.DoubleTapped += (_, e) =>
@@ -23,17 +23,21 @@ public partial class FoldersView : UserControl
 
     private FoldersPage Page => (FoldersPage)DataContext!;
 
-    protected override void OnLoaded(RoutedEventArgs e)
+    protected override async void OnLoaded(RoutedEventArgs e)
     {
         base.OnLoaded(e);
-        if (Page.Current is { } row)
+        if (await Page.RevealAsync() is { } row && IsLoaded)
             GoTo(row);
     }
 
-    protected override void OnUnloaded(RoutedEventArgs e)
+    private void Selected()
     {
-        Page.Current = List.SelectedItem as TreeRow;
-        base.OnUnloaded(e);
+        // a page that is left loses its list first, which clears the selection
+        if (DataContext is not FoldersPage page)
+            return;
+        page.SelectedCount = List.Selection.Count;
+        if (List.SelectedItem is TreeRow row)
+            page.LookAt(row);
     }
 
     private void KeyPressed(object? sender, KeyEventArgs e)
@@ -49,7 +53,9 @@ public partial class FoldersView : UserControl
             case Key.Right when row is { CanOpen: true, IsOpen: false }:
                 _ = Page.OpenAsync(row);
                 break;
-            case Key.Right when row.IsOpen && Page.Rows.IndexOf(row) + 1 is var next && next < Page.Rows.Count:
+            // the rows of a huge folder can still be on their way
+            case Key.Right when row.IsOpen && Page.Rows.IndexOf(row) + 1 is var next
+                && next < Page.Rows.Count && Page.Rows[next].Depth > row.Depth:
                 GoTo(Page.Rows[next]);
                 break;
             case Key.Left when row.IsOpen:

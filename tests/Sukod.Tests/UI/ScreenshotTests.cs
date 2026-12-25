@@ -66,6 +66,10 @@ public class ScreenshotTests
         folders.Close(folders.Rows[0]);
         await folders.OpenAsync(folders.Rows.Single(row => row.Name == "Games"));
         Capture("folders");
+        var list = view.GetVisualDescendants().OfType<ListBox>().Single();
+        list.Selection.SelectRange(folders.Rows.Count - 6, folders.Rows.Count - 4);
+        list.ScrollIntoView(folders.Rows.Count - 1);
+        Capture("folders-end");
         var deleting = folders.DeleteAsync(folders.Rows.Where(row => row.Name is "Cloud files" or "Windows" or ".cache" or "pagefile.sys").ToArray());
         while (shell.Dialog is null)
             await Task.Delay(10);
