@@ -12,7 +12,7 @@ public sealed class WindowsPlatform(string? startupScanPath) : IPlatform
 
     public string? StartupScanPath { get; } = startupScanPath;
 
-    public IFileRemover Remover => throw new NotImplementedException();
+    public IFileRemover Remover { get; } = new WindowsRemover();
 
     public ProtectedPaths ProtectedPaths { get; } = FindProtectedPaths();
 
