@@ -153,8 +153,8 @@ internal sealed class DeletionRules
     private string? TargetOf(string path)
     {
         // without this prefix Windows would look at "name" instead of "name."
-        if (_windows && !path.StartsWith(@"\", StringComparison.Ordinal))
-            path = @"\?" + path;
+        if (_windows && !path.StartsWith(@"\\", StringComparison.Ordinal))
+            path = @"\\?\" + path;
         try
         {
             return new DirectoryInfo(path).ResolveLinkTarget(returnFinalTarget: false)?.FullName;
