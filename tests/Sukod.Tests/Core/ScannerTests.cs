@@ -240,6 +240,24 @@ public class ScannerTests
     }
 
     [Fact]
+    public async Task An_entry_that_is_already_unreadable_is_not_opened()
+    {
+        // the lister couldn't even tell whether this is a folder or a link
+        var lister = new FakeLister((path, entries, issues, _) =>
+        {
+            Assert.Equal(@"X:\r", path);
+            entries.Add(new("unclear", 0, 0, 0, EntryFlags.Folder | EntryFlags.Unreadable));
+            issues.Add(new(@"X:\r\unclear", IssueReason.AccessDenied, "No details."));
+        });
+
+        var result = await Scan(@"X:\r", lister);
+
+        Assert.Equal("No details.", Assert.Single(result.Issues).Detail);
+        Assert.Equal(EntryFlags.Folder | EntryFlags.Unreadable, result.Tree.Flags(Find(result.Tree, "unclear")));
+        Assert.False(result.Tree.Has(FileTree.Root, EntryFlags.Unreadable));
+    }
+
+    [Fact]
     public async Task A_denied_folder_is_reported()
     {
         using var folder = new TestFolder();

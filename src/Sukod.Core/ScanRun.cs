@@ -156,7 +156,8 @@ internal sealed class ScanRun(ScanRequest request, IProgress<ScanProgress>? prog
             if ((entry.Flags & EntryFlags.Folder) != 0)
             {
                 _folders++;
-                if ((entry.Flags & EntryFlags.Link) == 0)
+                // without details, a folder could just as well be a link
+                if ((entry.Flags & (EntryFlags.Link | EntryFlags.Unreadable)) == 0)
                     _waiting.Push((first + i, path));
                 continue;
             }
