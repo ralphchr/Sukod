@@ -29,6 +29,12 @@ public partial class MainView : UserControl
         _shell = shell;
         DataContext = shell;
         InitializeComponent();
+        Pages.SelectionChanged += (_, _) =>
+        {
+            // a new list marks its first tab for a moment, which must not close the page that is open
+            if (Pages is { IsLoaded: true, SelectedItem: Tab tab })
+                _shell.CurrentTab = tab;
+        };
         // reachable with Tab only when there is something to scroll
         Details.ScrollChanged += (_, _) => Details.Focusable = Details.Extent.Height > Details.Viewport.Height;
     }

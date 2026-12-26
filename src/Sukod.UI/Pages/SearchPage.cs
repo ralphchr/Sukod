@@ -156,6 +156,8 @@ public sealed class SearchPage : Page
 
     public FileList Files { get; }
 
+    public bool HasResult => Files.Rows.Count > 0;
+
     /// <summary>What was found, or what to do.</summary>
     public string Summary { get; private set; } = "";
 

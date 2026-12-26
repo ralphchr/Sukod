@@ -33,7 +33,7 @@
       <TextBlock Classes="strong wrap" Text="{Binding Summary}" AutomationProperties.LiveSetting="Polite" />
       <TextBlock Classes="soft small wrap" Text="{Binding Note}" IsVisible="{Binding Note.Length}" />
     </StackPanel>
-    <Border Classes="card" Padding="12" IsVisible="{Binding IsActive}">
+    <Border Classes="card" Padding="12" IsVisible="{Binding HasResult}">
       <p:FileListView DataContext="{Binding Files}" />
     </Border>
   </DockPanel>

@@ -93,7 +93,7 @@
           </StackPanel>
         </c:Glass>
         <c:Glass CornerRadius="{StaticResource PillRadius}" Padding="6">
-          <TabStrip ItemsSource="{Binding Tabs}" SelectedItem="{Binding CurrentTab}" AutomationProperties.Name="Pages">
+          <TabStrip Name="Pages" ItemsSource="{Binding Tabs}" SelectedItem="{Binding CurrentTab, Mode=OneWay}" AutomationProperties.Name="Pages">
             <TabStrip.ItemTemplate>
               <DataTemplate DataType="ui:Tab">
                 <StackPanel Orientation="Horizontal" Spacing="8">

@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -103,6 +104,41 @@ public sealed class SearchTests : IDisposable
         Assert.Equal(("Nothing found", 0), (search.Summary, search.Files.Rows.Count));
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Search_fits_on_a_small_phone(bool dark)
+    {
+        var search = await ScanAsync();
+        _shell.Back();
+        using var screen = new Screen(new MainView(_shell), 360, 700, dark);
+        screen.Settle();
+        _shell.OpenSearch();
+        screen.Settle();
+        // the text cursor would count as a background
+        screen.Window.FocusManager.Focus(null);
+        Capture("empty");
+        search.Text = "part";
+        await search.Loaded;
+        Capture("results");
+        search.Size = SearchPage.Sizes.Single(size => size.Name == "100 MB to 1 GB");
+        await search.Loaded;
+        Assert.EndsWith("left out.", search.Note);
+        Capture("size-limit");
+        search.Text = "summer";
+        await search.Loaded;
+        Capture("nothing");
+
+        void Capture(string name)
+        {
+            name = $"search-360-{name}{(dark ? "-dark" : "")}";
+            screen.Capture(name);
+            screen.CheckFits("bar", "filters");
+            screen.CheckText(name);
+            screen.CheckNames(name);
+        }
+    }
+
     [AvaloniaFact]
     public async Task Last_text_wins_however_long_the_searches_take()
     {
@@ -146,6 +182,28 @@ public sealed class SearchTests : IDisposable
         _shell.Scan.ReportChange();
         await search.Loaded;
         Assert.Equal((false, false), (search.IsInsideFolder, search.IsActive));
+    }
+
+    [AvaloniaFact]
+    public async Task New_view_shows_the_page_that_was_open()
+    {
+        // Android can throw the view away at any time, for example when the screen is turned
+        var search = await ScanAsync();
+        search.Text = "music";
+        for (var i = 0; i < 2; i++)
+        {
+            using var screen = new Screen(new MainView(_shell), 412, 915);
+            screen.Capture();
+            Assert.Same(search, _shell.Page);
+            Assert.Equal("Overview", _shell.CurrentTab!.Name);
+            var tabs = screen.Window.GetVisualDescendants().OfType<TabStrip>().First();
+            Assert.Same(_shell.CurrentTab, tabs.SelectedItem);
+        }
+
+        using var last = new Screen(new MainView(_shell), 412, 915);
+        last.Capture();
+        last.Window.GetVisualDescendants().OfType<TabStrip>().First().SelectedIndex = 2;
+        Assert.IsType<FoldersPage>(_shell.Page);
     }
 
     [AvaloniaFact]
