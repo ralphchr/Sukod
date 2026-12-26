@@ -10,8 +10,8 @@ namespace Sukod.UI.Controls;
 public class TreemapView : EntryChart
 {
     private const double Smallest = 12;
-    // each is a control of its own, for the keyboard and screen readers, and those take time on the window's thread
-    private const int Most = 500;
+    // each is a control of its own, for the keyboard and screen readers, and with a name it takes the window up to 0.25 ms
+    private const int Most = 200;
     private const double Corner = 8;
     private const double Between = 1.5;
 

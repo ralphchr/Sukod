@@ -586,6 +586,35 @@ public class ChartTests
         Assert.StartsWith("photo.jpg", Details(chart));
     }
 
+    [AvaloniaFact]
+    public async Task Very_many_entries_share_a_tile_that_says_how_many_and_how_big()
+    {
+        var tree = new FileTree(@"X:\");
+        tree.AddChildren(FileTree.Root, [.. Enumerable.Range(0, 5000).Select(i => new NewEntry($"photo {i}.jpg", 4 << 20, 0, 1, 0))]);
+        tree.Complete();
+        var chart = Create(typeof(TreemapView), tree);
+        using var screen = new Screen(chart, 1216, 700);
+        await Show(screen, chart);
+
+        var items = Items(chart);
+        // every one of them is a control, and more of them would hold up the window
+        Assert.InRange(items.Length, 150, 201);
+        var others = 5001 - items.Length;
+        Assert.Equal($"{Texts.Number(others)} other items", items[^1].Label);
+        Assert.Contains(items[^1].Label, Shown(chart));
+        Assert.Contains(ByteSize.Format(others * (4L << 20)), Shown(chart));
+        chart.Focus();
+        Press(screen, Key.Right);
+        while (!items[^1].IsFocused)
+        {
+            var from = items.Single(item => item.IsFocused);
+            Press(screen, Key.Right);
+            Assert.False(from.IsFocused, $"No key leads from {from.Label} to the others");
+        }
+
+        Assert.Equal($"{items[^1].Label}, mostly pictures, {ByteSize.Format(others * (4L << 20))}, {Texts.Percent(others / 5000.0)} of this folder", Details(chart));
+    }
+
     [AvaloniaTheory]
     [InlineData(typeof(TreemapView))]
     [InlineData(typeof(PieChart))]
