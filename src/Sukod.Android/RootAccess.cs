@@ -37,8 +37,12 @@ internal sealed class RootAccess(Context context)
     {
         try
         {
-            using var session = await Task.Run(Open);
-            var mounts = Task.Run(session.ReadMounts);
+            // a su without an answer keeps this task, because neither reading from it nor closing it can be interrupted
+            var mounts = Task.Run(() =>
+            {
+                using var session = Open();
+                return session.ReadMounts();
+            });
             await ReturnToApp.OrAsync(context, mounts);
             if (!mounts.IsCompleted)
                 return AccessRequestResult.Declined;
