@@ -5,8 +5,9 @@ namespace Sukod.UI.Pages;
 /// <summary>One choice of a filter. The first choice of every filter leaves nothing out.</summary>
 /// <param name="Filter">Adds the choice to a filter.</param>
 /// <param name="Keep">For what <see cref="EntryFilter"/> can't tell apart.</param>
+/// <param name="Note">What the result would not explain itself.</param>
 public sealed record SearchChoice(
-    string Name, Func<EntryFilter, EntryFilter>? Filter = null, Func<OpenScan, int, bool>? Keep = null)
+    string Name, Func<EntryFilter, EntryFilter>? Filter = null, Func<OpenScan, int, bool>? Keep = null, string Note = "")
 {
     public bool IsActive => Filter is not null || Keep is not null;
 
@@ -86,7 +87,9 @@ public sealed class SearchPage : Page
     public static IReadOnlyList<SearchChoice> Marks { get; } =
     [
         new("Normal and hidden"), new("Normal only", filter => filter with { Exclude = NotNormal }),
-        Only("Hidden only", EntryFlags.Hidden), Only("System only", EntryFlags.System), Only("Protected only", EntryFlags.Protected),
+        Only("Hidden only", EntryFlags.Hidden, "Everything inside a hidden folder counts as hidden."),
+        Only("System only", EntryFlags.System, "Everything inside a system folder counts as system."),
+        Only("Protected only", EntryFlags.Protected, "Everything inside a protected folder counts as protected."),
         Only("Online only", EntryFlags.CloudOnly), Only("Links only", EntryFlags.Link),
     ];
 
@@ -182,9 +185,12 @@ public sealed class SearchPage : Page
             if (!IsActive)
                 return "";
             var isIncomplete = _scan.IsIncomplete(_place.Folder);
-            var leftOut = Join(" or ", isIncomplete && _size.Filter is not null ? "size" : "", _date.Filter is not null ? "date" : "");
-            return Join(" ", isIncomplete ? "Not everything could be read, so there can be more." : "",
-                leftOut.Length > 0 ? $"Files and folders with an unknown {leftOut} are left out." : "");
+            var hasSize = isIncomplete && _size.Filter is not null;
+            var leftOut = Join(" or ", hasSize ? "size" : "", _date.Filter is not null ? "date" : "");
+            // a folder that was read in part can already be large enough when there is no upper limit
+            var verb = hasSize && _size.Keep is null ? "may be" : "are";
+            return Join(" ", _mark.Note, isIncomplete ? "Not everything could be read, so there can be more." : "",
+                leftOut.Length > 0 ? $"Files and folders with an unknown {leftOut} {verb} left out." : "");
         }
     }
 
@@ -232,7 +238,8 @@ public sealed class SearchPage : Page
 
     private static string Join(string separator, params IEnumerable<string> parts) => string.Join(separator, parts.Where(part => part.Length > 0));
 
-    private static SearchChoice Only(string name, EntryFlags flag) => new(name, filter => filter with { Require = flag });
+    private static SearchChoice Only(string name, EntryFlags flag, string note = "") =>
+        new(name, filter => filter with { Require = flag }, Note: note);
 
     private SearchPlace PlaceOf(int folder) =>
         new(folder == FileTree.Root ? "Everywhere" : $"In {_scan.Tree.Name(folder)}", folder);

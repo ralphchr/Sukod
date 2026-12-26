@@ -98,7 +98,11 @@ public sealed class SearchTests : IDisposable
         Assert.Equal(sizes.OrderDescending(), sizes);
 
         search.Size = SearchPage.Sizes[1];
+        Assert.EndsWith("more. Files and folders with an unknown size may be left out.", search.Note);
+        search.Size = SearchPage.Sizes[2];
         Assert.EndsWith("more. Files and folders with an unknown size are left out.", search.Note);
+        search.Mark = SearchPage.Marks.Single(mark => mark.Name == "Hidden only");
+        Assert.StartsWith("Everything inside a hidden folder counts as hidden. Not everything", search.Note);
         search.Date = SearchPage.Dates[1];
         Assert.EndsWith("more. Files and folders with an unknown size or date are left out.", search.Note);
         search.Size = SearchPage.Sizes[0];
@@ -291,6 +295,7 @@ public sealed class SearchTests : IDisposable
         search.Text = "summer";
         await search.Loaded;
         Capture("nothing");
+        search.Mark = SearchPage.Marks.Single(mark => mark.Name == "Protected only");
         search.Text = "*.mp?";
         await search.Loaded;
         Assert.True(search.ShowsHint);
