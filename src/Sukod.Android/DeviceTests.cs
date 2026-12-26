@@ -39,6 +39,7 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
                 results.PutString("walk", Walk(new AndroidLister(), _folder));
                 Old_kernels_give_the_same_result(_folder);
                 Odd_names_and_unreadable_entries_are_kept();
+                Very_old_dates_are_still_known();
                 Reading_one_entry_gives_the_same_as_the_list(_folder);
                 Changed_files_are_not_deleted(_folder);
                 A_folder_is_deleted_with_everything_in_it(platform, _folder);
@@ -119,6 +120,20 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
                 fixed (byte* path = Libc.PathBytes(folder))
                     _ = rmdir(path);
         }
+    }
+
+    private static void Very_old_dates_are_still_known()
+    {
+        var folder = Application.Context.FilesDir!.Path;
+        File.WriteAllText(folder + "/old", "");
+        foreach (var date in (DateTime[])[DateTime.UnixEpoch, DateTime.UnixEpoch.AddYears(-1)])
+        {
+            File.SetLastWriteTimeUtc(folder + "/old", date);
+            var modified = new AndroidLister().Read(folder, "old", default)!.Value.Modified;
+            Check(modified == 1, $"the date {date:d} became {modified}");
+        }
+
+        File.Delete(folder + "/old");
     }
 
     private static void Refused_permissions_are_explained(AndroidPlatform platform, string root)
