@@ -83,19 +83,21 @@ public static class ScanComparison
                 missing[older.Name(index)] = index;
             foreach (var index in Children(newer, newFolder))
             {
-                if (!missing.TryGetValue(newer.Name(index), out var before)
-                    || (older.Flags(before) & Kind) != (newer.Flags(index) & Kind))
+                var isThere = missing.TryGetValue(newer.Name(index), out var before);
+                var isSameKind = isThere && (older.Flags(before) & Kind) == (newer.Flags(index) & Kind);
+                // something that couldn't be read may only look like another kind
+                if (!isThere || (!isSameKind && !older.Has(before, EntryFlags.Unreadable) && !newer.Has(index, EntryFlags.Unreadable)))
                 {
                     changes.Add(new(PathOf(newer, index), newer.IsFolder(index), ChangeKind.Added, 0, Counted(newer, index)));
                     continue;
                 }
 
                 missing.Remove(newer.Name(index));
-                if (newer.IsFolder(index))
+                if (isSameKind && newer.IsFolder(index))
                 {
                     folders.Add((before, index, at));
                 }
-                else if (older.HasUnknownSize(before) || newer.HasUnknownSize(index))
+                else if (!isSameKind || older.HasUnknownSize(before) || newer.HasUnknownSize(index))
                 {
                     if (older.Size(before) != newer.Size(index))
                         unknown.Add(at);

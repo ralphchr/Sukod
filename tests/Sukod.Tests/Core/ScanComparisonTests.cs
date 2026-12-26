@@ -164,6 +164,31 @@ public class ScanComparisonTests
         Assert.Empty(result.Changes);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Something_unreadable_may_be_of_any_kind(bool isOlderUnknown)
+    {
+        // Android sometimes gives neither the type nor the details of an entry
+        var unknown = await Tree(disk =>
+        {
+            disk.File("a", Size(1));
+            disk.Folder("thing");
+        });
+        unknown.AddFlags(FakeDisk.Find(unknown, "thing"), EntryFlags.Unreadable);
+        var known = await Tree(disk =>
+        {
+            disk.File("a", Size(1));
+            disk.File("thing", Size(5));
+        });
+
+        var result = isOlderUnknown ? Compare(unknown, known) : Compare(known, unknown);
+
+        Assert.Empty(result.Changes);
+        Assert.Equal(["thing"], result.NotCompared);
+        Assert.False(result.IsTotalKnown);
+    }
+
     [Fact]
     public async Task Files_that_a_stopped_scan_never_reached_are_not_missing()
     {
