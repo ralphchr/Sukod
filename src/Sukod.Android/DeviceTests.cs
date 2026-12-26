@@ -215,7 +215,9 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
         Check(Fails<IOException>(() => remover.DeletePermanently(folder + "/new", before["new"])), "deleted a new file");
 
         Read("waited");
-        File.Move(folder + "/waited", folder + "/WAITED");
+        // Android ignores a rename that only changes letter case
+        File.Move(folder + "/waited", folder + "/step");
+        File.Move(folder + "/step", folder + "/WAITED");
         Thread.Sleep(2100);
         Check(Read("waited") is null, "names were kept for too long");
         Directory.Delete(folder, true);
