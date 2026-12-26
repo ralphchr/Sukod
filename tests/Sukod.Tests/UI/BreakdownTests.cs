@@ -1,3 +1,4 @@
+using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
@@ -67,6 +68,52 @@ public sealed class BreakdownTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Unknown_sizes_never_look_like_empty_files()
+    {
+        var tree = new FileTree(@"S:\");
+        // no size and no date: the details couldn't be read
+        var first = tree.AddChildren(FileTree.Root,
+        [
+            new NewEntry("a.bin", 3 << 20, 3 << 20, 1, EntryFlags.None), new NewEntry("b.bin", 0, 0, 0, EntryFlags.None),
+            new NewEntry("link.bin", 0, 0, 0, EntryFlags.Link), new NewEntry("empty.bin", 0, 0, 1, EntryFlags.None),
+        ]);
+        tree.Complete();
+        _shell.Use(SamplePlatform.Scan(tree));
+        var page = (BreakdownPage)_shell.Tabs[3].Page;
+        _shell.Show(page);
+        page.View = page.Views[3];
+        await page.Loaded;
+
+        Assert.Equal(("Unknown size, 2 files, unknown", "Empty, 1 file, at least 0 B, 0%", "1 GB or more, 0 files, 0 B, 0%"),
+            (page.Rows[^1].Label, page.Rows[^2].Label, page.Rows[0].Label));
+        using var phone = new Screen(new MainView(_shell), 360, 800);
+        phone.Capture("breakdown-unknown-phone");
+        phone.CheckText("unknown sizes on a phone");
+
+        page.View = page.Views[^1];
+        await page.Loaded;
+        Assert.Equal(["a.bin: 3.0 MB", "b.bin: unknown size", "empty.bin: 0 B", "link.bin: unknown size"],
+            page.Files.Rows.Select(row => $"{row.Name}: {row.SizeText}").Order());
+        var folders = (FoldersPage)_shell.Tabs[2].Page;
+        await folders.Loaded;
+        Assert.Equal("unknown size", folders.Rows.Single(row => row.Name == "link.bin").SizeText);
+
+        Assert.Equal("b.bin, unknown size. Goes to the Recycle Bin.", await QuestionFor(first + 1));
+        Assert.Equal("2 items, at least 3.0 MB. Goes to the Recycle Bin.", await QuestionFor(first, first + 1));
+        Assert.Equal("empty.bin, 0 B. Goes to the Recycle Bin.", await QuestionFor(first + 3));
+
+        async Task<string> QuestionFor(params int[] items)
+        {
+            var deleting = DeleteFlow.RunAsync(_shell, _shell.Scan!, items);
+            await Wait.UntilAsync(() => _shell.Dialog is not null);
+            var text = _shell.Dialog!.Text;
+            _shell.Dialog.No();
+            await deleting;
+            return text;
+        }
+    }
+
+    [AvaloniaFact]
     public async Task Failed_load_says_so_and_the_next_one_works()
     {
         var page = await ScanAsync();
@@ -78,6 +125,75 @@ public sealed class BreakdownTests : IDisposable
         await page.Loaded;
         Assert.True(page.IsLoaded);
         Assert.NotEmpty(page.Rows);
+
+        // a deletion and opening the page again both try once more, without the old error
+        var works = false;
+        page.View = page.Views[1] with { Rows = (tree, folder) => works ? page.Views[1].Rows!(tree, folder) : throw new InvalidOperationException("Out of luck.") };
+        await page.Loaded;
+        _shell.Scan!.ReportChange();
+        Assert.Equal((false, "Adding up the files"), (page.IsLoaded, page.Status));
+        await page.Loaded;
+        Assert.StartsWith("The files couldn't be added up.", page.Status);
+        works = true;
+        _shell.Show(_shell.Tabs[1].Page);
+        _shell.Show(page);
+        await page.Loaded;
+        Assert.True(page.IsLoaded);
+    }
+
+    [AvaloniaFact]
+    public async Task First_opening_says_what_it_waits_for()
+    {
+        await _shell.Start.RefreshAsync();
+        await _shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);
+        var page = (BreakdownPage)_shell.Tabs[3].Page;
+        _shell.Show(page);
+        Assert.Equal((false, "Adding up the files"), (page.IsLoaded, page.Status));
+        await page.Loaded;
+        Assert.True(page.IsLoaded);
+    }
+
+    [AvaloniaFact]
+    public async Task Overview_recovers_from_a_failed_load()
+    {
+        await ScanAsync();
+        var overview = (OverviewPage)_shell.Tabs[1].Page;
+        await overview.Loaded;
+        var types = overview.Types;
+        // names that can't be read make every load fail
+        var names = (List<byte[]>)typeof(FileTree).GetField("_names", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(Tree)!;
+        var good = names[0];
+        names[0] = [];
+        _shell.Scan!.ReportChange();
+        Assert.True(overview.IsLoaded);
+        await overview.Loaded;
+        Assert.Equal((false, 0), (overview.IsLoaded, overview.Types.Count));
+        Assert.StartsWith("The files couldn't be added up.", overview.Status);
+
+        names[0] = good;
+        _shell.Scan.ReportChange();
+        Assert.Equal("Adding up the files", overview.Status);
+        await overview.Loaded;
+        Assert.True(overview.IsLoaded);
+        Assert.Equal(types, overview.Types);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Older_load_that_ends_last_is_never_shown(bool fails)
+    {
+        using var gate = new ManualResetEventSlim();
+        var (load, shown) = (new LastLoad(), new List<string>());
+        var older = load.RunAsync(_ =>
+        {
+            gate.Wait(TimeSpan.FromSeconds(30));
+            return fails ? throw new InvalidOperationException("Too late.") : "older";
+        }, shown.Add, e => shown.Add(e.Message));
+        await load.RunAsync(_ => "newer", shown.Add, e => shown.Add(e.Message));
+        gate.Set();
+        await older;
+        Assert.Equal(["newer"], shown);
     }
 
     [AvaloniaTheory]
@@ -99,6 +215,7 @@ public sealed class BreakdownTests : IDisposable
         }, name));
         var overview = (OverviewPage)_shell.Tabs[1].Page;
         await overview.Loaded;
+        Assert.Equal("Some sizes are unknown.", overview.IssueText);
         using var screen = new Screen(new MainView(_shell), width, 800, dark);
         screen.Capture();
         screen.Window.GetVisualDescendants().OfType<ScrollViewer>().First().ScrollToEnd();

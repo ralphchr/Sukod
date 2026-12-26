@@ -6,18 +6,21 @@ namespace Sukod.UI.Pages;
 /// <summary>A row with a bar: a category or a folder.</summary>
 public sealed record ShareRow(string Name, string Details, long Size, double Share)
 {
-    public string ShareText => Texts.Percent(Share);
+    public string ShareText => IsUnknown ? "" : Texts.Percent(Share);
 
-    /// <summary>Something inside has an unknown size.</summary>
-    public bool IsIncomplete { get; init; }
+    /// <summary>Something inside has an unknown size, so this is the least it can be.</summary>
+    public bool IsAtLeast { get; init; }
 
-    public string SizeText => Texts.Size(Size, IsIncomplete);
+    /// <summary>Nothing of the size is known.</summary>
+    public bool IsUnknown { get; init; }
+
+    public string SizeText => IsAtLeast ? $"at least {Number}" : Number;
 
     /// <summary>For narrow screens, where "at least" is on the next line.</summary>
-    public string Number => ByteSize.Format(Size);
+    public string Number => IsUnknown ? "unknown" : ByteSize.Format(Size);
 
     /// <summary>What a screen reader says.</summary>
-    public string Label => $"{Name}, {Details}, {SizeText}, {ShareText}";
+    public string Label => string.Join(", ", new[] { Name, Details, SizeText, ShareText }.Where(part => part.Length > 0));
 }
 
 /// <summary>The totals of a scan.</summary>
@@ -26,14 +29,15 @@ public sealed class OverviewPage : Page
     private const int Rows = 6;
 
     private readonly OpenScan _scan;
+    private readonly LastLoad _load = new();
     private long _hiddenSize, _hiddenFiles;
     private bool _isLoaded;
 
     public OverviewPage(Shell shell, OpenScan scan) : base(shell)
     {
         _scan = scan;
-        scan.Changed += () => _ = LoadAsync();
-        _ = LoadAsync();
+        scan.Changed += Load;
+        Load();
     }
 
     /// <summary>Completes when the numbers are ready.</summary>
@@ -104,6 +108,7 @@ public sealed class OverviewPage : Page
 
     public string IssueText => HasIssues ? $"{Texts.Items(IssueCount)} couldn't be read"
         : IsCancelled ? "Nothing failed until the scan was cancelled. What comes after that is not known."
+        : IsIncomplete ? "Some sizes are unknown."
         : "Everything in this folder was read.";
 
     public bool IsCancelled => _scan.Result.Cancelled;
@@ -152,36 +157,41 @@ public sealed class OverviewPage : Page
         }, "This couldn't be written.");
     }
 
-    private Task LoadAsync() => Loaded = LoadCoreAsync();
-
-    private async Task LoadCoreAsync()
+    private void Load()
     {
+        if (!_isLoaded)
+            Status = Texts.Loading;
+        Changed("");
         var tree = _scan.Tree;
-        IReadOnlyList<BreakdownRow> types, attributes, plain;
-        int[] folders;
-        try
-        {
-            (types, attributes, plain, folders) = await Task.Run(() => (
+        Loaded = _load.RunAsync(
+            _ => (
                 TreeQueries.ByCategory(tree, EntryFilter.Everything),
                 TreeQueries.ByAttribute(tree),
                 TreeQueries.ByCategory(tree, new EntryFilter { Exclude = EntryFlags.Hidden | EntryFlags.System }),
-                TreeQueries.ChildrenBySize(tree, FileTree.Root).Where(tree.IsFolder).Take(Rows).ToArray()));
-        }
-        catch (Exception e)
-        {
-            (_isLoaded, Status, Attributes, Types, LargestFolders) = (false, Texts.LoadFailed(e), [], [], []);
-            Changed("");
-            return;
-        }
+                TreeQueries.ChildrenBySize(tree, FileTree.Root).Where(tree.IsFolder).Take(Rows).ToArray()),
+            found => Use(found.Item1, found.Item2, found.Item3, found.Item4),
+            e =>
+            {
+                (_isLoaded, Status, Attributes, Types, LargestFolders) = (false, Texts.LoadFailed(e), [], [], []);
+                Changed("");
+            });
+    }
 
+    private void Use(IReadOnlyList<BreakdownRow> types, IReadOnlyList<BreakdownRow> attributes, IReadOnlyList<BreakdownRow> plain, int[] folders)
+    {
+        var tree = _scan.Tree;
         _hiddenSize = Total - plain.Sum(row => row.Size);
         _hiddenFiles = tree.FileCount(FileTree.Root) - plain.Sum(row => row.Files);
         // what couldn't be read can belong to any of these
         var isIncomplete = IsIncomplete;
         Attributes = attributes.Where(row => row.Files > 0)
-            .Select(row => Row(row.Label, Texts.Items(row.Files), row.Size) with { IsIncomplete = isIncomplete }).ToList();
-        Types = types.Select(row => Row(row.Label, Texts.Files(row.Files), row.Size) with { IsIncomplete = isIncomplete }).ToList();
-        LargestFolders = folders.Select(index => Row(tree.Name(index), Texts.Files(tree.FileCount(index)), tree.Size(index)) with { IsIncomplete = _scan.IsIncomplete(index) }).ToList();
+            .Select(row => Row(row.Label, Texts.Items(row.Files), row.Size) with { IsAtLeast = isIncomplete }).ToList();
+        Types = types.Select(row => Row(row.Label, Texts.Files(row.Files), row.Size) with { IsAtLeast = isIncomplete }).ToList();
+        LargestFolders = folders.Select(index => Row(tree.Name(index), Texts.Files(tree.FileCount(index)), tree.Size(index)) with
+        {
+            IsAtLeast = tree.Size(index) > 0 && _scan.IsIncomplete(index),
+            IsUnknown = tree.Size(index) == 0 && _scan.IsIncomplete(index),
+        }).ToList();
         _isLoaded = true;
         Changed("");
     }

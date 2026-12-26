@@ -14,7 +14,9 @@ public static class Texts
 
     public static string Items(long count) => count == 1 ? "1 item" : $"{Number(count)} items";
 
-    public static string Size(long bytes, bool isIncomplete) => $"{(isIncomplete ? "at least " : "")}{ByteSize.Format(bytes)}";
+    /// <summary>Size of a file or folder. When nothing of it is known, a 0 would look like an empty file.</summary>
+    public static string Size(long bytes, bool isIncomplete) =>
+        !isIncomplete ? ByteSize.Format(bytes) : bytes == 0 ? "unknown size" : $"at least {ByteSize.Format(bytes)}";
 
     /// <summary>In place of numbers that are not there yet.</summary>
     public const string Loading = "Adding up the files";

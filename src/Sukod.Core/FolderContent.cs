@@ -12,6 +12,22 @@ public sealed class FolderContent(FileTree tree, EntryFilter filter, Func<int, b
 
     internal bool IsIncomplete(int index) => isIncomplete(index);
 
+    /// <summary>True when the filter leaves out the folder itself, or one around it, so that nothing in it is shown.</summary>
+    internal bool IsHidden(int folder) => TreeWalk.IsHidden(tree, folder, filter);
+
+    /// <summary>The size of an entry directly inside a folder, or null when the filter doesn't show it there.</summary>
+    public long? SizeOf(int folder, int index) => tree.Parent(index) == folder && !IsHidden(folder) ? SizeOf(index) : null;
+
+    private long? SizeOf(int index)
+    {
+        if (tree.Has(index, filter.Exclude | EntryFlags.Removed))
+            return null;
+        // another name of a file that is counted elsewhere takes no space
+        var size = tree.Has(index, EntryFlags.HardLinkCopy) ? 0 : _sizes is null ? tree.Size(index) : _sizes[index];
+        // a folder without a match of its own still shows when something inside it matches
+        return size > 0 || _matcher.Matches(index) ? size : null;
+    }
+
     /// <summary>Every entry the filter shows, also those without a size.</summary>
     internal List<(int Index, long Size)> Of(int folder, CancellationToken cancel)
     {
@@ -21,12 +37,7 @@ public sealed class FolderContent(FileTree tree, EntryFilter filter, Func<int, b
         {
             if ((i & 0xFFF) == 0)
                 cancel.ThrowIfCancellationRequested();
-            if (tree.Has(i, filter.Exclude | EntryFlags.Removed))
-                continue;
-            // another name of a file that is counted elsewhere takes no space
-            var size = tree.Has(i, EntryFlags.HardLinkCopy) ? 0 : _sizes is null ? tree.Size(i) : _sizes[i];
-            // a folder without a match of its own still shows when something inside it matches
-            if (size > 0 || _matcher.Matches(i))
+            if (SizeOf(i) is { } size)
                 entries.Add((i, size));
         }
 

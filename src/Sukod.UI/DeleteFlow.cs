@@ -62,6 +62,8 @@ public static class DeleteFlow
             : permanent.Count == plan.Items.Count ? "This can't go to the Recycle Bin and is deleted for good."
             : $"To the Recycle Bin: {Texts.Items(plan.Items.Count - permanent.Count)}. Deleted for good: {Texts.Items(permanent.Count)}.";
         var notes = new List<string>();
+        if (plan.FilesWithOtherNames > 0)
+            notes.Add($"{Texts.Files(plan.FilesWithOtherNames)}, {ByteSize.Format(plan.SizeWithOtherNames)}, may have another name and {(plan.FilesWithOtherNames == 1 ? "is not in this size. Without one, it is gone too." : "are not in this size. Any without one are gone too.")}");
         if (plan.HiddenOrSystemFiles > 0)
             notes.Add($"Hidden or system files: {Texts.Number(plan.HiddenOrSystemFiles)}. Apps may stop working without them.");
         if (plan.CloudOnlyFiles > 0)
@@ -73,9 +75,10 @@ public static class DeleteFlow
         if (plan.Blocked.Count > 0)
             notes.Add($"Left alone because they can't be deleted: {Texts.Number(plan.Blocked.Count)}.");
 
+        var size = Texts.Size(plan.TotalSize, plan.Items.Any(scan.IsIncomplete));
         return new Dialog(
             plan.FileCount > 0 ? $"Delete {Texts.Files(plan.FileCount)}?" : $"Delete {Texts.Items(plan.Items.Count)}?",
-            $"{(plan.Items.Count == 1 ? tree.Name(plan.Items[0]) : Texts.Items(plan.Items.Count))}, {ByteSize.Format(plan.TotalSize)} in total. {target}",
+            $"{(plan.Items.Count == 1 ? tree.Name(plan.Items[0]) : Texts.Items(plan.Items.Count))}, {size}. {target}",
             "Delete")
         {
             Notes = notes, Items = items,

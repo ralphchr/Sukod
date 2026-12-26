@@ -17,7 +17,7 @@ internal sealed class DeletionRun(
     private readonly Dictionary<int, int> _keptCopies = [];
     private readonly List<int> _gone = [];
     private readonly List<ScanIssue> _failed = [];
-    private Dictionary<(long, long, DateTime?), LinkedFile>? _linkedFiles;
+    private LinkedFiles? _linkedFiles;
     private long _freed, _recycled;
 
     public DeletionReport Run()
@@ -138,26 +138,42 @@ internal sealed class DeletionRun(
 
     private NewEntry Expect(int index) => Expect(index, Read(index, cancel));
 
+    /// <summary>
+    /// The same from a folder's listing. That can have old details, when a file was changed through another of its names,
+    /// so the file itself is asked before it counts as changed.
+    /// </summary>
+    private NewEntry Expect(int index, Dictionary<string, NewEntry> found)
+    {
+        if (!found.Remove(tree.Name(index), out var listed))
+            return Expect(index, null as NewEntry?);
+        return Expect(index, IsAsScanned(index, listed) ? listed : Read(index, cancel));
+    }
+
     /// <summary>The entry as the scan saw it, with its file id from now. Throws when it is gone or changed.</summary>
     private NewEntry Expect(int index, NewEntry? current)
     {
         if (current is not { } now)
             throw new FileNotFoundException($"{tree.FullPath(index)} is no longer there.");
 
-        // a folder's own date changes whenever something in it is deleted
-        var modified = tree.Modified(index) is { } date ? FileTree.ToSeconds(date) : 0;
-        if ((tree.Flags(index) & Kind) != (now.Flags & Kind)
-            || (!tree.IsFolder(index) && (tree.Size(index) != now.Size || modified != now.Modified)))
+        if (!IsAsScanned(index, now))
             throw new IOException($"{tree.FullPath(index)} changed since the scan.");
-        return new NewEntry(tree.Name(index), tree.Size(index), tree.Allocated(index), modified, tree.Flags(index), now.FileId);
+        return new NewEntry(
+            tree.Name(index), tree.Size(index), tree.Allocated(index), Modified(index), tree.Flags(index), now.FileId);
     }
+
+    // a folder's own date changes whenever something in it is deleted
+    private bool IsAsScanned(int index, in NewEntry now) =>
+        (tree.Flags(index) & Kind) == (now.Flags & Kind)
+        && (tree.IsFolder(index) || (tree.Size(index), Modified(index)) == (now.Size, now.Modified));
+
+    private uint Modified(int index) => tree.Modified(index) is { } date ? FileTree.ToSeconds(date) : 0;
 
     private void CheckContent(int folder)
     {
         var found = List(folder, cancel);
         foreach (var child in Remaining(folder))
         {
-            Expect(child, found.Remove(tree.Name(child), out var now) ? now : null);
+            Expect(child, found);
         }
 
         if (found.Count > 0)
@@ -270,7 +286,7 @@ internal sealed class DeletionRun(
 
                 try
                 {
-                    DeleteForGood(child, Expect(child, found.TryGetValue(tree.Name(child), out var now) ? now : null));
+                    DeleteForGood(child, Expect(child, found));
                 }
                 catch (Exception ex) when (!IsCancel(ex))
                 {
@@ -374,16 +390,11 @@ internal sealed class DeletionRun(
         {
             if (tree.IsFolder(file))
                 continue;
-            var size = tree.Allocated(file);
-            var inBin = recycled;
-            if (tree.Has(file, EntryFlags.HardLinked | EntryFlags.HardLinkCopy))
+            var (size, inBin) = (tree.Allocated(file), recycled);
+            if (LinkedFiles.IsLinked(tree, file))
             {
-                _linkedFiles ??= FindLinkedFiles();
-                var linked = _linkedFiles[LinkKey(file)];
-                linked.NamesLeft--;
-                // a name in the Recycle Bin keeps the file alive
-                inBin = linked.Recycled |= recycled;
-                size *= linked.CountGone();
+                (var gone, inBin) = (_linkedFiles ??= new LinkedFiles(tree)).Lose(file, recycled);
+                size *= gone;
             }
 
             if (inBin)
@@ -394,50 +405,5 @@ internal sealed class DeletionRun(
 
         tree.Remove(index);
         _gone.Add(index);
-    }
-
-    /// <remarks>
-    /// The tree doesn't know which names belong together, but names of one file always share size and date.
-    /// Files that share both by chance are counted late rather than too early.
-    /// </remarks>
-    private Dictionary<(long, long, DateTime?), LinkedFile> FindLinkedFiles()
-    {
-        var all = new Dictionary<(long, long, DateTime?), LinkedFile>();
-        for (var i = 1; i < tree.Count; i++)
-        {
-            if (!tree.Has(i, EntryFlags.HardLinked | EntryFlags.HardLinkCopy))
-                continue;
-            if (!all.TryGetValue(LinkKey(i), out var linked))
-                all[LinkKey(i)] = linked = new LinkedFile();
-            if (tree.Has(i, EntryFlags.HardLinked))
-                linked.Files++;
-            if (!tree.Has(i, EntryFlags.Removed))
-                linked.NamesLeft++;
-        }
-
-        // files that were already gone before this deletion
-        foreach (var linked in all.Values)
-            linked.CountGone();
-        return all;
-    }
-
-    private (long, long, DateTime?) LinkKey(int file) => (tree.Size(file), tree.Allocated(file), tree.Modified(file));
-
-    private sealed class LinkedFile
-    {
-        public int Files;
-        public int NamesLeft;
-        public bool Recycled;
-        private int _counted;
-
-        /// <summary>Number of files that lost their last name since the previous call.</summary>
-        public int CountGone()
-        {
-            // with fewer names than files left, at least the difference must be gone
-            var gone = Math.Max(0, Files - NamesLeft);
-            var more = gone - _counted;
-            _counted = gone;
-            return more;
-        }
     }
 }
