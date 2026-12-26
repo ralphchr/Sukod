@@ -39,7 +39,8 @@ public partial class FileListView : UserControl
     {
         if (e.KeyModifiers != KeyModifiers.None)
             return;
-        if (e.Key is Key.Enter)
+        // while marking, Enter marks a row
+        if (e.Key is Key.Enter && !List.IsMarking)
             ShowSelected();
         else if (e.Key is Key.Delete)
             DeleteSelected();

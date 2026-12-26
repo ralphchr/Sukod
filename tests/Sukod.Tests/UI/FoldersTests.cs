@@ -543,7 +543,8 @@ public sealed class FoldersTests : IDisposable
         Assert.Equal((1, false), (page.SelectedCount, list.IsMarking));
 
         await HoldAsync(3);
-        Assert.Equal([1, 3], list.Selection.SelectedIndexes);
+        Assert.Equal([3], list.Selection.SelectedIndexes);
+        Tap(1);
         Tap(5);
         Tap(1);
         Assert.Equal([3, 5], list.Selection.SelectedIndexes);
@@ -568,32 +569,182 @@ public sealed class FoldersTests : IDisposable
         Press();
         Assert.NotSame(page, _shell.Page);
 
-        void Press()
+        void Press() => FoldersTests.Press(screen, PhysicalKey.Escape);
+
+        void Tap(int row) => FoldersTests.Tap(screen, list, row);
+
+        Task HoldAsync(int row) => FoldersTests.HoldAsync(screen, list, row);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Long_press_leaves_out_a_folder_that_was_only_opened(bool inPicture)
+    {
+        var page = await ScanAsync();
+        using var screen = new Screen(new MainView(_shell), 412, 915);
+        screen.Capture();
+        var list = screen.Window.GetVisualDescendants().OfType<RowList>().Single();
+        if (inPicture)
         {
-            screen.Window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            page.View = FolderView.Map;
+            await ChartAsync<TreemapView>(screen);
+            page.LookAt(page.Rows[0].Index);
+            page.View = FolderView.List;
             screen.Settle();
         }
-
-        Point Place(int row)
+        else
         {
-            var item = list.ContainerFromIndex(row)!;
-            return item.TranslatePoint(new Point(item.Bounds.Width / 2, item.Bounds.Height / 2), screen.Window)!.Value;
+            Tap(screen, list, 0);
+            Tap(screen, list, 0);
         }
 
-        void Tap(int row)
+        Assert.True(page.Rows[0].IsOpen);
+        Assert.Equal([0], list.Selection.SelectedIndexes);
+        await HoldAsync(screen, list, 3);
+        Tap(screen, list, 4);
+        // the folder around them would take everything else in it along
+        Assert.Equal([3, 4], list.Selection.SelectedIndexes);
+        Assert.Equal("Delete 2 items", page.DeleteText);
+    }
+
+    [AvaloniaFact]
+    public async Task Row_that_shows_another_entry_since_the_press_is_not_marked()
+    {
+        var page = await ScanAsync();
+        using var screen = new Screen(new MainView(_shell), 412, 915);
+        screen.Capture();
+        var list = screen.Window.GetVisualDescendants().OfType<RowList>().Single();
+        var held = false;
+        list.AddHandler(InputElement.HoldingEvent, (_, e) => held |= e.HoldingState == HoldingState.Started, handledEventsToo: true);
+
+        var place = Place(screen, list, 3);
+        var finger = screen.Window.TouchBegin(place);
+        page.Rows[3] = page.Rows[5];
+        screen.Settle();
+        await Wait.UntilAsync(() => held);
+        screen.Window.TouchEnd(finger, place);
+        screen.Settle();
+        Assert.Equal((0, false), (page.SelectedCount, list.IsMarking));
+
+        // the next press counts again
+        Tap(screen, list, 3);
+        Assert.Equal([3], list.Selection.SelectedIndexes);
+    }
+
+    [AvaloniaFact]
+    public async Task Rows_are_marked_with_the_keyboard_after_a_long_press()
+    {
+        var page = await ScanAsync();
+        using var screen = new Screen(new MainView(_shell), 412, 915);
+        screen.Capture();
+        var list = screen.Window.GetVisualDescendants().OfType<RowList>().Single();
+        await HoldAsync(screen, list, 2);
+        list.ContainerFromIndex(2)!.Focus();
+        // the first key after the finger already counts
+        Press(screen, PhysicalKey.Space);
+        Assert.Equal((0, false), (page.SelectedCount, list.IsMarking));
+
+        await HoldAsync(screen, list, 2);
+        // the way to a row marks and unmarks nothing
+        Press(screen, PhysicalKey.ArrowDown);
+        Press(screen, PhysicalKey.ArrowDown);
+        Press(screen, PhysicalKey.ArrowDown);
+        Press(screen, PhysicalKey.ArrowUp);
+        Assert.Equal([2], list.Selection.SelectedIndexes);
+        Assert.True(list.ContainerFromIndex(4)!.IsFocused);
+        Assert.Contains(":focus-visible", list.ContainerFromIndex(4)!.Classes);
+        Assert.True(page.Rows[2].CanOpen && page.Rows[4].CanOpen);
+        Press(screen, PhysicalKey.Enter);
+        Assert.Equal([2, 4], list.Selection.SelectedIndexes);
+        Assert.False(page.Rows[2].IsOpen || page.Rows[4].IsOpen);
+        Press(screen, PhysicalKey.Space);
+        Assert.Equal([2], list.Selection.SelectedIndexes);
+        Press(screen, PhysicalKey.End);
+        Assert.True(list.ContainerFromIndex(page.Rows.Count - 1)!.IsFocused);
+        Assert.Equal([2], list.Selection.SelectedIndexes);
+
+        Press(screen, PhysicalKey.Escape);
+        Press(screen, PhysicalKey.ArrowUp);
+        Assert.Equal([page.Rows.Count - 2], list.Selection.SelectedIndexes);
+    }
+
+    [AvaloniaFact]
+    public async Task Found_files_are_marked_with_the_keyboard_after_a_long_press()
+    {
+        await ScanAsync();
+        _shell.OpenSearch();
+        var page = (SearchPage)_shell.Page;
+        page.Text = "part";
+        await page.Loaded;
+        using var screen = new Screen(new MainView(_shell), 412, 915);
+        screen.Capture();
+        var list = screen.Window.GetVisualDescendants().OfType<RowList>().Single();
+        await HoldAsync(screen, list, 1);
+        list.ContainerFromIndex(1)!.Focus();
+        Press(screen, PhysicalKey.ArrowDown);
+        Press(screen, PhysicalKey.Enter);
+        Assert.Same(page, _shell.Page);
+        Assert.Equal([1, 2], list.Selection.SelectedIndexes);
+    }
+
+    private static void Press(Screen screen, PhysicalKey key)
+    {
+        screen.Window.KeyPressQwerty(key, RawInputModifiers.None);
+        screen.Settle();
+    }
+
+    private static Point Place(Screen screen, RowList list, int row)
+    {
+        var item = list.ContainerFromIndex(row)!;
+        return item.TranslatePoint(new Point(item.Bounds.Width / 2, item.Bounds.Height / 2), screen.Window)!.Value;
+    }
+
+    private static void Tap(Screen screen, RowList list, int row)
+    {
+        var place = Place(screen, list, row);
+        screen.Window.TouchEnd(screen.Window.TouchBegin(place), place);
+        screen.Settle();
+    }
+
+    private static async Task HoldAsync(Screen screen, RowList list, int row)
+    {
+        var place = Place(screen, list, row);
+        var finger = screen.Window.TouchBegin(place);
+        await Wait.UntilAsync(() => list.IsMarking && list.Selection.IsSelected(row));
+        await Task.Delay(400);
+        screen.Window.TouchEnd(finger, place);
+        screen.Settle();
+    }
+
+    [AvaloniaTheory]
+    [InlineData(FolderView.Map, 360, 640)]
+    [InlineData(FolderView.Map, 640, 360)]
+    [InlineData(FolderView.Ring, 640, 360)]
+    public async Task Arrow_keys_never_stop_under_the_fade(FolderView view, int width, int height)
+    {
+        var page = await ScanAsync();
+        page.View = view;
+        using var screen = new Screen(new MainView(_shell), width, height);
+        screen.Capture();
+        var chart = await ChartAsync<EntryChart>(screen);
+        var picture = screen.Window.GetVisualDescendants().OfType<ScrollViewer>().Single(scroll => scroll.Name == "Picture");
+        var more = screen.Window.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "More");
+        chart.Focus();
+        var stops = 0;
+        foreach (var key in Enumerable.Repeat(PhysicalKey.ArrowDown, 12).Concat(Enumerable.Repeat(PhysicalKey.ArrowRight, 12)).Concat(Enumerable.Repeat(PhysicalKey.ArrowUp, 12)))
         {
-            screen.Window.TouchEnd(screen.Window.TouchBegin(Place(row)), Place(row));
-            screen.Settle();
+            Press(screen, key);
+            var item = Assert.IsAssignableFrom<ChartItem>(screen.Window.FocusManager!.GetFocusedElement());
+            if (!more.IsVisible || Shape(item) is not { } shape || shape.Height > picture.Viewport.Height - more.Height)
+                continue;
+            stops++;
+            Assert.True(shape.Bottom <= picture.Viewport.Height - more.Height + 1, $"{item.Label} ends at {shape.Bottom} of {picture.Viewport.Height}");
         }
 
-        async Task HoldAsync(int row)
-        {
-            var finger = screen.Window.TouchBegin(Place(row));
-            await Wait.UntilAsync(() => list.IsMarking && list.Selection.IsSelected(row));
-            await Task.Delay(400);
-            screen.Window.TouchEnd(finger, Place(row));
-            screen.Settle();
-        }
+        Assert.NotEqual(0, stops);
+
+        Rect? Shape(ChartItem item) => item.TransformToVisual(picture) is { } way ? new Rect(item.Bounds.Size).TransformToAABB(way) : null;
     }
 
     /// <summary>The picture on screen, when it is ready.</summary>

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -97,6 +98,12 @@ public partial class FoldersView : UserControl
         chart.Folder = scan.Folder;
         chart.Selected = scan.Selected;
         chart.PlaceChanged += (_, _) => page.LookAt(chart.Folder, chart.Selected);
+        // or a small tile that the arrow keys reach could stay under the fade
+        chart.AddHandler(RequestBringIntoViewEvent, (_, e) =>
+        {
+            if (e.TargetObject is Control tile && tile.Classes.Contains(":focus-visible"))
+                e.TargetRect = e.TargetRect.Inflate(new Thickness(0, 0, 0, More.Height));
+        });
         chart.PropertyChanged += (_, e) =>
         {
             // the picture before this one also says that nothing is marked any more
@@ -125,7 +132,8 @@ public partial class FoldersView : UserControl
 
     private void KeyPressed(object? sender, KeyEventArgs e)
     {
-        if (List.SelectedItem is not TreeRow row || e.KeyModifiers != KeyModifiers.None)
+        // while marking, the row with the focus is not always a marked one, and Enter marks it
+        if (List.SelectedItem is not TreeRow row || e.KeyModifiers != KeyModifiers.None || (List.IsMarking && e.Key != Key.Delete))
             return;
         e.Handled = true;
         switch (e.Key)
