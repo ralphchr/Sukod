@@ -48,6 +48,7 @@ public static class Texts
         IssueReason.InUse => "In use by another program",
         IssueReason.Vanished => "Gone before it could be read",
         IssueReason.BlockedBySystem => "Kept private by Android",
+        IssueReason.LeftOut => $"Left out on purpose. {issue.Detail}",
         _ => $"Read error. {issue.Detail}",
     };
 

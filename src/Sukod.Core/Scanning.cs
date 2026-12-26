@@ -9,6 +9,8 @@ public enum IssueReason
     /// <summary>Android keeps this folder private.</summary>
     BlockedBySystem,
     ReadError,
+    /// <summary>Holds no stored files, or they are counted elsewhere in the same scan. Nothing is missing.</summary>
+    LeftOut,
 }
 
 /// <summary>Something that couldn't be read, with the reason from the system.</summary>
@@ -46,7 +48,7 @@ public sealed class ScanResult
     /// <summary>Shown as "Limited": without extra access some folders are always out of reach.</summary>
     public bool IsLimited => Mode == AccessMode.Standard;
 
-    public bool IsComplete => !Cancelled && Issues.Count == 0;
+    public bool IsComplete => !Cancelled && Issues.All(issue => issue.Reason == IssueReason.LeftOut);
 
     /// <summary>Used space of the volume that the scan didn't find, or null when that can't be told.</summary>
     public long? Unaccounted =>
