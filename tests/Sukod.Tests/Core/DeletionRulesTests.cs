@@ -73,6 +73,58 @@ public class DeletionRulesTests
     public void Android_paths_are_compared_by_folder(string root, string path, DeletionBlock expected) =>
         Assert.Equal(expected, Check(root, path, new(["/system", "/storage/emulated/0/Android"], []), EntryFlags.Folder));
 
+    [Theory]
+    [InlineData(@"C:\", @"program files\App\x.dll", true)]
+    [InlineData(@"C:\", @"Program Files 2\App\x.dll", false)]
+    [InlineData(@"C:\", @"Users\bob\APPDATA\Local\App\x.dll", true)]
+    [InlineData(@"C:\", @"Users\bob\AppData\x.dll", true)]
+    [InlineData(@"C:\", @"Users\bob\AppData2\x.dll", false)]
+    [InlineData(@"C:\", @"Users\bob\Documents\AppData\x.dll", false)]
+    [InlineData(@"C:\", @"Users\AppData\x.dll", false)]
+    [InlineData(@"C:\", @"Users\x.dll", false)]
+    [InlineData(@"C:\Users\bob", @"AppData\x.dll", true)]
+    [InlineData(@"\\?\C:\Users\bob\AppData\Roaming", "x.dll", true)]
+    [InlineData(@"D:\", @"Program Files\App\x.dll", false)]
+    [InlineData("/", "Program Files/x", false)]
+    public void Files_of_programs_are_recognised_but_can_be_deleted(string root, string path, bool expected)
+    {
+        var rules = new ProtectedPaths([], []) { ProgramFolders = [@"C:\Program Files", @"C:\Users\*\AppData"] };
+        var (tree, index) = Tree(root, path);
+
+        Assert.Equal(expected, Deletion.ProgramChecker(tree, rules)(index));
+        Assert.Equal(DeletionBlock.None, Deletion.Check(tree, index, rules));
+    }
+
+    [Fact]
+    public void One_checker_for_many_entries_says_the_same_also_after_something_was_removed()
+    {
+        var tree = new FileTree(@"C:\");
+        var first = tree.AddChildren(FileTree.Root,
+            [new("Windows", 0, 0, 0, EntryFlags.Folder), new("mixed", 0, 0, 0, EntryFlags.Folder), new("pagefile.sys", 1, 1, 0, 0), new("Users", 0, 0, 0, EntryFlags.Folder)]);
+        tree.AddChildren(first, [new("a.dll", 1, 1, 0, 0)]);
+        var inside = tree.AddChildren(first + 1, [new("phone", 1, 1, 0, EntryFlags.ViewOnly), new("closed", 0, 0, 0, EntryFlags.Folder | EntryFlags.Unreadable), new("free", 1, 1, 0, 0)]);
+        tree.AddChildren(first + 3, [new("bob", 1, 1, 0, 0)]);
+        tree.Complete();
+        var check = Deletion.Checker(tree, Windows);
+        var seen = new List<DeletionBlock>();
+
+        CheckAll();
+        tree.Remove(inside);
+        CheckAll();
+        tree.Remove(inside + 1);
+        CheckAll();
+
+        // the folder can go once nothing in it is in the way any more
+        Assert.Equal([DeletionBlock.ViewOnly, DeletionBlock.UnknownContent, DeletionBlock.None], seen);
+
+        void CheckAll()
+        {
+            for (var i = 0; i < tree.Count; i++)
+                Assert.Equal(Deletion.Check(tree, i, Windows), check(i));
+            seen.Add(check(first + 1));
+        }
+    }
+
     [Fact]
     public void The_scanned_folder_itself_stays() =>
         Assert.Equal(DeletionBlock.ScanRoot, Deletion.Check(Tree(@"D:\", "a").Tree, FileTree.Root, Windows));

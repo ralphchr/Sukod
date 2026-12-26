@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace Sukod.Core;
 
 /// <summary>Decides what must never be deleted. Names that Windows could mix up count as the same.</summary>
@@ -11,6 +13,9 @@ internal sealed class DeletionRules
     private readonly bool _isNetwork;
     private readonly string? _realRoot;
     private readonly (string Path, DeletionBlock Reason)[] _rules;
+    private readonly string[] _programs;
+    // by folder, because many files share one
+    private readonly ConcurrentDictionary<int, bool> _isProgram = [];
 
     public DeletionRules(FileTree tree, ProtectedPaths rules)
     {
@@ -30,6 +35,7 @@ internal sealed class DeletionRules
             .. rules.Files.SelectMany(BothPaths).Select(path => (path, IsMemoryFile(path) ? DeletionBlock.MemoryFile : DeletionBlock.BootFile)),
             .. rules.Folders.SelectMany(BothPaths).Select(path => (path, DeletionBlock.SystemFolder)),
         ];
+        _programs = [.. rules.ProgramFolders.SelectMany(path => path.Contains('*') ? [Canonical(path)] : BothPaths(path))];
     }
 
     public DeletionBlock Check(int index)
@@ -61,6 +67,15 @@ internal sealed class DeletionRules
         return own;
     }
 
+    /// <summary>True inside a folder where programs keep their own files.</summary>
+    public bool IsInProgramFolder(int index)
+    {
+        return _programs.Length > 0 && _isProgram.GetOrAdd(_tree.IsFolder(index) ? index : _tree.Parent(index), IsProgram);
+
+        bool IsProgram(int folder) => new[] { _tree.RootPath, _realRoot ?? _tree.RootPath }.Distinct()
+            .Select(root => Canonical(PathFrom(root, folder))).Any(path => _programs.Any(program => IsInside(path, program)));
+    }
+
     /// <summary>False when this folder, or one on the way to it, was replaced by a link since the scan.</summary>
     public bool IsInPlace(int folder)
     {
@@ -90,6 +105,18 @@ internal sealed class DeletionRules
         }
 
         return IsMemoryFile(path) ? DeletionBlock.MemoryFile : DeletionBlock.None;
+    }
+
+    /// <param name="folder">Can have a * in the place of one name.</param>
+    private bool IsInside(string path, string folder)
+    {
+        var star = folder.IndexOf('*');
+        if (star < 0)
+            return path.StartsWith(folder, StringComparison.OrdinalIgnoreCase);
+        if (!path.StartsWith(folder[..star], StringComparison.OrdinalIgnoreCase))
+            return false;
+        var end = path.IndexOf(_tree.Separator, star);
+        return end >= 0 && path.AsSpan(end).StartsWith(folder.AsSpan(star + 1), StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Windows keeps these at the top of any drive it likes, also without a rule.</summary>

@@ -107,6 +107,8 @@ public sealed class WindowsPlatformTests : IDisposable
         Assert.Contains(root + "pagefile.sys", paths.Files);
         Assert.Contains(root + "bootmgr", paths.Files);
         Assert.Contains(paths.Folders, folder => folder.EndsWith(@"\WindowsApps", StringComparison.Ordinal));
+        Assert.Equal(
+            [root + "Program Files", root + "Program Files (x86)", root + "ProgramData", root + @"Users\*\AppData"], paths.ProgramFolders);
     }
 
     [Fact]

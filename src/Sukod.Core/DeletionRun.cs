@@ -379,7 +379,7 @@ internal sealed class DeletionRun(
     }
 
     private bool IsKept(int file) =>
-        !tree.Has(file, EntryFlags.Removed) && Deletion.SelectedAround(tree, file, _items) < 0;
+        !tree.Has(file, EntryFlags.Removed | EntryFlags.ViewOnly) && Deletion.SelectedAround(tree, file, _items) < 0 && !Trash.Contains(tree, file);
 
     private ContentHash Hash(int file) =>
         ContentHash.Of(reader, tree.FullPath(file), tree.Size(file), endsOnly: false, new byte[1 << 20], null, cancel);

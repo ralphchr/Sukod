@@ -200,6 +200,13 @@ public sealed class WindowsPlatform(string? startupScanPath) : IPlatform
             files.AddRange([root + "bootmgr", root + "BOOTNXT"]);
         }
 
-        return new ProtectedPaths(folders, files);
+        return new ProtectedPaths(folders, files)
+        {
+            ProgramFolders =
+            [
+                systemDrive + "Program Files", systemDrive + "Program Files (x86)", systemDrive + "ProgramData",
+                systemDrive + @"Users\*\AppData",
+            ],
+        };
     }
 }

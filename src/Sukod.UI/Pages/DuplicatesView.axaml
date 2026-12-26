@@ -108,12 +108,12 @@
             </c:ColourField>
             <Border Name="Found" Classes="card" Padding="12">
               <DockPanel>
-                <WrapPanel DockPanel.Dock="Top" Classes="filters" ItemSpacing="8" LineSpacing="8">
+                <WrapPanel DockPanel.Dock="Top" Classes="filters waits" ItemSpacing="8" LineSpacing="8">
                   <Button Content="Keep newest" Command="{Binding KeepNewest}" ToolTip.Tip="Marks all other copies in every group" />
                   <Button Content="Keep oldest" Command="{Binding KeepOldest}" ToolTip.Tip="Marks all other copies in every group" />
                   <Button Content="Clear" Command="{Binding ClearMarks}" IsEnabled="{Binding HasMarks}" AutomationProperties.Name="Clear all marks" />
                 </WrapPanel>
-                <TextBlock DockPanel.Dock="Top" Classes="soft small wrap" Margin="12,8,12,4" Text="Apps can need their own copy of a file" />
+                <TextBlock DockPanel.Dock="Top" Classes="soft small wrap" Margin="12,8,12,4" Text="{Binding Hint}" />
                 <WrapPanel DockPanel.Dock="Bottom" Margin="0,12,0,0" ItemSpacing="8" LineSpacing="8">
                   <Button Classes="big-screen" Content="Show in folders" Command="{Binding ShowInFolders}" IsEnabled="{Binding HasSelected}" />
                   <Button Classes="small-screen round" Command="{Binding ShowInFolders}" IsEnabled="{Binding HasSelected}" AutomationProperties.Name="Show in folders" ToolTip.Tip="Show in folders">
@@ -139,7 +139,9 @@
                     </DataTemplate>
                     <DataTemplate DataType="p:CopyRow">
                       <Grid ColumnDefinitions="44,*,Auto,Auto" ColumnSpacing="8">
-                        <CheckBox Classes="mark" IsChecked="{Binding Mark}" IsEnabled="{Binding CanChange}" IsVisible="{Binding CanGo}" Focusable="False" />
+                        <Panel Classes="waits" IsVisible="{Binding CanGo}">
+                          <CheckBox Classes="mark" IsChecked="{Binding Mark}" IsEnabled="{Binding CanChange}" Focusable="False" />
+                        </Panel>
                         <c:Icon Data="{StaticResource IconLock}" IsVisible="{Binding !CanGo}" Height="48" />
                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
                           <TextBlock Classes="cut" Text="{Binding File.Name}" />
