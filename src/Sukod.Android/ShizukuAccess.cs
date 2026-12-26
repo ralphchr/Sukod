@@ -30,7 +30,8 @@ internal sealed class ShizukuAccess(Context context)
         + (State == AccessState.Granted ? "Shizuku lets Sukod read these folders."
             : ShizukuApi.PingBinder() ? "Shizuku will ask you to allow it."
             : StartPage is not null ? "Shizuku is installed but not running. Start it in its app first."
-            : "This needs the free app Shizuku, which isn't installed.");
+            : "This needs the free app Shizuku, which isn't installed.")
+        + " So far this was only tested on an emulator.";
 
     private Intent? StartPage => context.PackageManager!.GetLaunchIntentForPackage(App);
 

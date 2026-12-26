@@ -31,25 +31,25 @@ internal sealed class RootAccess(Context context)
             AccessState.Granted => "Your root app lets Sukod read them.",
             AccessState.NeedsApproval => "Your root app will ask you to allow it.",
             _ => "This phone doesn't seem to be rooted. If it is, allow Sukod in your root app first.",
-        });
+        })
+        + " So far this was only tested on an emulator, never on a rooted phone.";
 
     public async Task<AccessRequestResult> RequestAsync()
     {
+        using var giveUp = new CancellationTokenSource();
         try
         {
-            // a su without an answer keeps this task, because neither reading from it nor closing it can be interrupted
             var mounts = Task.Run(() =>
             {
                 using var session = Open();
-                return session.ReadMounts();
+                return session.ReadMounts(giveUp.Token);
             });
             await ReturnToApp.OrAsync(context, mounts);
-            if (!mounts.IsCompleted)
-                return AccessRequestResult.Declined;
+            giveUp.Cancel();
             _mounts = new MountTable(await mounts);
             return AccessRequestResult.Granted;
         }
-        catch (IOException)
+        catch (Exception e) when (e is IOException or TimeoutException or OperationCanceledException)
         {
             return AccessRequestResult.Declined;
         }

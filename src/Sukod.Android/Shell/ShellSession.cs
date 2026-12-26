@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using Sukod.Core;
@@ -13,28 +14,46 @@ namespace Sukod.Droid.Shell;
 /// "./name/mode size blocks date device number" and a line break per entry, and then "/status errors" and a zero.
 /// No name can contain a slash or a zero, so nothing in a name can be mistaken for the next field.
 /// </remarks>
-internal sealed class ShellSession(Stream requests, Stream results, IDisposable? process = null) : IDisposable
+internal sealed class ShellSession : IDisposable
 {
-    private byte[] _buffer = new byte[1 << 16];
-    private int _start, _end;
+    private readonly Stream _requests, _results;
+    private readonly IDisposable? _process;
+    private readonly TimeSpan _limit;
+    private readonly BlockingCollection<byte[]> _answers = [];
+    private byte[] _buffer = [];
+    private int _start;
 
-    public string ReadMounts() => UnixName.Decode(ReadTo(0));
+    /// <param name="limit">How long the program may say nothing before it counts as stuck.</param>
+    public ShellSession(Stream requests, Stream results, IDisposable? process = null, TimeSpan? limit = null)
+    {
+        (_requests, _results, _process, _limit) = (requests, results, process, limit ?? TimeSpan.FromMinutes(1));
+        new Thread(Receive) { IsBackground = true }.Start();
+    }
+
+    public string ReadMounts(CancellationToken cancel)
+    {
+        var mounts = UnixName.Decode(ReadTo(0, cancel));
+        return !mounts.EndsWith(RootCommand.Hidden, StringComparison.Ordinal) ? mounts
+            : throw new InvalidOperationException(
+                "Your root app starts Sukod's commands in a place where Android hides the folders of other apps, so a scan would "
+                + "miss them. If your root app has a setting for the mount namespace, set it to global.");
+    }
 
     /// <summary>Returns what went wrong, or an empty text.</summary>
     /// <param name="folder">A full path without a zero, which would count as the end of one question.</param>
     public string List(string folder, List<NewEntry> entries, CancellationToken cancel)
     {
-        requests.Write([.. UnixName.Encode(folder), 0]);
-        requests.Flush();
+        _requests.Write([.. UnixName.Encode(folder), 0]);
+        _requests.Flush();
 
-        while (ReadTo((byte)'/').Length > 0)
+        while (ReadTo((byte)'/', cancel).Length > 0)
         {
             cancel.ThrowIfCancellationRequested();
-            var name = UnixName.Decode(ReadTo((byte)'/'));
-            entries.Add(Parse(name, Encoding.ASCII.GetString(ReadTo((byte)'\n')).Split(' ')));
+            var name = UnixName.Decode(ReadTo((byte)'/', cancel));
+            entries.Add(Parse(name, Encoding.ASCII.GetString(ReadTo((byte)'\n', cancel)).Split(' ')));
         }
 
-        var end = UnixName.Decode(ReadTo(0));
+        var end = UnixName.Decode(ReadTo(0, cancel));
         var split = end.IndexOf(' ');
         return end[(split + 1)..] is { Length: > 0 } errors ? errors
             : end[..split] == "0" ? "" : $"The listing failed with status {end[..split]}.";
@@ -53,13 +72,35 @@ internal sealed class ShellSession(Stream requests, Stream results, IDisposable?
         return entry with { Flags = entry.Flags | EntryFlags.ViewOnly };
     }
 
-    /// <summary>The bytes before the next separator, valid until the next call.</summary>
-    private ReadOnlySpan<byte> ReadTo(byte separator)
+    /// <summary>
+    /// Nothing can interrupt a read from a program that is stuck, and closing the pipe would wait for that read too. So
+    /// only this thread reads and closes it.
+    /// </summary>
+    private void Receive()
+    {
+        var piece = new byte[1 << 16];
+        try
+        {
+            while (_results.Read(piece) is > 0 and var count)
+                _answers.Add(piece[..count]);
+        }
+        catch (IOException)
+        {
+            // the same as an end
+        }
+
+        _answers.CompleteAdding();
+        _results.Dispose();
+        _process?.Dispose();
+    }
+
+    /// <summary>The bytes before the next separator.</summary>
+    private ReadOnlySpan<byte> ReadTo(byte separator, CancellationToken cancel)
     {
         var searched = 0;
         while (true)
         {
-            var at = _buffer.AsSpan(_start + searched, _end - _start - searched).IndexOfAny(separator, (byte)0);
+            var at = _buffer.AsSpan(_start + searched).IndexOfAny(separator, (byte)0);
             if (at >= 0)
             {
                 var found = _buffer.AsSpan(_start, searched + at);
@@ -69,36 +110,25 @@ internal sealed class ShellSession(Stream requests, Stream results, IDisposable?
                 return found;
             }
 
-            searched = _end - _start;
-            if (_start > 0)
-            {
-                _buffer.AsSpan(_start, searched).CopyTo(_buffer);
-                (_start, _end) = (0, searched);
-            }
-            else if (_end == _buffer.Length)
-            {
-                Array.Resize(ref _buffer, _buffer.Length * 2);
-            }
-
-            var read = results.Read(_buffer, _end, _buffer.Length - _end);
-            if (read == 0)
-                throw new IOException("The process with extra access has stopped.");
-            _end += read;
+            searched = _buffer.Length - _start;
+            if (!_answers.TryTake(out var piece, (int)_limit.TotalMilliseconds, cancel))
+                throw _answers.IsCompleted ? new IOException("The process with extra access has stopped.")
+                    : new TimeoutException($"The process with extra access gave no answer for {_limit.TotalSeconds:0} seconds.");
+            _buffer = [.. _buffer.AsSpan(_start), .. piece];
+            _start = 0;
         }
     }
 
+    /// <summary>The program ends when no more questions can come.</summary>
     public void Dispose()
     {
         try
         {
-            requests.Dispose();
+            _requests.Dispose();
         }
         catch (IOException)
         {
             // the other side is gone already
         }
-
-        results.Dispose();
-        process?.Dispose();
     }
 }
