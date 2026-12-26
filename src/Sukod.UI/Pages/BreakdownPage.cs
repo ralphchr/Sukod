@@ -43,7 +43,8 @@ public sealed class BreakdownPage : Page
         new("Types", FieldTone.Violet, "Largest type", (tree, folder) => TreeQueries.ByCategory(tree, EntryFilter.Everything, folder), rows => rows.FirstOrDefault(),
             (search, folder, group) => search.Start(folder, kind: SearchPage.Kinds.Single(choice => choice.Name == group))),
         new("Extensions", FieldTone.Blue, "Largest extension", (tree, folder) => TreeQueries.ByExtension(tree, EntryFilter.Everything, folder), rows => rows.FirstOrDefault(),
-            (search, folder, group) => search.Start(folder, "*" + group)),
+            // a file that is only called ".config" has no extension
+            (search, folder, group) => search.Start(folder, group == SearchPage.NoExtension.Name ? "" : "?*" + group, group == SearchPage.NoExtension.Name ? SearchPage.NoExtension : null)),
         new("Age", FieldTone.Ember, "Not changed for a long time", (tree, folder) => TreeQueries.ByAge(tree, EntryFilter.Everything, DateTime.UtcNow, folder), rows => rows.FirstOrDefault(row => row.Label == "Older than 2 years"),
             (search, folder, group) => search.Start(folder, date: SearchPage.Dates.Single(choice => choice.Name == group))),
         new("Size", FieldTone.Teal, "In very large files", (tree, folder) => TreeQueries.BySize(tree, EntryFilter.Everything, folder), rows => rows.FirstOrDefault(),
@@ -89,8 +90,7 @@ public sealed class BreakdownPage : Page
         }
     }
 
-    // shortcut: no filter finds files without an extension, needs a way to ask the engine for the extension of a name
-    public bool CanShowFiles => _group is { Name: not "No extension" };
+    public bool CanShowFiles => _group is not null;
 
     public FileList Files { get; }
 

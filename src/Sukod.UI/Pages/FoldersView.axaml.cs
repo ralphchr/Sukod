@@ -30,6 +30,13 @@ public partial class FoldersView : UserControl
         };
         Delete.Click += (_, _) => DeleteSelected();
         Up.Click += (_, _) => _chart?.Back();
+        Picture.KeyDown += (_, e) =>
+        {
+            if (e is not { Key: Key.Delete, KeyModifiers: KeyModifiers.None } || !Page.CanDelete)
+                return;
+            DeleteSelected();
+            e.Handled = true;
+        };
         Picture.SizeChanged += (_, e) => SizeMap(e.NewSize.Height);
     }
 
@@ -73,14 +80,22 @@ public partial class FoldersView : UserControl
         _chart = chart;
         Picture.Content = chart;
         SizeMap(Picture.Bounds.Height);
+        var page = Page;
+        page.Marked = null;
         if (chart is null)
             return;
-        var scan = Page.Scan;
+        var scan = page.Scan;
         chart.Tree = scan.Tree;
         chart.IsIncomplete = scan.IsIncomplete;
         chart.Folder = scan.Folder;
         chart.Selected = scan.Selected;
-        chart.PlaceChanged += (_, _) => Page.LookAt(chart.Folder, chart.Selected);
+        chart.PlaceChanged += (_, _) => page.LookAt(chart.Folder, chart.Selected);
+        chart.PropertyChanged += (_, e) =>
+        {
+            // the picture before this one also says that nothing is marked any more
+            if (e.Property == EntryChart.MarkedProperty && chart == _chart)
+                page.Marked = chart.Marked;
+        };
     }
 
     /// <summary>Fills the page, but never gets too low to read. The ring knows its height itself.</summary>
@@ -146,5 +161,6 @@ public partial class FoldersView : UserControl
             Dispatcher.UIThread.Post(() => List.ContainerFromIndex(index)?.Focus(NavigationMethod.Directional), DispatcherPriority.Loaded);
     }
 
-    private void DeleteSelected() => _ = Page.DeleteAsync(List.Selection.SelectedItems.OfType<TreeRow>().ToArray());
+    private void DeleteSelected() =>
+        _ = Page.IsList ? Page.DeleteAsync(List.Selection.SelectedItems.OfType<TreeRow>().ToArray()) : Page.DeleteMarkedAsync();
 }

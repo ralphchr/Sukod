@@ -81,6 +81,35 @@ public sealed class SearchTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Every_extension_finds_exactly_its_own_files()
+    {
+        var tree = new FileTree(@"S:\");
+        string[] names = ["app.config", "WEB.CONFIG", ".config", "README", "notes.", "1. a title", "a.config.txt", "photo.jpg"];
+        tree.AddChildren(FileTree.Root, [.. names.Select(name => new NewEntry(name, 10, 10, 1, EntryFlags.None)), new NewEntry("folder", 0, 0, 1, EntryFlags.Folder)]);
+        tree.Complete();
+        _shell.Use(SamplePlatform.Scan(tree));
+        var page = (BreakdownPage)_shell.Tabs[3].Page;
+        page.View = page.Views.Single(view => view.Name == "Extensions");
+        page.Shown();
+        await page.Loaded;
+
+        var found = new Dictionary<string, string[]>();
+        foreach (var row in page.Rows)
+        {
+            page.Group = row;
+            page.ShowFiles();
+            await _shell.Search!.Loaded;
+            found[row.Name] = [.. _shell.Search.Files.Rows.Select(file => file.Name).Order(StringComparer.Ordinal)];
+        }
+
+        Assert.Equal(4, found.Count);
+        Assert.Equal(["WEB.CONFIG", "app.config"], found[".config"]);
+        Assert.Equal([".config", "1. a title", "README", "notes."], found["No extension"]);
+        Assert.Equal(["a.config.txt"], found[".txt"]);
+        Assert.Equal(["photo.jpg"], found[".jpg"]);
+    }
+
+    [AvaloniaFact]
     public async Task Filters_add_up_and_are_named_in_the_result()
     {
         var search = await ScanAsync();

@@ -269,7 +269,7 @@ public sealed class FoldersTests : IDisposable
 
         page.View = FolderView.Map;
         var map = await ChartAsync<TreemapView>(screen);
-        Assert.Equal((FileTree.Root, videos, false, false), (map.Folder, map.Selected, page.CanGoUp, page.CanDelete));
+        Assert.Equal((FileTree.Root, videos, false, true), (map.Folder, map.Selected, page.CanGoUp, page.CanDelete));
         Assert.False(list.IsEffectivelyVisible);
         // Enter opens the marked folder
         map.GetVisualDescendants().OfType<ChartItem>().Single(item => !item.IsGroup && item.Index == videos).Focus();
@@ -354,8 +354,9 @@ public sealed class FoldersTests : IDisposable
         page.View = FolderView.List;
         page.View = view;
         await Check("-inside");
-        Assert.Equal(width == 360, screen.Window.GetVisualDescendants().OfType<TextBlock>().Any(text => text.IsEffectivelyVisible && text.Text == page.Marked));
-        Assert.StartsWith("Videos part 1, ", page.Marked);
+        Assert.StartsWith("Marked: Videos part 1, ", page.MarkedText);
+        Assert.Contains(screen.Window.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible && text.Text == page.MarkedText);
+        Assert.Equal(("Delete 1 item", "Delete 1"), (page.DeleteText, page.ShortDeleteText));
 
         async Task Check(string place)
         {
