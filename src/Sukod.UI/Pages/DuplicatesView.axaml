@@ -34,6 +34,8 @@
     <Style Selector=".narrow Panel#Fill"><Setter Property="MinHeight" Value="600" /></Style>
     <!-- a phone has little room above the list -->
     <Style Selector=".narrow WrapPanel.filters Button"><Setter Property="Padding" Value="12,0" /></Style>
+    <Style Selector="TextBlock#Hint"><Setter Property="Margin" Value="12,8,12,4" /></Style>
+    <Style Selector=".narrow TextBlock#Hint"><Setter Property="Margin" Value="12,4,12,2" /></Style>
     <Style Selector="DockPanel#Heading"><Setter Property="Margin" Value="0,0,0,24" /></Style>
     <Style Selector=".narrow DockPanel#Heading"><Setter Property="Margin" Value="0,0,0,12" /></Style>
     <Style Selector="Border#Missing"><Setter Property="Margin" Value="0,0,0,16" /></Style>
@@ -113,7 +115,6 @@
                   <Button Content="Keep oldest" Command="{Binding KeepOldest}" ToolTip.Tip="Marks all other copies in every group" />
                   <Button Content="Clear" Command="{Binding ClearMarks}" IsEnabled="{Binding HasMarks}" AutomationProperties.Name="Clear all marks" />
                 </WrapPanel>
-                <TextBlock DockPanel.Dock="Top" Classes="soft small wrap" Margin="12,8,12,4" Text="{Binding Hint}" />
                 <WrapPanel DockPanel.Dock="Bottom" Margin="0,12,0,0" ItemSpacing="8" LineSpacing="8">
                   <Button Classes="big-screen" Content="Show in folders" Command="{Binding ShowInFolders}" IsEnabled="{Binding HasSelected}" />
                   <Button Classes="small-screen round" Command="{Binding ShowInFolders}" IsEnabled="{Binding HasSelected}" AutomationProperties.Name="Show in folders" ToolTip.Tip="Show in folders">
@@ -128,6 +129,8 @@
                     </Button>
                   </Panel>
                 </WrapPanel>
+                <!-- after the buttons: when its height changes, those measured after it keep their old width -->
+                <TextBlock Name="Hint" DockPanel.Dock="Top" Classes="soft small wrap" Text="{Binding Hint}" />
                 <ListBox Name="Copies" Classes="rows" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" AutomationProperties.Name="Duplicates">
                   <ListBox.DataTemplates>
                     <DataTemplate DataType="p:CopyGroup">

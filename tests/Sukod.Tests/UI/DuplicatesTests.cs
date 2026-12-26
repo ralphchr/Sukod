@@ -582,6 +582,8 @@ public sealed class DuplicatesTests : IDisposable
         Capture("marked");
         Assert.EndsWith("1 copy in a program folder was not marked.", page.Hint);
         screen.CheckFits("bar", "filters");
+        var delete = view.GetVisualDescendants().OfType<Button>().Single(button => button.IsEffectivelyVisible && button.Command is not null && button.Content is StackPanel);
+        Assert.Equal(delete.DesiredSize.Width, delete.Bounds.Width, 1.0);
         // a group's title and at least one file
         Assert.True(list.Bounds.Height > 100, $"The list is only {list.Bounds.Height} high.");
         var scroll = view.GetVisualDescendants().OfType<ScrollViewer>().Single(scroll => scroll.Name == "Results");
