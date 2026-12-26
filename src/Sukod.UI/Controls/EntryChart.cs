@@ -38,6 +38,8 @@ public abstract class EntryChart : Panel
     // kept for as long as it is right, because with a filter it takes a pass through the whole tree
     private Task<FolderContent>? _content;
     private CancellationTokenSource? _cancelContent;
+    // what the picture on screen was made from
+    private FolderContent? _shown;
     private ChartItem? _pointed;
     private string _summary = "";
     // the summary has more to say than the total
@@ -148,6 +150,9 @@ public abstract class EntryChart : Panel
     /// <summary>Runs in the background. The result puts everything on screen.</summary>
     protected abstract Action Prepare(FileTree tree, FolderContent content, int folder, Size area, CancellationToken cancel);
 
+    /// <summary>Takes all entries off the screen.</summary>
+    protected abstract void Clear();
+
     /// <summary>The entry an arrow key leads to, or null at the edge.</summary>
     protected abstract ChartItem? Next(ChartItem from, Key arrow);
 
@@ -212,8 +217,24 @@ public abstract class EntryChart : Panel
         }
         else if (change.Property == SelectedProperty)
         {
+            // a new picture finds out whether it can stay marked, after the page also had time to change the folder
+            if (!_isStale && Selected is { } marked && _shown?.SizeOf(Folder, marked) is null)
+                Update();
             Tell();
         }
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        ShowAgain();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        _cancel?.Cancel();
+        ForgetContent();
     }
 
     protected override void OnGotFocus(FocusChangedEventArgs e)
@@ -337,41 +358,54 @@ public abstract class EntryChart : Panel
     private async Task UpdateAsync()
     {
         _cancel?.Cancel();
-        // the first layout asks again
-        if (Tree is not { } tree || Area.Width == 0)
+        // the first layout asks again, and so does coming back to the page
+        if (Tree is not { } tree || Area.Width == 0 || !this.IsAttachedToVisualTree())
             return;
         var cancel = _cancel = new CancellationTokenSource();
         var (folder, filter, area, isIncomplete) = (Folder, Filter, Area.Size, IsIncomplete ?? (_ => true));
-        // asked here first, so that whatever the answers need is ready before another thread asks
-        var isPartial = isIncomplete(folder);
-        if (_content is null)
-        {
-            var stop = _cancelContent = new CancellationTokenSource();
-            _content = Task.Run(() => new FolderContent(tree, filter, isIncomplete, stop.Token), stop.Token);
-        }
-
-        var content = _content;
+        var hadFocus = false;
         try
         {
-            var show = await Task.Run(async () => Prepare(tree, await content, folder, area, cancel.Token), cancel.Token);
+            // asked here first, so that whatever the answers need is ready before another thread asks
+            var isPartial = isIncomplete(folder);
+            if (_content is null)
+            {
+                var stop = _cancelContent = new CancellationTokenSource();
+                _content = Task.Run(() => new FolderContent(tree, filter, isIncomplete, stop.Token), stop.Token);
+            }
+
+            var preparing = _content;
+            var show = await Task.Run(async () => Prepare(tree, await preparing, folder, area, cancel.Token), cancel.Token);
             if (cancel.IsCancellationRequested)
                 return;
-            var hadFocus = IsKeyboardFocusWithin;
-            _pointed = null;
-            IsPartial = isPartial;
+            hadFocus = IsKeyboardFocusWithin;
+            (_pointed, _shown, IsPartial) = (null, await preparing, isPartial);
             show();
-            _isStale = false;
-            InvalidateArrange();
             (_summary, _isNews) = Summary(tree, folder);
-            AutomationProperties.SetName(this, _summary);
-            Tell();
-            // the entry that had the focus is gone
-            if (hadFocus)
-                (Items.FirstOrDefault(item => !item.IsGroup && item.Index == Selected) ?? (Control)this).Focus(NavigationMethod.Directional);
         }
-        catch (OperationCanceledException)
+        catch (Exception e)
         {
+            if (cancel.IsCancellationRequested)
+                return;
+            hadFocus |= IsKeyboardFocusWithin;
+            ForgetContent();
+            Clear();
+            (_pointed, _shown, _summary, _isNews) = (null, null, Texts.LoadFailed(e), true);
         }
+
+        _isStale = false;
+        InvalidateArrange();
+        AutomationProperties.SetName(this, _summary);
+        // it could be deleted without anybody seeing which one it is
+        var isMarkGone = Selected is { } marked && _shown?.SizeOf(folder, marked) is null;
+        if (isMarkGone)
+            SetCurrentValue(SelectedProperty, null);
+        Tell();
+        // the entry that had the focus is gone
+        if (hadFocus)
+            (Items.FirstOrDefault(item => !item.IsGroup && item.Index == Selected) ?? (Control)this).Focus(NavigationMethod.Directional);
+        if (isMarkGone)
+            PlaceChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private (string Text, bool IsNews) Summary(FileTree tree, int folder)
@@ -402,9 +436,15 @@ public abstract class EntryChart : Panel
     private void Tell()
     {
         var item = _pointed ?? Items.FirstOrDefault(IsMarked);
-        _details.Text = item is not null && !_isStale ? item.Description : ShowsTotal && !_isNews ? "" : _summary;
+        _details.Text = item is not null && !_isStale ? item.Description : MarkInGroup() ?? (ShowsTotal && !_isNews ? "" : _summary);
         MarksChanged();
     }
+
+    /// <summary>Names a marked entry that has no place of its own in the picture.</summary>
+    private string? MarkInGroup() =>
+        !_isStale && Selected is { } marked && _shown?.SizeOf(Folder, marked) is { } size && Items.FirstOrDefault(item => item.IsGroup) is { } group
+            ? $"Marked: {Tree!.Name(marked)}, {ChartItem.TextOf(size, IsIncomplete?.Invoke(marked) ?? true)}, in the group \"{group.Label}\""
+            : null;
 
     private sealed class Peer(EntryChart owner) : ControlAutomationPeer(owner)
     {
@@ -444,7 +484,7 @@ public abstract class ChartItem : Decorator
     /// <summary>The size is only the least it can be.</summary>
     public bool IsIncomplete { get; }
 
-    public string SizeText => IsIncomplete && Size == 0 ? "unknown size" : Texts.Size(Size, IsIncomplete);
+    public string SizeText => TextOf(Size, IsIncomplete);
 
     /// <summary>Empty where nothing is known.</summary>
     public string ShareText => IsIncomplete && Size == 0 ? "" : Texts.Percent(Share);
@@ -478,6 +518,8 @@ public abstract class ChartItem : Decorator
 
     /// <summary>What a group is called. Its entries are not always small, only smaller than the ones beside it.</summary>
     protected static string Others(int count) => count == 1 ? "1 other item" : $"{Texts.Number(count)} other items";
+
+    internal static string TextOf(long size, bool isIncomplete) => isIncomplete && size == 0 ? "unknown size" : Texts.Size(size, isIncomplete);
 
     internal bool IsMarked => _chart.IsMarked(this);
 
