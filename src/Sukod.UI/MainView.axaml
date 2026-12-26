@@ -19,10 +19,10 @@
     <!-- rows that several pages show -->
     <DataTemplate DataType="p:ShareRow">
       <Grid ColumnDefinitions="*,Auto,52" RowDefinitions="Auto,Auto,Auto">
-        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,8,0">
-          <TextBlock Text="{Binding Name}" />
-          <TextBlock Classes="big-screen soft small" Text="{Binding Details}" VerticalAlignment="Center" />
-        </StackPanel>
+        <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="Left" Margin="0,0,8,0">
+          <TextBlock Classes="cut" Text="{Binding Name}" />
+          <TextBlock Grid.Column="1" Classes="big-screen soft small" Text="{Binding Details}" VerticalAlignment="Center" Margin="8,0,0,0" />
+        </Grid>
         <TextBlock Grid.Column="1" Classes="big-screen strong" Text="{Binding SizeText}" />
         <TextBlock Grid.Column="1" Classes="small-screen strong" Text="{Binding Number}" HorizontalAlignment="Right" />
         <TextBlock Grid.Column="2" Classes="soft" Text="{Binding ShareText}" TextAlignment="Right" />

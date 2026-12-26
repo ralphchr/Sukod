@@ -62,6 +62,9 @@ public sealed class BreakdownPage : Page
     /// <summary>False while the numbers are added up. Nothing of the view or folder before is shown then.</summary>
     public bool IsLoaded { get; private set; }
 
+    /// <summary>What is shown instead of the numbers until they are loaded.</summary>
+    public string Status { get; private set; } = "";
+
     public bool ShowsFiles => _view.Rows is null;
 
     public bool ShowsGroups => !ShowsFiles;
@@ -110,23 +113,41 @@ public sealed class BreakdownPage : Page
     {
         _isStale = false;
         if (clear)
-        {
-            IsLoaded = false;
-            Rows = [];
-            Files.Rows = [];
-        }
-
-        Changed("");
+            Clear(Texts.Loading);
+        else
+            Changed("");
         Loaded = LoadAsync(_view, _folder);
+    }
+
+    private void Clear(string status)
+    {
+        IsLoaded = false;
+        Status = status;
+        Rows = [];
+        Files.Rows = [];
+        Changed("");
     }
 
     private async Task LoadAsync(BreakdownView view, int folder)
     {
         var load = ++_loads;
         var (tree, total) = (_scan.Tree, Total);
-        var (rows, files) = await Task.Run(() => (
-            view.Rows?.Invoke(tree, folder) ?? [],
-            view.Rows is null ? TreeQueries.Largest(tree, LargestCount, new EntryFilter { Exclude = EntryFlags.HardLinkCopy }, folder) : []));
+        IReadOnlyList<BreakdownRow> rows;
+        int[] files;
+        try
+        {
+            (rows, files) = await Task.Run(() => (
+                view.Rows?.Invoke(tree, folder) ?? [],
+                view.Rows is null ? TreeQueries.Largest(tree, LargestCount, new EntryFilter { Exclude = EntryFlags.HardLinkCopy }, folder) : []));
+        }
+        catch (Exception e)
+        {
+            // nothing else would notice it, and the page would wait for ever
+            if (load == _loads)
+                Clear(Texts.LoadFailed(e));
+            return;
+        }
+
         // something else was chosen meanwhile
         if (load != _loads)
             return;
