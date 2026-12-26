@@ -125,8 +125,7 @@ public sealed class DeleteFlowTests : IDisposable
         deleting = page.DeleteAsync([music]);
         await AgreeAsync();
         second = await QuestionAsync();
-        while (!second.IsUnlocked)
-            await Task.Delay(20);
+        await Wait.UntilAsync(() => second.IsUnlocked);
         screen.Settle();
         Click(AreaOf(danger).Center);
         await deleting;
@@ -156,8 +155,7 @@ public sealed class DeleteFlowTests : IDisposable
         _gate.Reset();
         var deleting = page.DeleteAsync([music]);
         await AgreeAsync();
-        while (_shell.Work is not { Text: "Deleting 1 item" })
-            await Task.Delay(10);
+        await Wait.UntilAsync(() => _shell.Work is { Text: "Deleting 1 item" });
 
         _shell.Notice = null;
         foreach (var start in new[] { () => page.DeleteAsync([games]), overview.ScanAgain, overview.Save, _shell.Start.Saved[0].Open })
@@ -197,15 +195,137 @@ public sealed class DeleteFlowTests : IDisposable
         _gate.Reset();
         var deleting = page.DeleteAsync([Row(page, "Music"), Row(page, "Games")]);
         await AgreeAsync();
-        while (_shell.Work is not { Text: "Deleting 2 items" })
-            await Task.Delay(10);
+        await Wait.UntilAsync(() => _shell.Work is { Text: "Deleting 2 items" });
 
-        _shell.Work.Stop();
+        _shell.Work!.Stop();
         await deleting;
 
         Assert.StartsWith("Stopped. 0 items deleted.", _shell.Notice!.Text);
         Assert.True(_shell.IsFree);
         Assert.Contains(page.Rows, row => row.Name == "Music");
+    }
+
+    [AvaloniaFact]
+    public async Task Window_waits_for_the_running_item_before_it_closes()
+    {
+        var page = await ScanAsync();
+        using var recycling = new ManualResetEventSlim();
+        _platform.Files.Recycling = recycling;
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        var closed = false;
+        screen.Window.Closed += (_, _) => closed = true;
+        var deleting = page.DeleteAsync([Row(page, "Music"), Row(page, "Games")]);
+        await AgreeAsync();
+        await Wait.UntilAsync(() => _shell.Work is { Text: "Deleting 2 items" } && _platform.Files.IsRecycling);
+
+        screen.Window.Close();
+        screen.Window.Close();
+        await Task.Delay(100);
+        Assert.False(closed);
+        Assert.StartsWith("Stopping, then Sukod closes. ", _shell.Work!.Text);
+
+        recycling.Set();
+        await deleting;
+        await Wait.UntilAsync(() => closed);
+        // the item that was running is complete, the next one was never touched
+        Assert.DoesNotContain(page.Rows, row => row.Name == "Music");
+        Assert.Contains(page.Rows, row => row.Name == "Games");
+        Assert.StartsWith("Stopped. 1 item deleted.", _shell.Notice!.Text);
+    }
+
+    [AvaloniaFact]
+    public async Task Window_closes_at_once_while_a_question_is_open()
+    {
+        var page = await ScanAsync();
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        var closed = false;
+        screen.Window.Closed += (_, _) => closed = true;
+        var deleting = page.DeleteAsync([Row(page, "Music")]);
+        await QuestionAsync();
+
+        screen.Window.Close();
+        await deleting;
+        await Wait.UntilAsync(() => closed);
+        Assert.Contains(page.Rows, row => row.Name == "Music");
+    }
+
+    [AvaloniaFact]
+    public async Task Second_close_leaves_a_step_behind_that_never_ends()
+    {
+        var page = await ScanAsync();
+        using var recycling = new ManualResetEventSlim();
+        _platform.Files.Recycling = recycling;
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        var closed = false;
+        screen.Window.Closed += (_, _) => closed = true;
+        var deleting = page.DeleteAsync([Row(page, "Music")]);
+        await AgreeAsync();
+        await Wait.UntilAsync(() => _platform.Files.IsRecycling);
+
+        screen.Window.Close();
+        Assert.False(closed);
+        Assert.Contains("After 5 seconds you can close it again to end at once, but that may cut off the item in progress.", _shell.Work!.Text);
+        await Task.Delay(Shell.CloseAnyway + TimeSpan.FromMilliseconds(50));
+        Assert.False(closed);
+        screen.Window.Close();
+        Assert.True(closed);
+
+        recycling.Set();
+        await deleting;
+    }
+
+    [AvaloniaFact]
+    public async Task Closing_during_a_save_leaves_no_half_file()
+    {
+        await ScanAsync();
+        var target = Path.Combine(_platform.DataFolder, "export.csv");
+        using var writing = new ManualResetEventSlim();
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        var closed = false;
+        screen.Window.Closed += (_, _) => closed = true;
+        var work = new Work("Exporting the scan") { FitsWithScan = true };
+        var saving = _shell.RunAsync(work, () => Task.Run(() => WholeFile.WriteAsync(target, async output =>
+        {
+            await output.WriteAsync(new byte[1000]);
+            writing.Wait(TimeSpan.FromSeconds(30));
+            work.Token.ThrowIfCancellationRequested();
+        })), "This couldn't be written.");
+        await Wait.UntilAsync(() => Directory.EnumerateFiles(_platform.DataFolder, "export.csv*").Any());
+
+        screen.Window.Close();
+        await Task.Delay(100);
+        Assert.False(closed);
+        writing.Set();
+        await saving;
+        await Wait.UntilAsync(() => closed);
+        Assert.Empty(Directory.EnumerateFiles(_platform.DataFolder, "export.csv*"));
+    }
+
+    [AvaloniaFact]
+    public async Task Waiting_question_never_opens_once_the_window_is_closing()
+    {
+        var page = await ScanAsync();
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        var closed = false;
+        screen.Window.Closed += (_, _) => closed = true;
+        var open = new Dialog("Remove this saved scan?", "", "Remove");
+        var asking = _shell.AskAsync(open);
+        var deleting = page.DeleteAsync([Row(page, "Music")]);
+        await Wait.UntilAsync(() => _shell.Work is { Text: "Waiting for your answer" });
+        Assert.Same(open, _shell.Dialog);
+
+        screen.Window.Close();
+        await Wait.UntilAsync(() => deleting.IsCompleted);
+        Assert.False(await asking);
+        await Wait.UntilAsync(() => closed);
+        Assert.Null(_shell.Dialog);
+        Assert.Contains(page.Rows, row => row.Name == "Music");
+
+        // and the next question isn't blocked by the one that was left out
+        asking = _shell.AskAsync(open = new Dialog("Remove this saved scan?", "", "Remove"));
+        Assert.Same(open, _shell.Dialog);
+        open.No();
+        await asking;
     }
 
     [AvaloniaFact]
@@ -218,21 +338,33 @@ public sealed class DeleteFlowTests : IDisposable
 
         var deleting = page.DeleteAsync([music]);
         Assert.Equal("Checking 1 item", _shell.Work!.Text);
-        _shell.Work.Stop();
+        _shell.Work!.Stop();
         await deleting;
         Assert.True(_shell.IsFree);
         Assert.Null(_shell.Dialog);
+
+        // the reason for waiting goes away together with what it was about
+        deleting = page.DeleteAsync([music]);
+        await page.DeleteAsync([music]);
+        Assert.StartsWith("Checking 1 item. ", _shell.Notice!.Text);
+        _shell.Work!.Stop();
+        await deleting;
+        Assert.Null(_shell.Notice);
 
         deleting = page.DeleteAsync([music]);
         var other = new Dialog("Remove this saved scan?", "", "Remove");
         var asking = _shell.AskAsync(other);
         checking.Set();
-        while (_shell.Work is not { Text: "Waiting for your answer" })
-            await Task.Delay(10);
+        await Wait.UntilAsync(() => _shell.Work is { Text: "Waiting for your answer" });
         Assert.Same(other, _shell.Dialog);
         other.Yes();
         Assert.True(await asking);
-        Assert.Equal("Delete", (await QuestionAsync()).Confirm);
+        var question = await QuestionAsync();
+        Assert.Equal(("Delete", false), (question.Confirm, question.IsDangerous));
+        // it opened where the other one just was
+        Assert.False(question.IsUnlocked);
+        question.Yes();
+        Assert.False(question.Answer.IsCompleted);
         _shell.Back();
         await deleting;
         Assert.Contains(music, page.Rows);
@@ -358,8 +490,7 @@ public sealed class DeleteFlowTests : IDisposable
         {
             var question = await QuestionAsync();
             Assert.Equal(name == "question-for-good", question.IsDangerous);
-            while (!question.IsUnlocked)
-                await Task.Delay(20);
+            await Wait.UntilAsync(() => question.IsUnlocked);
             screen.Capture($"{name}-{width}");
             screen.CheckFits("answers");
             var details = screen.Window.GetVisualDescendants().OfType<ScrollViewer>().Single(scroll => scroll.Name == "Details");
@@ -394,21 +525,14 @@ public sealed class DeleteFlowTests : IDisposable
     /// <summary>Waits for the next question that is still open.</summary>
     private async Task<Dialog> QuestionAsync()
     {
-        var clock = Stopwatch.StartNew();
-        while (_shell.Dialog is not { Answer.IsCompleted: false })
-        {
-            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), $"No question. {_shell.Notice?.Text}");
-            await Task.Delay(10);
-        }
-
-        return _shell.Dialog;
+        await Wait.UntilAsync(() => _shell.Dialog is { Answer.IsCompleted: false });
+        return _shell.Dialog!;
     }
 
     private async Task AgreeAsync()
     {
         var question = await QuestionAsync();
-        while (!question.IsUnlocked)
-            await Task.Delay(20);
+        await Wait.UntilAsync(() => question.IsUnlocked);
         question.Yes();
     }
 }

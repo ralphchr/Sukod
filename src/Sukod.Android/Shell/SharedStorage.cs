@@ -14,7 +14,13 @@ internal static partial class SharedStorage
     /// <summary>True for everything that needs "All files access" to be seen in full.</summary>
     public static bool Contains(string path) => Shared().IsMatch(path);
 
+    /// <summary>True for memory cards and USB drives, which Android only mounts with FAT or exFAT.</summary>
+    public static bool IsOnCard(string path) => Card().IsMatch(path);
+
     private const string Folders = @"^/(sdcard|storage/(emulated/[0-9]+|self/primary|[^/]+))/Android/(data|obb)";
+
+    [GeneratedRegex(@"^/storage/(?!emulated/|self/)[^/]+/", RegexOptions.IgnoreCase)]
+    private static partial Regex Card();
 
     [GeneratedRegex(Folders + @"/?\z", RegexOptions.IgnoreCase)]
     private static partial Regex Private();

@@ -1,4 +1,6 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -32,8 +34,93 @@ public sealed class BreakdownTests : IDisposable
             Assert.Equal(1, page.Rows.Sum(row => row.Share), 3);
             Assert.Equal(page.Rows.Single(row => row.Name == page.HighlightName).Size, page.HighlightSize);
         }
+    }
 
+    [AvaloniaFact]
+    public async Task Partial_numbers_say_at_least_everywhere()
+    {
+        // two folders of the drive are closed, so what is in them can belong to any group
+        var page = await ScanAsync();
+        Assert.True(page.IsIncomplete);
         Assert.StartsWith("At least ", page.Summary);
+        Assert.All(page.Rows, row => Assert.StartsWith("at least ", row.SizeText));
+        var overview = (OverviewPage)_shell.Tabs[1].Page;
+        Assert.All(overview.Types.Concat(overview.Attributes), row => Assert.StartsWith("at least ", row.SizeText));
+        Assert.Equal($"at least {Texts.Files(Tree.FileCount(FileTree.Root))} in {Texts.Folders(Tree.FolderCount(FileTree.Root))}", overview.CountText);
+        Assert.StartsWith("at least ", overview.OnDiskText);
+        _shell.Show(overview);
+        using (var screen = new Screen(new MainView(_shell), 1280, 1600))
+        {
+            screen.Capture();
+            foreach (var title in new[] { "Total found", "Hidden and system" })
+            {
+                var card = screen.Window.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == title).GetVisualParent()!;
+                Assert.Contains(card.GetVisualDescendants().OfType<TextBlock>(), text => text is { Text: "at least", IsEffectivelyVisible: true });
+            }
+        }
+
+        _shell.Scan!.LookAt(IndexOf("Videos"));
+        page.Shown();
+        await page.Loaded;
+        Assert.False(page.IsIncomplete);
+        Assert.Equal(ByteSize.Format(Tree.Size(IndexOf("Videos"))), Assert.Single(page.Rows).SizeText);
+    }
+
+    [AvaloniaFact]
+    public async Task Failed_load_says_so_and_the_next_one_works()
+    {
+        var page = await ScanAsync();
+        page.View = page.Views[0] with { Rows = (_, _) => throw new InvalidOperationException("Out of luck.") };
+        Assert.Equal((false, "Adding up the files"), (page.IsLoaded, page.Status));
+        await page.Loaded;
+        Assert.Equal((false, "The files couldn't be added up. Out of luck.", 0), (page.IsLoaded, page.Status, page.Rows.Count));
+        page.View = page.Views[1];
+        await page.Loaded;
+        Assert.True(page.IsLoaded);
+        Assert.NotEmpty(page.Rows);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(360, false)]
+    [InlineData(360, true)]
+    [InlineData(1280, false)]
+    public async Task Long_names_are_shortened_before_they_reach_the_size(int width, bool dark)
+    {
+        const string name = "Family pictures and videos from the summer holidays, sorted by year";
+        var tree = new FileTree(@"S:\");
+        var first = tree.AddChildren(FileTree.Root, [new NewEntry(name, 0, 0, 1, EntryFlags.Folder), new NewEntry("Closed", 0, 0, 1, EntryFlags.Folder)]);
+        tree.AddChildren(first, [new NewEntry("a.mp4", 700L << 30, 700L << 30, 1, EntryFlags.None)]);
+        tree.AddChildren(first + 1, [new NewEntry("Inside", 0, 0, 1, EntryFlags.Folder | EntryFlags.Unreadable)]);
+        tree.Complete();
+        _shell.Use(new OpenScan(new ScanResult
+        {
+            Tree = tree, Mode = AccessMode.Full, Issues = [], HasSizeOnDisk = true, FoundOnDisk = 0,
+            StartedAt = DateTimeOffset.Now, Duration = TimeSpan.Zero,
+        }, name));
+        var overview = (OverviewPage)_shell.Tabs[1].Page;
+        await overview.Loaded;
+        using var screen = new Screen(new MainView(_shell), width, 800, dark);
+        screen.Capture();
+        screen.Window.GetVisualDescendants().OfType<ScrollViewer>().First().ScrollToEnd();
+        var shot = $"long-name-{width}{(dark ? "-dark" : "")}";
+        screen.Capture(shot);
+        var row = screen.Window.GetVisualDescendants().OfType<ContentPresenter>().First(item => item.Content is ShareRow { Name: name });
+        var texts = row.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible).ToList();
+        var size = texts.Single(text => text.Text!.EndsWith("GB"));
+        Assert.Equal("700.0 GB", size.Text);
+        Assert.True(Right(texts.Single(text => text.Text == name)) < Left(size));
+        Assert.Equal(width == 360, texts.Single(text => text.Text == name).TextLayout.TextLines[0].HasCollapsed);
+
+        // the button next to a long title stays on the screen as well
+        _shell.Scan!.LookAt(first);
+        _shell.Show(_shell.Tabs[3].Page);
+        screen.Capture(shot + "-breakdown");
+        var button = screen.Window.GetVisualDescendants().OfType<Button>().Single(button => button.Content is "Show everything");
+        Assert.True(Right(button) <= width - 16);
+
+        double Left(Control control) => control.TranslatePoint(default, screen.Window)!.Value.X;
+
+        double Right(Control control) => Left(control) + control.Bounds.Width;
     }
 
     [AvaloniaFact]
@@ -49,41 +136,84 @@ public sealed class BreakdownTests : IDisposable
         Assert.Equal("Protected", Assert.Single(page.Files.Rows[0].Badges).Text);
         Assert.Equal(sizes.Sum(), page.HighlightSize);
 
-        var video = page.Files.Rows.First(row => row.Name.StartsWith("Videos"));
-        page.Files.SelectedCount = 1;
-        var deleting = page.Files.DeleteAsync([video]);
-        while (_shell.Dialog is null)
-            await Task.Delay(10);
-        _shell.Dialog.Yes();
-        await deleting;
-        await page.Loaded;
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        screen.Capture();
+        // once with the button, once with the key
+        foreach (var useKey in new[] { false, true })
+        {
+            var list = screen.Window.GetVisualDescendants().OfType<ListBox>().Single(list => list.IsEffectivelyVisible);
+            var video = page.Files.Rows.First(row => row.Name.StartsWith("Videos"));
+            list.SelectedItem = video;
+            screen.Settle();
+            var row = list.ContainerFromItem(video)!;
+            row.Focus();
+            screen.Window.KeyPressQwerty(PhysicalKey.Delete, RawInputModifiers.Shift);
+            Assert.Equal(1, page.Files.SelectedCount);
+            // takes the mark away and sets it again, but never opens the folder
+            screen.Window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.Control);
+            Assert.Equal(0, page.Files.SelectedCount);
+            screen.Window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.Control);
+            Assert.Equal(1, page.Files.SelectedCount);
+            Assert.True(_shell.IsFree);
+            Assert.Same(page, _shell.Page);
 
-        Assert.DoesNotContain(page.Files.Rows, row => row.Index == video.Index);
-        Assert.Equal((1000, 0), (page.Files.Rows.Count, page.Files.SelectedCount));
+            if (useKey)
+            {
+                screen.Window.KeyPressQwerty(PhysicalKey.Delete, RawInputModifiers.None);
+            }
+            else
+            {
+                var button = screen.Window.GetVisualDescendants().OfType<Button>().Single(button => button is { Name: "Delete", IsEffectivelyVisible: true });
+                Click(screen, button.TranslatePoint(new Point(20, 20), screen.Window)!.Value);
+            }
+
+            await Wait.UntilAsync(() => _shell.Dialog is { IsUnlocked: true });
+            Assert.Contains($"{Tree.FullPath(video.Index)}\nGoes to the Recycle Bin", _shell.Dialog!.Items);
+            _shell.Dialog!.Yes();
+            await Wait.UntilAsync(() => _shell.IsFree);
+            await page.Loaded;
+            screen.Settle();
+
+            Assert.DoesNotContain(page.Files.Rows, other => other.Index == video.Index);
+            Assert.Equal((1000, 0), (page.Files.Rows.Count, page.Files.SelectedCount));
+        }
     }
 
     [AvaloniaFact]
     public async Task Page_follows_the_folder_and_the_last_choice_wins()
     {
         var page = await ScanAsync();
-        var videos = Tree.Children(FileTree.Root).First;
-        while (Tree.Name(videos) != "Videos")
-            videos++;
-
         _shell.Show(_shell.Tabs[1].Page);
-        _shell.Scan!.LookAt(videos);
+        _shell.Scan!.LookAt(IndexOf("Videos"));
         _shell.Show(page);
         await page.Loaded;
         Assert.Equal(("Videos", @"S:\Videos", true), (page.Title, page.Path, page.IsInsideFolder));
         Assert.Equal("Videos", Assert.Single(page.Rows).Name);
 
-        // both loads run at once, and the slower first one must not replace the second
-        page.View = page.Views[1];
+        // the first load ends last, and must not replace the second
+        using var gate = new ManualResetEventSlim();
+        page.View = page.Views[2] with
+        {
+            Rows = (tree, folder) =>
+            {
+                gate.Wait(TimeSpan.FromSeconds(30));
+                return [new BreakdownRow("Late", 1, 1, 1)];
+            },
+        };
+        // nothing of the view before stays next to the new title
+        Assert.Equal((false, 0), (page.IsLoaded, page.Rows.Count));
         var first = page.Loaded;
+        page.View = page.Views[1];
+        await page.Loaded;
+        gate.Set();
+        await first;
+        Assert.True(page.IsLoaded);
+        Assert.Contains(page.Rows, row => row.Name == ".mp4");
+        Assert.DoesNotContain(page.Rows, row => row.Name == "Late");
+
         page.ShowEverything();
-        await Task.WhenAll(first, page.Loaded);
-        Assert.False(page.IsInsideFolder);
-        Assert.Equal(Tree.Size(FileTree.Root), page.Rows.Sum(row => row.Size));
+        Assert.Equal((false, 0, false), (page.IsLoaded, page.Rows.Count, page.IsInsideFolder));
+        await page.Loaded;
         Assert.Contains(page.Rows, row => row.Name == ".flac");
     }
 
@@ -112,6 +242,41 @@ public sealed class BreakdownTests : IDisposable
         screen.Settle();
         Assert.False(page.Files.HasSelection);
     }
+
+    [AvaloniaFact]
+    public async Task Double_click_counts_on_a_row_but_not_on_the_scroll_bar()
+    {
+        var page = await ScanAsync();
+        page.View = page.Views[^1];
+        await page.Loaded;
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        screen.Capture();
+        var list = screen.Window.GetVisualDescendants().OfType<ListBox>().Single(list => list.IsEffectivelyVisible);
+        list.SelectedIndex = 2;
+
+        DoubleClick(list.TranslatePoint(new Point(list.Bounds.Width - 3, list.Bounds.Height - 30), screen.Window)!.Value);
+        Assert.Same(page, _shell.Page);
+        Assert.Equal(1, page.Files.SelectedCount);
+
+        DoubleClick(list.ContainerFromIndex(list.GetVisualDescendants().OfType<ListBoxItem>().Select(list.IndexFromContainer).Order().ElementAt(3))!
+            .TranslatePoint(new Point(200, 10), screen.Window)!.Value);
+        Assert.IsType<FoldersPage>(_shell.Page);
+
+        void DoubleClick(Point at)
+        {
+            Click(screen, at);
+            Click(screen, at);
+            screen.Settle();
+        }
+    }
+
+    private static void Click(Screen screen, Point at)
+    {
+        screen.Window.MouseDown(at, MouseButton.Left);
+        screen.Window.MouseUp(at, MouseButton.Left);
+    }
+
+    private int IndexOf(string name) => Enumerable.Range(1, Tree.Children(FileTree.Root).Count).Single(index => Tree.Name(index) == name);
 
     private async Task<BreakdownPage> ScanAsync()
     {

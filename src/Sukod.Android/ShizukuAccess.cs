@@ -25,6 +25,13 @@ internal sealed class ShizukuAccess(Context context)
         : StartPage is null ? AccessState.Unavailable
         : AccessState.NeedsApproval;
 
+    public string Explanation =>
+        "Also finds what other apps keep in Android/data and Android/obb. You can look at it, but not delete it. "
+        + (State == AccessState.Granted ? "Shizuku lets Sukod read these folders."
+            : ShizukuApi.PingBinder() ? "Shizuku will ask you to allow it."
+            : StartPage is not null ? "Shizuku is installed but not running. Start it in its app first."
+            : "This needs the free app Shizuku, which isn't installed.");
+
     private Intent? StartPage => context.PackageManager!.GetLaunchIntentForPackage(App);
 
     public async Task<AccessRequestResult> RequestAsync()

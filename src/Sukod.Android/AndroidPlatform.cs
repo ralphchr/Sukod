@@ -6,12 +6,18 @@ using Android.OS;
 using Android.OS.Storage;
 using Android.Provider;
 using Sukod.Core;
+using Sukod.Droid.Shell;
 using Environment = Android.OS.Environment;
 
 namespace Sukod.Droid;
 
 public sealed class AndroidPlatform(Context context) : IPlatform
 {
+    private const string WholeDevice = "/";
+
+    private readonly ShizukuAccess _shizuku = new(context);
+    private readonly RootAccess _root = new();
+
     public string? StartupScanPath => null;
 
     public IFileRemover Remover { get; } = new AndroidRemover();
@@ -35,12 +41,20 @@ public sealed class AndroidPlatform(Context context) : IPlatform
                 "Finds everything in shared storage and on SD cards. Android keeps the private files of other apps closed.")
             : new(AccessMode.Standard, "All files access", AccessState.NeedsApproval,
                 "Without this permission Android hides most files, so Sukod can't scan. Turn it on in the system settings."),
+        new(AccessMode.Shizuku, "Shizuku", _shizuku.State, _shizuku.Explanation, Experimental: true),
+        new(AccessMode.Root, "Root", _root.State, _root.Explanation, Experimental: true),
     ];
 
-    public Task<AccessRequestResult> RequestAccessAsync(AccessMode mode, string? scanPath) => Task.FromResult(
-        mode != AccessMode.Standard ? AccessRequestResult.Declined
-        : Environment.IsExternalStorageManager ? AccessRequestResult.Granted
-        : OpenSettings(Settings.ActionManageAppAllFilesAccessPermission, Settings.ActionManageAllFilesAccessPermission));
+    public Task<AccessRequestResult> RequestAccessAsync(AccessMode mode, string? scanPath) => mode switch
+    {
+        AccessMode.Shizuku => _shizuku.RequestAsync(),
+        AccessMode.Root => _root.RequestAsync(),
+        AccessMode.Standard => Task.FromResult(
+            Environment.IsExternalStorageManager
+                ? AccessRequestResult.Granted
+                : OpenSettings(Settings.ActionManageAppAllFilesAccessPermission, Settings.ActionManageAllFilesAccessPermission)),
+        _ => Task.FromResult(AccessRequestResult.Declined),
+    };
 
     public Task<AccessRequestResult> RequestAppUsageAsync() => Task.FromResult(
         AppUsageState == AccessState.Granted
@@ -52,6 +66,9 @@ public sealed class AndroidPlatform(Context context) : IPlatform
         var storage = (StorageManager)context.GetSystemService(Context.StorageService)!;
         return
         [
+            .. mode == AccessMode.Root && _root.State == AccessState.Granted
+                ? (ScanLocation[])[new(WholeDevice, "Whole device", LocationKind.Device, GetUsage(WholeDevice))]
+                : [],
             .. from volume in storage.StorageVolumes
                let path = volume.Directory?.Path
                where path is not null && volume.State is Environment.MediaMounted or Environment.MediaMountedReadOnly
@@ -63,6 +80,8 @@ public sealed class AndroidPlatform(Context context) : IPlatform
 
     public DriveUsage? GetUsage(string path)
     {
+        if (path == WholeDevice)
+            return _root.GetUsage();
         var storage = (StorageManager)context.GetSystemService(Context.StorageService)!;
         if (!storage.StorageVolumes.Any(volume => volume.Directory?.Path == path.TrimEnd('/')))
             return null;
@@ -77,8 +96,18 @@ public sealed class AndroidPlatform(Context context) : IPlatform
         }
     }
 
-    public IFileLister CreateLister(AccessMode mode) =>
-        mode == AccessMode.Standard ? new AndroidLister() : throw new InvalidOperationException("This access was not granted.");
+    public IFileLister CreateLister(AccessMode mode)
+    {
+        // without this permission, Shizuku and root see more of shared storage than the app does
+        var own = Environment.IsExternalStorageManager ? new AndroidLister() : null;
+        return mode switch
+        {
+            AccessMode.Standard => new AndroidLister(),
+            AccessMode.Shizuku => new ShellLister(_shizuku.Open, own),
+            AccessMode.Root => new ShellLister(_root.Open, own),
+            _ => throw new InvalidOperationException("Android has no such access."),
+        };
+    }
 
     public Task<AppUsageList> GetAppUsageAsync(CancellationToken cancel) => Task.Run(() =>
     {
@@ -87,7 +116,7 @@ public sealed class AndroidPlatform(Context context) : IPlatform
         var packages = context.PackageManager!;
         var stats = (StorageStatsManager)context.GetSystemService(Context.StorageStatsService)!;
         var apps = new List<AppUsage>();
-        var missing = 0;
+        var missing = new List<AppIssue>();
         foreach (var app in packages.GetInstalledApplications(PackageInfoFlags.MatchAll))
         {
             cancel.ThrowIfCancellationRequested();
@@ -102,10 +131,10 @@ public sealed class AndroidPlatform(Context context) : IPlatform
             {
                 // removed in the meantime
             }
-            catch (Exception)
+            catch (Exception e)
             {
                 // one app must not cost the user the whole list
-                missing++;
+                missing.Add(new AppIssue(app.PackageName!, e.Message));
             }
         }
 

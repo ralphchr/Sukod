@@ -19,12 +19,14 @@ internal static class ExportWriters
         Row(
             tree.RootPath, "Scan", Number(tree.Size(FileTree.Root)), OnDisk(FileTree.Root), Date(scan.StartedAt.UtcDateTime), "",
             $"Access: {scan.Mode}. Limited: {YesNo(scan.IsLimited)}. Stopped early: {YesNo(scan.Cancelled)}. Unreadable items: {Number(scan.Issues.Count)}.");
+        var incomplete = tree.FindIncomplete();
         foreach (var (index, path) in Entries(tree, cancel))
         {
             var flags = tree.Flags(index) & ~EntryFlags.Folder;
             Row(
                 path, TypeOf(tree, index), tree.HasUnknownSize(index) ? "" : Number(tree.Size(index)), OnDisk(index), Date(tree.Modified(index)),
-                flags == EntryFlags.None ? "" : flags.ToString(), "");
+                flags == EntryFlags.None ? "" : flags.ToString(),
+                tree.IsFolder(index) && incomplete[index] ? "At least, not everything inside could be read" : "");
         }
 
         foreach (var issue in scan.Issues)
@@ -85,6 +87,7 @@ internal static class ExportWriters
         }
 
         writer.WriteEndArray();
+        var incomplete = tree.FindIncomplete();
         writer.WriteStartArray("entries");
         foreach (var (index, path) in Entries(tree, cancel))
         {
@@ -98,6 +101,8 @@ internal static class ExportWriters
                     writer.WriteNumber("sizeOnDisk", tree.Allocated(index));
             }
 
+            if (tree.IsFolder(index) && incomplete[index])
+                writer.WriteBoolean("incomplete", true);
             if (tree.Modified(index) is { } modified)
                 writer.WriteString("modified", Date(modified));
             var flags = tree.Flags(index) & ~EntryFlags.Folder;

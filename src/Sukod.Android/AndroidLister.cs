@@ -11,6 +11,14 @@ public sealed unsafe partial class AndroidLister : IFileLister
 {
     public bool ReportsSizeOnDisk => true;
 
+    /// <summary>
+    /// The exact names in the folder that Read looked at last. Walking through 20,000 files takes a third of a second,
+    /// and a deletion reads every file alone.
+    /// </summary>
+    private static KeptNames? _kept;
+
+    private sealed record KeptNames(string Folder, HashSet<string> Names, long At);
+
     /// <summary>Without this permission Android leaves files out of shared folders and gives no sign of it.</summary>
     private readonly bool _seesAllFiles = Android.OS.Environment.IsExternalStorageManager;
 
@@ -34,13 +42,31 @@ public sealed unsafe partial class AndroidLister : IFileLister
         ArgumentException.ThrowIfNullOrEmpty(name);
         if (WhyIncomplete(folder) is { } hidden)
             throw new UnauthorizedAccessException(hidden);
+        // Shared storage ignores letter case, so the names decide which file is meant. Within these two seconds, a file
+        // that was replaced by one with another letter case is taken for the old one. Whoever deletes it still compares
+        // size and date with the scan, so only a file that looks the same in both can be deleted under its new name.
+        if (_kept is { } kept && kept.Folder == folder && Environment.TickCount64 - kept.At <= 2000
+            && kept.Names.Contains(name) && ReadFresh(folder, name) is { } entry)
+            return entry;
+
         var found = new List<NewEntry>();
         var issues = new List<ScanIssue>();
-        Query(folder, PathBytes(name), found, issues, cancel);
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        Query(folder, (name, names), found, issues, cancel);
+        _kept = new KeptNames(folder, names, Environment.TickCount64);
         // a listed file that can't be read is unknown, whatever the error says, and not gone
         if (issues.Count > 0)
             throw new IOException(issues[0].Detail);
         return found.Count > 0 ? found[0] : null;
+    }
+
+    internal static void ForgetNames() => _kept = null;
+
+    /// <summary>Null when anything is wrong, and then the whole folder tells what.</summary>
+    private static NewEntry? ReadFresh(string folder, string name)
+    {
+        fixed (byte* path = PathBytes($"{folder.TrimEnd('/')}/{name}"))
+            return TryGetStatus(AT_FDCWD, path, out var status, fresh: true) ? ToEntry(name, status) : null;
     }
 
     private string? WhyIncomplete(string folder) =>
@@ -48,9 +74,9 @@ public sealed unsafe partial class AndroidLister : IFileLister
         : !_seesAllFiles && SharedStorage.Contains(folder) ? "Android hides files here until \"All files access\" is turned on."
         : null;
 
-    /// <param name="only">The exact name of the one entry to read, ending in a zero, or null for all.</param>
+    /// <param name="only">The exact name of the one entry to read, and a set that gets all names. Null reads everything.</param>
     private static void Query(
-        string folder, byte[]? only, List<NewEntry> entries, List<ScanIssue> issues, CancellationToken cancel)
+        string folder, (string Name, HashSet<string> All)? only, List<NewEntry> entries, List<ScanIssue> issues, CancellationToken cancel)
     {
         cancel.ThrowIfCancellationRequested();
         nint directory;
@@ -74,13 +100,12 @@ public sealed unsafe partial class AndroidLister : IFileLister
                 }
 
                 var bytes = MemoryMarshal.CreateReadOnlySpanFromNullTerminated(item + NameAt);
-                if (only is not null && !bytes.SequenceEqual(only.AsSpan(0, only.Length - 1)))
-                    continue;
                 var name = UnixName.Decode(bytes);
-                if (name is not ("." or ".."))
+                if (name is "." or "..")
+                    continue;
+                only?.All.Add(name);
+                if (only is null || only.Value.Name == name)
                     entries.Add(Read(directory, item, name, folder, issues));
-                if (only is not null)
-                    return;
             }
         }
         finally

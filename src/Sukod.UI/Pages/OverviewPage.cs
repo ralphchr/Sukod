@@ -13,6 +13,9 @@ public sealed record ShareRow(string Name, string Details, long Size, double Sha
 
     public string SizeText => Texts.Size(Size, IsIncomplete);
 
+    /// <summary>For narrow screens, where "at least" is on the next line.</summary>
+    public string Number => ByteSize.Format(Size);
+
     /// <summary>What a screen reader says.</summary>
     public string Label => $"{Name}, {Details}, {SizeText}, {ShareText}";
 }
@@ -48,12 +51,15 @@ public sealed class OverviewPage : Page
 
     public long Total => _scan.Tree.Size(FileTree.Root);
 
+    /// <summary>Something has an unknown size, so every number is only the least it can be.</summary>
+    public bool IsIncomplete => _scan.IsIncomplete(FileTree.Root);
+
     public string CountText =>
-        $"{Texts.Files(_scan.Tree.FileCount(FileTree.Root))} in {Texts.Folders(_scan.Tree.FolderCount(FileTree.Root))}";
+        $"{(IsIncomplete ? "at least " : "")}{Texts.Files(_scan.Tree.FileCount(FileTree.Root))} in {Texts.Folders(_scan.Tree.FolderCount(FileTree.Root))}";
 
     public bool HasSizeOnDisk => _scan.Result.HasSizeOnDisk;
 
-    public string OnDiskText => $"{ByteSize.Format(_scan.Tree.Allocated(FileTree.Root))} on disk";
+    public string OnDiskText => $"{Texts.Size(_scan.Tree.Allocated(FileTree.Root), IsIncomplete)} on disk";
 
     public bool HasUsage => _scan.Result.Usage is not null;
 
@@ -65,6 +71,9 @@ public sealed class OverviewPage : Page
 
     /// <summary>False while the numbers below are being added up.</summary>
     public bool IsLoaded => _isLoaded;
+
+    /// <summary>What is shown instead of the numbers until they are loaded.</summary>
+    public string Status { get; private set; } = Texts.Loading;
 
     public long HiddenSize => _hiddenSize;
 
@@ -148,16 +157,30 @@ public sealed class OverviewPage : Page
     private async Task LoadCoreAsync()
     {
         var tree = _scan.Tree;
-        var (types, attributes, plain, folders) = await Task.Run(() => (
-            TreeQueries.ByCategory(tree, EntryFilter.Everything),
-            TreeQueries.ByAttribute(tree),
-            TreeQueries.ByCategory(tree, new EntryFilter { Exclude = EntryFlags.Hidden | EntryFlags.System }),
-            TreeQueries.ChildrenBySize(tree, FileTree.Root).Where(tree.IsFolder).Take(Rows).ToArray()));
+        IReadOnlyList<BreakdownRow> types, attributes, plain;
+        int[] folders;
+        try
+        {
+            (types, attributes, plain, folders) = await Task.Run(() => (
+                TreeQueries.ByCategory(tree, EntryFilter.Everything),
+                TreeQueries.ByAttribute(tree),
+                TreeQueries.ByCategory(tree, new EntryFilter { Exclude = EntryFlags.Hidden | EntryFlags.System }),
+                TreeQueries.ChildrenBySize(tree, FileTree.Root).Where(tree.IsFolder).Take(Rows).ToArray()));
+        }
+        catch (Exception e)
+        {
+            (_isLoaded, Status, Attributes, Types, LargestFolders) = (false, Texts.LoadFailed(e), [], [], []);
+            Changed("");
+            return;
+        }
 
         _hiddenSize = Total - plain.Sum(row => row.Size);
         _hiddenFiles = tree.FileCount(FileTree.Root) - plain.Sum(row => row.Files);
-        Attributes = attributes.Where(row => row.Files > 0).Select(row => Row(row.Label, Texts.Items(row.Files), row.Size)).ToList();
-        Types = types.Select(row => Row(row.Label, Texts.Files(row.Files), row.Size)).ToList();
+        // what couldn't be read can belong to any of these
+        var isIncomplete = IsIncomplete;
+        Attributes = attributes.Where(row => row.Files > 0)
+            .Select(row => Row(row.Label, Texts.Items(row.Files), row.Size) with { IsIncomplete = isIncomplete }).ToList();
+        Types = types.Select(row => Row(row.Label, Texts.Files(row.Files), row.Size) with { IsIncomplete = isIncomplete }).ToList();
         LargestFolders = folders.Select(index => Row(tree.Name(index), Texts.Files(tree.FileCount(index)), tree.Size(index)) with { IsIncomplete = _scan.IsIncomplete(index) }).ToList();
         _isLoaded = true;
         Changed("");

@@ -150,8 +150,15 @@ public sealed class SampleDrive : IFileLister, IFileRemover
         return HasRecycleBin && FitsInBin?.Invoke(path) != false;
     }
 
+    /// <summary>Holds an item halfway into the bin.</summary>
+    public ManualResetEventSlim? Recycling { get; set; }
+
+    public bool IsRecycling { get; private set; }
+
     public void Recycle(string path)
     {
+        IsRecycling = true;
+        Recycling?.Wait(TimeSpan.FromSeconds(30));
         Assert.True(HasRecycleBin && FitsInBin?.Invoke(path) != false);
         TakeOut(path);
         foreach (var inside in _folders.Keys.Where(folder => folder == path || folder.StartsWith(path + '\\')).ToArray())

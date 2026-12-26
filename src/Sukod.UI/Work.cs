@@ -4,6 +4,7 @@ namespace Sukod.UI;
 public sealed class Work(string text, string stopText = "Cancel") : Observable
 {
     private readonly CancellationTokenSource _stop = new();
+    private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private string _text = text;
 
     public string Text
@@ -24,10 +25,17 @@ public sealed class Work(string text, string stopText = "Cancel") : Observable
 
     public bool IsStopping => _stop.IsCancellationRequested;
 
-    public void Stop()
+    /// <summary>Completes when nothing of it runs any more.</summary>
+    public Task Ended => _ended.Task;
+
+    public void Stop() => Stop("Stopping");
+
+    public void Stop(string text)
     {
         _stop.Cancel();
-        Text = "Stopping";
+        Text = text;
         Changed(nameof(IsStopping));
     }
+
+    internal void End() => _ended.SetResult();
 }

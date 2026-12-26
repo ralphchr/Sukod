@@ -211,7 +211,7 @@
     <Setter Property="CornerRadius" Value="{StaticResource PillRadius}" />
     <Setter Property="Padding" Value="4" />
   </Style>
-  <Style Selector=".narrow Border.segments TabStripItem"><Setter Property="Padding" Value="11,0" /></Style>
+  <Style Selector=".narrow Border.segments TabStripItem"><Setter Property="Padding" Value="8,0" /><Setter Property="MinWidth" Value="44" /></Style>
 
   <!-- parts of a row that only fit on one kind of screen -->
   <Style Selector=":is(Control).small-screen"><Setter Property="IsVisible" Value="False" /></Style>
