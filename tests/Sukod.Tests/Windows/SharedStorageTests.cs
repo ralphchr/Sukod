@@ -26,4 +26,13 @@ public class SharedStorageTests
     [InlineData("/data/user/0", false)]
     public void Shared_storage_is_recognized(string path, bool isShared) =>
         Assert.Equal(isShared, SharedStorage.Contains(path));
+
+    [Theory]
+    [InlineData("/storage/1234-ABCD/x", true)]
+    [InlineData("/storage/emulated/0/x", false)]
+    [InlineData("/storage/self/primary/x", false)]
+    [InlineData("/sdcard/x", false)]
+    [InlineData("/data/storage/1234-ABCD/x", false)]
+    public void Memory_cards_are_told_apart_from_internal_storage(string path, bool isOnCard) =>
+        Assert.Equal(isOnCard, SharedStorage.IsOnCard(path));
 }
