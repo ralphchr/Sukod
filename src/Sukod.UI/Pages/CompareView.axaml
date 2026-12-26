@@ -11,57 +11,62 @@
     <Style Selector="Button#NotCompared"><Setter Property="DockPanel.Dock" Value="Right" /><Setter Property="Margin" Value="12,0,0,0" /></Style>
     <Style Selector=".narrow Button#NotCompared"><Setter Property="DockPanel.Dock" Value="Bottom" /><Setter Property="Margin" Value="0,12,0,0" /></Style>
   </UserControl.Styles>
-  <DockPanel Classes="body">
-    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,24">
-      <Button Classes="round" Margin="0,0,16,0" Command="{Binding Shell.Back}" AutomationProperties.Name="Back" ToolTip.Tip="Back">
-        <c:Icon Data="{StaticResource IconBack}" />
-      </Button>
-      <StackPanel>
-        <TextBlock Classes="heading cut" Text="{Binding Title}" />
-        <TextBlock Classes="soft cut" Text="{Binding Place}" />
-      </StackPanel>
-    </DockPanel>
-    <Border DockPanel.Dock="Top" Classes="strip" Margin="0,0,0,16">
-      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16" RowDefinitions="Auto,Auto,Auto">
-        <TextBlock Classes="soft" Text="Before" />
-        <TextBlock Grid.Column="1" Classes="wrap" Text="{Binding Older}" />
-        <TextBlock Grid.Row="1" Classes="soft" Text="After" />
-        <TextBlock Grid.Row="1" Grid.Column="1" Classes="wrap" Text="{Binding Newer}" />
-        <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Classes="strong wrap" Text="{Binding DifferenceText}" Margin="0,8,0,0" />
-      </Grid>
-    </Border>
-    <Border DockPanel.Dock="Top" Classes="strip warning" Margin="0,0,0,16" IsVisible="{Binding HasNotCompared}">
-      <DockPanel>
-        <Button Name="NotCompared" Content="Show the list" Command="{Binding ShowNotCompared}" />
-        <c:Icon Data="{StaticResource IconWarning}" />
-        <TextBlock Classes="wrap" Text="{Binding NotComparedText}" VerticalAlignment="Center" />
+  <!-- everything scrolls together, because the texts alone can fill a small screen -->
+  <ScrollViewer>
+    <StackPanel Classes="body" Spacing="16">
+      <DockPanel Margin="0,0,0,8">
+        <Button Classes="round" Margin="0,0,16,0" Command="{Binding Shell.Back}" AutomationProperties.Name="Back" ToolTip.Tip="Back">
+          <c:Icon Data="{StaticResource IconBack}" />
+        </Button>
+        <StackPanel>
+          <TextBlock Classes="heading cut" Text="{Binding Title}" />
+          <TextBlock Classes="soft cut" Text="{Binding Place}" />
+        </StackPanel>
       </DockPanel>
-    </Border>
-    <Border DockPanel.Dock="Top" Classes="strip warning" Margin="0,0,0,16" IsVisible="{Binding HasOtherAccess}">
-      <DockPanel>
-        <c:Icon Data="{StaticResource IconWarning}" />
-        <TextBlock Classes="wrap" Text="The two scans had different access, so some changes can come from that." VerticalAlignment="Center" />
-      </DockPanel>
-    </Border>
-    <TextBlock DockPanel.Dock="Top" Classes="strong" Margin="0,0,0,16" Text="{Binding Summary}" />
-    <Border Classes="card" Padding="12" IsVisible="{Binding HasChanges}">
-      <ListBox Classes="rows" ItemsSource="{Binding Rows}" AutomationProperties.Name="Changes">
-        <ListBox.ItemTemplate>
-          <DataTemplate DataType="p:ChangeRow">
-            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-              <c:Icon Data="{Binding Icon, Converter={x:Static c:Icon.FromKey}}" />
-              <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                <TextBlock Classes="cut" Text="{Binding Name}" />
-                <TextBlock Classes="soft small" Text="{Binding Folder}" TextTrimming="PathSegmentEllipsis" />
-              </StackPanel>
-              <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                <TextBlock Classes="strong" Text="{Binding SizeText}" TextAlignment="Right" />
-                <TextBlock Classes="soft small" Text="{Binding KindText}" TextAlignment="Right" />
-              </StackPanel>
-            </Grid>
-          </DataTemplate>
-        </ListBox.ItemTemplate>
-      </ListBox>
-    </Border>
-  </DockPanel>
+      <Border Classes="strip">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16" RowDefinitions="Auto,Auto,Auto">
+          <TextBlock Classes="soft" Text="Before" />
+          <TextBlock Grid.Column="1" Classes="wrap" Text="{Binding Older}" />
+          <TextBlock Grid.Row="1" Classes="soft" Text="After" />
+          <TextBlock Grid.Row="1" Grid.Column="1" Classes="wrap" Text="{Binding Newer}" />
+          <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Classes="strong wrap" Text="{Binding DifferenceText}" Margin="0,8,0,0" />
+        </Grid>
+      </Border>
+      <Border Classes="strip warning" IsVisible="{Binding HasNotCompared}">
+        <DockPanel>
+          <Button Name="NotCompared" Content="Show the list" Command="{Binding ShowNotCompared}" />
+          <c:Icon Data="{StaticResource IconWarning}" />
+          <TextBlock Classes="wrap" Text="{Binding NotComparedText}" VerticalAlignment="Center" />
+        </DockPanel>
+      </Border>
+      <Border Classes="strip warning" IsVisible="{Binding Warning.Length}">
+        <DockPanel>
+          <c:Icon Data="{StaticResource IconWarning}" />
+          <TextBlock Classes="wrap" Text="{Binding Warning}" VerticalAlignment="Center" />
+        </DockPanel>
+      </Border>
+      <TextBlock Classes="strong wrap" Text="{Binding Summary}" />
+      <Border Classes="card" Padding="12" IsVisible="{Binding HasChanges}">
+        <!-- still makes only the rows on screen, because its panel knows what the page shows -->
+        <ListBox Classes="rows" ItemsSource="{Binding Rows}" ScrollViewer.VerticalScrollBarVisibility="Disabled" AutomationProperties.Name="Changes">
+          <ListBox.ItemTemplate>
+            <DataTemplate DataType="p:ChangeRow">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                <c:Icon Data="{Binding Icon, Converter={x:Static c:Icon.FromKey}}" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                  <TextBlock Classes="cut name" Text="{Binding Name}" />
+                  <TextBlock Classes="small-screen small" Text="{Binding KindText}" />
+                  <TextBlock Classes="soft small" Text="{Binding Folder}" TextTrimming="PathSegmentEllipsis" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                  <TextBlock Classes="strong" Text="{Binding SizeText}" TextAlignment="Right" />
+                  <TextBlock Classes="big-screen soft small" Text="{Binding KindText}" TextAlignment="Right" />
+                </StackPanel>
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
 </UserControl>

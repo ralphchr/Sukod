@@ -154,15 +154,8 @@ public sealed class StartPage(Shell shell) : Page(shell)
         var work = new Work($"Opening {name}");
         return Shell.RunAsync(work, async () =>
         {
-            try
-            {
-                await using var input = await open();
-                Shell.Use(await SavedScanFolder.LoadAsync(input, name, savedAt ?? DateTimeOffset.Now, work.Token));
-            }
-            catch (InvalidDataException)
-            {
-                Shell.Notice = new Notice($"{name} is damaged or isn't a saved scan.");
-            }
+            await using var input = await open();
+            Shell.Use(await SavedScanFolder.LoadAsync(input, name, savedAt ?? DateTimeOffset.Now, work.Token));
         }, $"{name} couldn't be opened.");
     }
 
@@ -174,18 +167,8 @@ public sealed class StartPage(Shell shell) : Page(shell)
         var work = new Work($"Comparing with {name}") { FitsWithScan = true };
         return Shell.RunAsync(work, async () =>
         {
-            OpenScan other;
-            try
-            {
-                await using var input = await open();
-                other = await SavedScanFolder.LoadAsync(input, name, DateTimeOffset.Now, work.Token);
-            }
-            catch (InvalidDataException)
-            {
-                Shell.Notice = new Notice($"{name} is damaged or isn't a saved scan.");
-                return;
-            }
-
+            await using var input = await open();
+            var other = await SavedScanFolder.LoadAsync(input, name, DateTimeOffset.Now, work.Token);
             if (!IsSamePlace(current.Tree, other.Tree))
             {
                 Shell.Notice = new Notice($"{name} is a scan of {other.Tree.RootPath}. Only scans of the same place can be compared, and {current.Tree.RootPath} is open.");

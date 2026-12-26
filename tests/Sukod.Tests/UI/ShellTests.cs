@@ -297,7 +297,7 @@ public sealed class ShellTests : IDisposable
         await Start.OpenAsync(() => Task.FromResult<Stream>(new MemoryStream([1, 2, 3])), "Old scan", null);
 
         Assert.Same(Start, _shell.Page);
-        Assert.Equal("Old scan is damaged or isn't a saved scan.", _shell.Notice!.Text);
+        Assert.Equal("Old scan couldn't be opened. The saved scan is damaged.", _shell.Notice!.Text);
     }
 
     [Theory]
