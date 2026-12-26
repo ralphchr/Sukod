@@ -13,17 +13,6 @@ namespace Sukod.Droid;
 /// <summary>Starts the listing program as root, with the su command that the phone's root app provides.</summary>
 internal sealed class RootAccess(Context context)
 {
-    /// <summary>
-    /// Runs in the view of the system's first process. The su command can also start in the app's own view, in which
-    /// Android hides the folders of other apps.
-    /// </summary>
-    private static readonly string Command =
-        // MountTable needs to know which files the loop devices show
-        "grep -sH '' /sys/block/loop*/loop/backing_file; ls -d /sys/block/dm-*/slaves/loop* 2>/dev/null\n"
-        + $"p='{ListerService.Program.Replace("'", @"'\''")}'\n"
-        + "nsenter -t 1 -m true 2>/dev/null && exec nsenter -t 1 -m -- /system/bin/sh -c \"$p\"\n"
-        + "exec /system/bin/sh -c \"$p\"";
-
     // set once root has answered
     private MountTable? _mounts;
 
@@ -66,7 +55,7 @@ internal sealed class RootAccess(Context context)
     {
         try
         {
-            var process = Process.Start(new ProcessStartInfo(Su[0], [.. Su[1..], "-c", Command])
+            var process = Process.Start(new ProcessStartInfo(Su[0], [.. Su[1..], "-c", RootCommand.For(ListerService.Program)])
             {
                 RedirectStandardInput = true,
                 RedirectStandardOutput = true,

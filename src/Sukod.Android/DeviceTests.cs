@@ -44,6 +44,10 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
             {
                 results.PutString("stopped", A_scan_survives_the_end_of_Shizuku(platform));
             }
+            else if (_mode is "shizuku-missing")
+            {
+                results.PutString("missing", A_scan_works_without_Shizuku(platform, _folder));
+            }
             else if (_mode is "root")
             {
                 results.PutString("root", Root_shows_the_whole_device_once(platform));
@@ -253,6 +257,19 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
         Check(!scan.IsComplete && scan.Issues.Count > 0, $"looks complete: {Totals(scan)}");
         Check(!platform.CreateLister(AccessMode.Standard).ReportsSizeOnDisk || List("/storage/emulated/0").Count > 0, "the app stopped working");
         return $"{Totals(scan)} state={platform.GetAccessModes()[1].State} first={scan.Issues[0].Reason}: {scan.Issues[0].Detail}";
+    }
+
+    /// <summary>For a device on which Shizuku isn't installed or isn't running.</summary>
+    private static string A_scan_works_without_Shizuku(AndroidPlatform platform, string root)
+    {
+        var mode = platform.GetAccessModes()[1];
+        Check(mode.State != AccessState.Granted, "Shizuku is there");
+        var answer = platform.RequestAccessAsync(AccessMode.Shizuku, null).Result;
+        var normal = Scan(platform, AccessMode.Standard, root);
+        Check(normal.IsComplete && normal.Tree.FileCount(0) > 0, $"normal scan: {Totals(normal)}");
+        // the app never starts this scan, but Shizuku can also end just before it
+        var other = Scan(platform, AccessMode.Shizuku, root);
+        return $"{mode.State}: {mode.Explanation} answer={answer} normal: {Totals(normal)} shizuku: {Totals(other)}";
     }
 
     /// <summary>Needs a su command, which the emulator only has when the "su" argument names one.</summary>
