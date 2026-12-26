@@ -553,6 +553,7 @@ public sealed class DuplicatesTests : IDisposable
         }
 
         _disk.File(@"Windows\Fonts\Street parade.mov", "Street parade.mov", EntryFlags.System, Day(3), size: 7 * 6 % 9 * 3 * MB + 3 * MB + 345_678);
+        _disk.File(@"Users\Sam\AppData\Local\Player\Band practice.flac", "Band practice.flac", modified: Day(400), size: 7 * 3 % 9 * 3 * MB + 3 * MB + 345_678);
         for (var i = 0; i < 30; i++)
             _disk.File($@"Cloud files\Film {i}.mp4", "x", EntryFlags.CloudOnly, Day(i), size: 90 * MB);
         _disk.Folder("Closed");
@@ -579,6 +580,7 @@ public sealed class DuplicatesTests : IDisposable
         var list = view.GetVisualDescendants().OfType<ListBox>().Single(list => list.IsEffectivelyVisible);
         list.SelectedIndex = 2;
         Capture("marked");
+        Assert.EndsWith("1 copy in a program folder was not marked.", page.Hint);
         screen.CheckFits("bar", "filters");
         // a group's title and at least one file
         Assert.True(list.Bounds.Height > 100, $"The list is only {list.Bounds.Height} high.");
