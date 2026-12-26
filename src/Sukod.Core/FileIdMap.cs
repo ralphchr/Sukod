@@ -17,6 +17,9 @@ internal sealed class FileIdMap
         return table.GetOrAdd((ulong)id, index);
     }
 
+    /// <summary>The entry that has this id, or 0, the root folder, when no file has it.</summary>
+    public int Find(UInt128 id) => _tables.TryGetValue((ulong)(id >> 64), out var table) ? table.IndexOf((ulong)id) : 0;
+
     private sealed class Table
     {
         private ulong[] _ids = new ulong[16];
@@ -35,6 +38,8 @@ internal sealed class FileIdMap
                 Grow();
             return index;
         }
+
+        public int IndexOf(ulong id) => _indexes[Find(id)];
 
         private int Find(ulong id)
         {
