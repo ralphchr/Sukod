@@ -472,6 +472,11 @@ public sealed class DuplicatesTests : IDisposable
         Assert.True(list.Bounds.Height > 100, $"The list is only {list.Bounds.Height} high.");
         var scroll = view.GetVisualDescendants().OfType<ScrollViewer>().Single(scroll => scroll.Name == "Results");
         Assert.Equal(height < (width < 720 ? 600 : 740), scroll.Extent.Height > scroll.Viewport.Height);
+        var deleting = page.DeleteAsync();
+        await Wait.UntilAsync(() => _shell.Dialog is not null);
+        Capture("question");
+        await AnswerAsync(yes: false);
+        await deleting;
 
         _disk.AfterOpen = null;
         foreach (var name in _disk.Names.Where(name => !name.Contains("Lake at dawn") && !name.StartsWith("Cloud")).ToArray())
