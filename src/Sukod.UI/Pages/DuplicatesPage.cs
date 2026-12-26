@@ -128,10 +128,10 @@ public sealed class DuplicatesPage : Page
         return Shell.RunAsync(work, () => SearchAsync(work), "The search for duplicates didn't work.");
     }
 
-    public void KeepNewest() => MarkAllExcept(group => group.Copies[0]);
+    public void KeepNewest() => MarkAllExcept(copies => copies.FirstOrDefault());
 
     /// <summary>A copy with an unknown date is never taken for the oldest.</summary>
-    public void KeepOldest() => MarkAllExcept(group => group.Copies.Where(copy => copy.Modified is not null).MinBy(copy => copy.Modified) ?? group.Copies[0]);
+    public void KeepOldest() => MarkAllExcept(copies => copies.Where(copy => copy.Modified is not null).MinBy(copy => copy.Modified) ?? copies.FirstOrDefault());
 
     public void ClearMarks() => MarkAllExcept(null);
 
@@ -234,11 +234,17 @@ public sealed class DuplicatesPage : Page
         return [.. groups.OrderByDescending(group => group.CanFree)];
     }
 
-    private void MarkAllExcept(Func<CopyGroup, CopyRow>? keep)
+    /// <param name="keep">
+    /// Picks the copy to keep, or null to mark nothing. A program can delete its own copy at any time, for example a
+    /// temporary one, so it is only offered the others.
+    /// </param>
+    private void MarkAllExcept(Func<IEnumerable<CopyRow>, CopyRow?>? keep)
     {
         if (!CanMark)
             return;
-        _notMarked = _listed.Sum(group => group.MarkAllExcept(keep?.Invoke(group)));
+        foreach (var group in _listed)
+            group.MarkAllExcept(keep?.Invoke(group.Copies.Where(copy => !copy.IsProgram)));
+        _notMarked = keep is null ? 0 : _listed.Sum(group => group.Copies.Count(copy => copy is { CanGo: true, IsProgram: true }));
         MarksChanged();
     }
 
@@ -288,8 +294,8 @@ public sealed class CopyGroup : DuplicateRow
         var copies = new CopyRow[source.Files.Count];
         for (var i = 0; i < copies.Length; i++)
             copies[i] = new CopyRow(this, source.Files[i], check(source.Files[i]), isProgram(source.Files[i]));
-        // of equally old files, one that stays anyway is the best one to keep, and one of a program the worst
-        Array.Sort(copies, (a, b) => (b.Modified ?? default, a.CanGo, a.IsProgram, a.Index).CompareTo((a.Modified ?? default, b.CanGo, b.IsProgram, b.Index)));
+        // of equally old files, one that stays anyway is the best one to keep
+        Array.Sort(copies, (a, b) => (b.Modified ?? default, a.CanGo, a.Index).CompareTo((a.Modified ?? default, b.CanGo, b.Index)));
         Copies = copies;
         CanFree = SpaceToFree();
     }
@@ -324,19 +330,11 @@ public sealed class CopyGroup : DuplicateRow
     }
 
     /// <param name="keep">The copy to keep, or null to mark nothing.</param>
-    /// <returns>How many copies were left out because they belong to programs.</returns>
-    public int MarkAllExcept(CopyRow? keep)
+    public void MarkAllExcept(CopyRow? keep)
     {
-        var left = 0;
         foreach (var copy in Copies)
-        {
-            var canGo = keep is not null && copy.CanGo && copy != keep;
-            copy.Set(canGo && !copy.IsProgram);
-            left += canGo && copy.IsProgram ? 1 : 0;
-        }
-
+            copy.Set(keep is not null && copy is { CanGo: true, IsProgram: false } && copy != keep);
         Update();
-        return left;
     }
 
     public void TakeOutDeleted()

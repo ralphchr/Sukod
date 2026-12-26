@@ -166,29 +166,35 @@ public sealed class DuplicatesTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task Quick_choices_leave_files_of_programs_alone()
+    public async Task Quick_choices_never_mark_or_rely_on_files_of_programs()
     {
-        _disk.File(@"Downloads\tool.dll", "tool", modified: 100, size: 3000);
+        // the newest is a temporary one, the oldest belongs to a program
+        _disk.File(@"Users\bob\AppData\Local\Temp\film.mp4", "film", modified: 400, size: 5000);
+        _disk.File(@"Videos\film.mp4", "film", modified: 300, size: 5000);
+        _disk.File(@"Backup\film.mp4", "film", modified: 200, size: 5000);
+        _disk.File(@"Program Files\App\film.mp4", "film", modified: 100, size: 5000);
+        // only one copy outside, and none at all
+        _disk.File(@"Downloads\tool.dll", "tool", modified: 200, size: 3000);
         _disk.File(@"Program Files\App\tool.dll", "tool", modified: 300, size: 3000);
-        _disk.File(@"Users\bob\AppData\Local\App\tool.dll", "tool", modified: 200, size: 3000);
-        // of equally old copies, the one outside is the better one to keep
+        _disk.File(@"Users\bob\AppData\Local\App\tool.dll", "tool", modified: 100, size: 3000);
         _disk.File(@"Program Files\App\logo.png", "logo", modified: 100, size: 2000);
-        _disk.File(@"Pictures\logo.png", "logo", modified: 100, size: 2000);
+        _disk.File(@"Program Files\Other\logo.png", "logo", modified: 200, size: 2000);
         var page = await SearchAsync();
         const string hint = "Apps can need their own copy of a file";
-        Assert.Equal((hint, 5), (page.Hint, Files(page).Count(copy => copy.CanGo)));
+        Assert.Equal((hint, 9), (page.Hint, Files(page).Count(copy => copy.CanGo)));
 
         page.KeepNewest();
-        Assert.Equal([@"Downloads\tool.dll"], Marked());
-        Assert.Equal($"{hint}. 2 copies in program folders were not marked.", page.Hint);
+        Assert.Equal([@"Backup\film.mp4"], Marked());
+        Assert.Equal($"{hint}. 6 copies in program folders were not marked.", page.Hint);
         page.KeepOldest();
-        Assert.Empty(Marked());
-        Assert.Equal($"{hint}. 3 copies in program folders were not marked.", page.Hint);
+        Assert.Equal([@"Videos\film.mp4"], Marked());
         page.ClearMarks();
+        Assert.Empty(Marked());
         Assert.Equal(hint, page.Hint);
 
-        Files(page).Single(copy => copy.File.Folder.EndsWith("Local\\App")).Mark = true;
-        Assert.Equal([@"Users\bob\AppData\Local\App\tool.dll"], Marked());
+        // by hand they are like any other copy
+        Files(page).Single(copy => copy.File.Folder.EndsWith("Temp")).Mark = true;
+        Assert.Equal([@"Users\bob\AppData\Local\Temp\film.mp4"], Marked());
 
         string[] Marked() => Files(page).Where(copy => copy.IsMarked).Select(copy => _shell.Scan!.Tree.FullPath(copy.Index)[(FakeDisk.Root.Length + 1)..]).ToArray();
     }
