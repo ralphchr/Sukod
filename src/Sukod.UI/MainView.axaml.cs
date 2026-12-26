@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -17,6 +18,7 @@ public partial class MainView : UserControl
     private readonly Shell _shell;
     private IInputElement? _focusBefore;
     private bool _started;
+    private long? _closeAsked;
 
     public MainView() : this(new Shell(App.Platform))
     {
@@ -92,7 +94,8 @@ public partial class MainView : UserControl
 
     private async void WindowClosing(object? sender, WindowClosingEventArgs e)
     {
-        if (_shell.IsFree)
+        _closeAsked ??= Stopwatch.GetTimestamp();
+        if (_shell.IsFree || Stopwatch.GetElapsedTime(_closeAsked.Value) >= Shell.CloseAnyway)
             return;
         e.Cancel = true;
         await _shell.StopAsync();

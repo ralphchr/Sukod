@@ -12,6 +12,9 @@ public sealed record Tab(string Name, string Icon, Page Page);
 /// <summary>State of the whole app: which page is open, the current scan, and questions and messages on top.</summary>
 public sealed class Shell : Observable
 {
+    /// <summary>How long closing waits for a step that may never end, for example on a drive that hangs.</summary>
+    public static readonly TimeSpan CloseAnyway = TimeSpan.FromSeconds(5);
+
     private readonly Stack<Page> _history = new();
     private readonly SemaphoreSlim _asking = new(1);
     private ScanningPage? _scanning;
@@ -164,6 +167,13 @@ public sealed class Shell : Observable
     {
         // a question must never change under the pointer, so the next one waits
         await _asking.WaitAsync();
+        // nobody waits for the answer any more, and the open question would keep the window from closing
+        if (Work is { IsStopping: true })
+        {
+            _asking.Release();
+            return false;
+        }
+
         // the second click of a double click must not answer a question that nobody has read
         if (_lastAnswer is { } time && Stopwatch.GetElapsedTime(time) < Dialog.LockTime)
             dialog.Lock();
@@ -218,7 +228,7 @@ public sealed class Shell : Observable
     {
         if (Work is not { } work)
             return;
-        work.Stop("Stopping, then Sukod closes");
+        work.Stop($"Stopping, then Sukod closes. After {CloseAnyway.Seconds} seconds you can close it again to end at once, but that may cut off the item in progress.");
         Dialog?.No();
         await work.Ended;
     }

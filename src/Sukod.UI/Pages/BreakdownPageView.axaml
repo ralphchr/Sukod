@@ -21,14 +21,14 @@
           </TabStrip>
         </Border>
       </StackPanel>
-      <StackPanel Orientation="Horizontal" Spacing="16">
+      <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="Left" ColumnSpacing="16">
         <StackPanel>
           <TextBlock Classes="heading cut" Text="{Binding Title}" />
           <TextBlock Classes="soft small" Text="{Binding Path}" TextTrimming="PathSegmentEllipsis" IsVisible="{Binding IsInsideFolder}" />
           <TextBlock Classes="soft cut" Text="{Binding Summary}" />
         </StackPanel>
-        <Button VerticalAlignment="Center" Content="Show everything" Command="{Binding ShowEverything}" IsVisible="{Binding IsInsideFolder}" />
-      </StackPanel>
+        <Button Grid.Column="1" Content="Show everything" Command="{Binding ShowEverything}" IsVisible="{Binding IsInsideFolder}" />
+      </Grid>
     </DockPanel>
     <Grid ColumnDefinitions="5*,7*" ColumnSpacing="16">
       <c:ColourField Tone="{Binding View.Tone}" VerticalAlignment="Top" MinHeight="300">
@@ -36,7 +36,7 @@
           <c:TickMeter DockPanel.Dock="Bottom" Height="48" Margin="0,24,0,0" Value="{Binding HighlightShare}" IsVisible="{Binding IsLoaded}" />
           <StackPanel>
             <TextBlock Classes="title wrap" Text="{Binding View.CardTitle}" />
-            <TextBlock Classes="soft" Text="Adding up the files" IsVisible="{Binding !IsLoaded}" />
+            <TextBlock Classes="soft wrap" Text="{Binding Status}" IsVisible="{Binding !IsLoaded}" />
             <StackPanel IsVisible="{Binding IsLoaded}">
               <TextBlock Classes="soft" Text="at least" IsVisible="{Binding IsIncomplete}" />
               <c:SizeText Classes="figure" FontSize="60" Bytes="{Binding HighlightSize}" />
@@ -48,7 +48,7 @@
       </c:ColourField>
       <Border Name="Groups" Classes="card" Padding="12">
         <Panel>
-          <TextBlock Classes="soft" Text="Adding up the files" Margin="12" IsVisible="{Binding !IsLoaded}" />
+          <TextBlock Classes="soft wrap" Text="{Binding Status}" Margin="12" IsVisible="{Binding !IsLoaded}" />
           <ListBox Classes="rows groups" ItemsSource="{Binding Rows}" IsVisible="{Binding ShowsGroups}" AutomationProperties.Name="{Binding View.Name}" />
           <p:FileListView DataContext="{Binding Files}" IsVisible="{Binding $parent[p:BreakdownPageView].((p:BreakdownPage)DataContext).ShowsFiles}" />
         </Panel>

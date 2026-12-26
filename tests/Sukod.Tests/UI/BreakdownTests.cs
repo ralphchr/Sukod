@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -45,12 +46,81 @@ public sealed class BreakdownTests : IDisposable
         Assert.All(page.Rows, row => Assert.StartsWith("at least ", row.SizeText));
         var overview = (OverviewPage)_shell.Tabs[1].Page;
         Assert.All(overview.Types.Concat(overview.Attributes), row => Assert.StartsWith("at least ", row.SizeText));
+        Assert.Equal($"at least {Texts.Files(Tree.FileCount(FileTree.Root))} in {Texts.Folders(Tree.FolderCount(FileTree.Root))}", overview.CountText);
+        Assert.StartsWith("at least ", overview.OnDiskText);
+        _shell.Show(overview);
+        using (var screen = new Screen(new MainView(_shell), 1280, 1600))
+        {
+            screen.Capture();
+            foreach (var title in new[] { "Total found", "Hidden and system" })
+            {
+                var card = screen.Window.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == title).GetVisualParent()!;
+                Assert.Contains(card.GetVisualDescendants().OfType<TextBlock>(), text => text is { Text: "at least", IsEffectivelyVisible: true });
+            }
+        }
 
         _shell.Scan!.LookAt(IndexOf("Videos"));
         page.Shown();
         await page.Loaded;
         Assert.False(page.IsIncomplete);
         Assert.Equal(ByteSize.Format(Tree.Size(IndexOf("Videos"))), Assert.Single(page.Rows).SizeText);
+    }
+
+    [AvaloniaFact]
+    public async Task Failed_load_says_so_and_the_next_one_works()
+    {
+        var page = await ScanAsync();
+        page.View = page.Views[0] with { Rows = (_, _) => throw new InvalidOperationException("Out of luck.") };
+        Assert.Equal((false, "Adding up the files"), (page.IsLoaded, page.Status));
+        await page.Loaded;
+        Assert.Equal((false, "The files couldn't be added up. Out of luck.", 0), (page.IsLoaded, page.Status, page.Rows.Count));
+        page.View = page.Views[1];
+        await page.Loaded;
+        Assert.True(page.IsLoaded);
+        Assert.NotEmpty(page.Rows);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(360, false)]
+    [InlineData(360, true)]
+    [InlineData(1280, false)]
+    public async Task Long_names_are_shortened_before_they_reach_the_size(int width, bool dark)
+    {
+        const string name = "Family pictures and videos from the summer holidays, sorted by year";
+        var tree = new FileTree(@"S:\");
+        var first = tree.AddChildren(FileTree.Root, [new NewEntry(name, 0, 0, 1, EntryFlags.Folder), new NewEntry("Closed", 0, 0, 1, EntryFlags.Folder)]);
+        tree.AddChildren(first, [new NewEntry("a.mp4", 700L << 30, 700L << 30, 1, EntryFlags.None)]);
+        tree.AddChildren(first + 1, [new NewEntry("Inside", 0, 0, 1, EntryFlags.Folder | EntryFlags.Unreadable)]);
+        tree.Complete();
+        _shell.Use(new OpenScan(new ScanResult
+        {
+            Tree = tree, Mode = AccessMode.Full, Issues = [], HasSizeOnDisk = true, FoundOnDisk = 0,
+            StartedAt = DateTimeOffset.Now, Duration = TimeSpan.Zero,
+        }, name));
+        var overview = (OverviewPage)_shell.Tabs[1].Page;
+        await overview.Loaded;
+        using var screen = new Screen(new MainView(_shell), width, 800, dark);
+        screen.Capture();
+        screen.Window.GetVisualDescendants().OfType<ScrollViewer>().First().ScrollToEnd();
+        var shot = $"long-name-{width}{(dark ? "-dark" : "")}";
+        screen.Capture(shot);
+        var row = screen.Window.GetVisualDescendants().OfType<ContentPresenter>().First(item => item.Content is ShareRow { Name: name });
+        var texts = row.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible).ToList();
+        var size = texts.Single(text => text.Text!.EndsWith("GB"));
+        Assert.Equal("700.0 GB", size.Text);
+        Assert.True(Right(texts.Single(text => text.Text == name)) < Left(size));
+        Assert.Equal(width == 360, texts.Single(text => text.Text == name).TextLayout.TextLines[0].HasCollapsed);
+
+        // the button next to a long title stays on the screen as well
+        _shell.Scan!.LookAt(first);
+        _shell.Show(_shell.Tabs[3].Page);
+        screen.Capture(shot + "-breakdown");
+        var button = screen.Window.GetVisualDescendants().OfType<Button>().Single(button => button.Content is "Show everything");
+        Assert.True(Right(button) <= width - 16);
+
+        double Left(Control control) => control.TranslatePoint(default, screen.Window)!.Value.X;
+
+        double Right(Control control) => Left(control) + control.Bounds.Width;
     }
 
     [AvaloniaFact]
