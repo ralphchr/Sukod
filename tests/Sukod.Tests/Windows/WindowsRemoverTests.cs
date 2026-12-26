@@ -32,6 +32,22 @@ public sealed class WindowsRemoverTests : IDisposable
     }
 
     [Fact]
+    public async Task Files_dated_before_1970_are_deleted_too()
+    {
+        foreach (var name in (string[])["by the remover", "by the engine"])
+            File.SetLastWriteTimeUtc(_folder.File(name, 5), new DateTime(1965, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        _remover.DeletePermanently(_folder["by the remover"], Listed("by the remover"));
+        Assert.Equal(["by the engine"], Names());
+
+        var (lister, platform, cancel) = (new WindowsLister(), new DeleteOnlyIn(_folder.Path), TestContext.Current.CancellationToken);
+        var tree = (await Scanner.ScanAsync(new ScanRequest(_folder.Path, AccessMode.Standard, lister), null, cancel)).Tree;
+        var report = await Deletion.ExecuteAsync(tree, Deletion.Plan(tree, [1], platform), platform, lister, allowPermanent: true, null, cancel);
+        Assert.Empty(report.Failed);
+        Assert.Empty(Names());
+    }
+
+    [Fact]
     public void Only_the_exact_name_is_deleted()
     {
         foreach (var name in (string[])["file", "file.", "file "])
@@ -79,6 +95,26 @@ public sealed class WindowsRemoverTests : IDisposable
 
         Assert.Equal(["inside"], Names());
         Assert.True(File.Exists(_folder[@"inside\file"]));
+    }
+
+    [Fact]
+    public void A_folder_that_became_a_link_or_got_full_survives_without_a_number()
+    {
+        _folder.File(@"target\file");
+        _folder.Folder("folder");
+        _folder.Folder("now a link");
+        // the engine never knows the number of a folder
+        var folder = Listed("folder") with { FileId = 0 };
+        var link = Listed("now a link") with { FileId = 0 };
+        _folder.File(@"folder\inside\file");
+        Directory.Delete(_folder["now a link"]);
+        _folder.Junction("now a link", _folder["target"]);
+
+        Assert.Throws<IOException>(() => _remover.DeletePermanently(_folder["folder"], folder));
+        Assert.Throws<IOException>(() => _remover.DeletePermanently(_folder["now a link"], link));
+
+        Assert.True(File.Exists(_folder[@"folder\inside\file"]) && File.Exists(_folder[@"now a link\file"]));
+        Assert.Equal(["folder", "now a link", "target"], Names());
     }
 
     [Fact]
@@ -339,10 +375,18 @@ public sealed class WindowsRemoverTests : IDisposable
     }
 
     /// <summary>The part of the user's Recycle Bin that came from one test folder. Nothing else in it is touched.</summary>
-    private sealed class RecycleBin(string origin) : IDisposable
+    private sealed class RecycleBin : IDisposable
     {
-        private readonly string _bin =
-            $@"{Path.GetPathRoot(origin)}$Recycle.Bin\{WindowsIdentity.GetCurrent().User}";
+        private readonly string _origin;
+        private readonly string _bin;
+
+        public RecycleBin(string origin)
+        {
+            Assert.SkipUnless(
+                Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true", "Reads a real Recycle Bin, so it only runs on GitHub.");
+            _origin = origin;
+            _bin = $@"{Path.GetPathRoot(origin)}$Recycle.Bin\{WindowsIdentity.GetCurrent().User}";
+        }
 
         /// <summary>Original name and present path of each item.</summary>
         public Dictionary<string, string> Items()
@@ -352,9 +396,9 @@ public sealed class WindowsRemoverTests : IDisposable
             {
                 // each $R item has a $I record that ends with its original path
                 var text = Encoding.Unicode.GetString(File.ReadAllBytes(record));
-                var at = text.IndexOf(origin + '\\', StringComparison.OrdinalIgnoreCase);
+                var at = text.IndexOf(_origin + '\\', StringComparison.OrdinalIgnoreCase);
                 if (at >= 0)
-                    items.Add(text[(at + origin.Length + 1)..].TrimEnd('\0'), $@"{_bin}\$R{Path.GetFileName(record)[2..]}");
+                    items.Add(text[(at + _origin.Length + 1)..].TrimEnd('\0'), $@"{_bin}\$R{Path.GetFileName(record)[2..]}");
             }
 
             return items;

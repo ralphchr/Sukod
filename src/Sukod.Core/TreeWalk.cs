@@ -60,6 +60,9 @@ internal struct TreeWalk
 /// <summary>Every part of a filter except <see cref="EntryFilter.Exclude"/>, which <see cref="TreeWalk"/> handles.</summary>
 internal readonly struct EntryMatcher
 {
+    /// <summary>Flags of a folder that count for everything inside it.</summary>
+    public const EntryFlags PassedOn = EntryFlags.Hidden | EntryFlags.System | EntryFlags.Protected;
+
     private readonly FileTree _tree;
     private readonly EntryFilter _filter;
     private readonly bool _matchesAll;
@@ -79,7 +82,7 @@ internal readonly struct EntryMatcher
     {
         if (_matchesAll)
             return true;
-        if (_filter.Require != EntryFlags.None && !_tree.Has(index, _filter.Require))
+        if (_filter.Require != EntryFlags.None && !HasRequired(index))
             return false;
         if (_filter.MinSize is not null || _filter.MaxSize is not null)
         {
@@ -107,5 +110,19 @@ internal readonly struct EntryMatcher
             || (_pattern is null
                 ? name.Contains(_filter.Text, StringComparison.OrdinalIgnoreCase)
                 : FileSystemName.MatchesSimpleExpression(_pattern, name));
+    }
+
+    private bool HasRequired(int index)
+    {
+        if (_tree.Has(index, _filter.Require))
+            return true;
+        var passedOn = _filter.Require & PassedOn;
+        for (var i = _tree.Parent(index); passedOn != EntryFlags.None && i > FileTree.Root; i = _tree.Parent(i))
+        {
+            if (_tree.Has(i, passedOn))
+                return true;
+        }
+
+        return false;
     }
 }

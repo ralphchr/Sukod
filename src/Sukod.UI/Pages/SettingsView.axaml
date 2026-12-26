@@ -3,7 +3,7 @@
              xmlns:c="using:Sukod.UI.Controls"
              xmlns:p="using:Sukod.UI.Pages"
              x:Class="Sukod.UI.Pages.SettingsView" x:DataType="p:SettingsPage" Classes="page">
-  <ScrollViewer>
+  <c:PageScroller>
     <StackPanel Classes="body" Spacing="24">
       <StackPanel Orientation="Horizontal" Spacing="16">
         <Button Classes="round" Command="{Binding Shell.Back}" AutomationProperties.Name="Back" ToolTip.Tip="Back">
@@ -29,5 +29,5 @@
         </StackPanel>
       </Border>
     </StackPanel>
-  </ScrollViewer>
+  </c:PageScroller>
 </UserControl>

@@ -1,12 +1,15 @@
 using System.Diagnostics;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Sukod.Core;
 using Sukod.UI;
+using Sukod.UI.Controls;
 using Sukod.UI.Pages;
 
 namespace Sukod.Tests;
@@ -178,9 +181,16 @@ public sealed class DeleteFlowTests : IDisposable
                 control => Assert.False(control.IsEffectivelyEnabled));
         }
 
+        // removing a saved scan asks a question, which would never open now
+        _shell.Show(_shell.Start);
+        screen.Settle();
+        var remove = screen.Window.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button)?.StartsWith("Remove ") == true);
+        Assert.False(remove.IsEffectivelyEnabled);
+
         _gate.Set();
         await deleting;
         screen.Settle();
+        Assert.True(remove.IsEffectivelyEnabled);
         Assert.True(_shell.IsFree);
         Assert.Equal(left, tree.Size(FileTree.Root));
         Assert.Contains(games, page.Rows);
@@ -469,7 +479,7 @@ public sealed class DeleteFlowTests : IDisposable
     [InlineData(0, false, "1 item will be gone at once")]
     public void Empty_folder_is_not_called_zero_files(int files, bool isAndroid, string text)
     {
-        var plan = new DeletionPlan([1], [], [1], files, 0, 0, 0, 0);
+        var plan = new DeletionPlan([1], [], [1], files, 0, 0, 0, 0, 0, 0);
         Assert.Contains(text, DeleteFlow.PermanentText(plan, isAndroid));
     }
 
@@ -508,6 +518,217 @@ public sealed class DeleteFlowTests : IDisposable
         }
 
         await deleting;
+    }
+
+    [AvaloniaTheory]
+    [InlineData(new[] { 1 }, "0 B", "1 file, 10.0 GB, may have another name and is not in this size. Without one, it is gone too.")]
+    // of these two films nobody can tell which names belong together, so one can really be gone
+    [InlineData(new[] { 1, 2 }, "0 B", "2 files, 20.0 GB, may have another name and are not in this size. Any without one are gone too.")]
+    [InlineData(new[] { 1, 2, 3, 4 }, "20.0 GB", null)]
+    public async Task Linked_files_that_are_not_in_the_total_are_named(int[] marked, string size, string? note)
+    {
+        var tree = new FileTree(SamplePlatform.Drive);
+        tree.AddChildren(FileTree.Root, [.. new[] { "film", "film again", "other film", "other film again" }.Select((name, i) =>
+            new NewEntry(name, 10L << 30, 10L << 30, 1000, i % 2 == 0 ? EntryFlags.HardLinked : EntryFlags.HardLinkCopy))]);
+        tree.Complete();
+        var scan = new OpenScan(new ScanResult
+        {
+            Tree = tree, Mode = AccessMode.Full, Issues = [], HasSizeOnDisk = true, FoundOnDisk = 0, StartedAt = DateTimeOffset.Now, Duration = TimeSpan.Zero,
+        }, "Sample");
+        _shell.Use(scan);
+
+        var deleting = DeleteFlow.RunAsync(_shell, scan, marked);
+        var question = await QuestionAsync();
+        Assert.Contains($", {size}", question.Text);
+        Assert.Equal(note is null ? [] : [note], question.Notes);
+        question.No();
+        await deleting;
+    }
+
+    [AvaloniaTheory]
+    [InlineData(FolderView.Map)]
+    [InlineData(FolderView.Ring)]
+    public async Task Picture_deletes_only_what_it_shows_as_marked(FolderView view)
+    {
+        var page = await ScanAsync();
+        var tree = page.Tree;
+        _shell.Show(page);
+        page.View = view;
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        await Ready();
+        var delete = screen.Window.GetVisualDescendants().OfType<Button>().Single(button => button is { Name: "Delete" });
+        await Refuses("nothing is marked");
+
+        var (videos, photos) = (Row(page, "Videos").Index, Row(page, "Photos").Index);
+        Item(photos).Focus();
+        await Asks("Photos");
+
+        // another folder: the old picture is still on screen
+        Item(videos).Focus();
+        Press(Key.Enter);
+        await Refuses("the folder changes");
+        await Ready();
+        await Refuses("the new folder has no mark");
+        Press(Key.Back);
+        await Refuses("the folder changes back");
+        await Ready();
+        await Asks("Videos");
+
+        // another filter
+        Chart().Filter = new EntryFilter { MinSize = 1 };
+        await Refuses("the filter changes");
+        await Ready();
+        await Asks("Videos");
+        Chart().Filter = new EntryFilter { Text = "photos" };
+        await Ready();
+        await Refuses("the filter leaves out the mark");
+        Chart().Filter = EntryFilter.Everything;
+        await Ready();
+
+        // another view, and back over the list, where other rows are marked
+        Item(photos).Focus();
+        page.View = view == FolderView.Map ? FolderView.Ring : FolderView.Map;
+        await Refuses("the view changes");
+        await Ready();
+        await Asks("Photos");
+        page.View = FolderView.List;
+        screen.Settle();
+        var list = screen.Window.GetVisualDescendants().OfType<ListBox>().Single();
+        Assert.Equal((null, 1), (page.Marked, page.SelectedCount));
+        list.SelectAll();
+        Assert.Equal(page.Rows.Count, page.SelectedCount);
+        page.LookAt(FileTree.Root, photos);
+        page.View = view;
+        Assert.Equal(0, page.SelectedCount);
+        await Refuses("the picture starts");
+        await Ready();
+        await Asks("Photos");
+
+        // another page
+        _shell.Show(_shell.Tabs[1].Page);
+        screen.Settle();
+        Assert.Null(page.Marked);
+        await page.DeleteMarkedAsync();
+        Assert.Null(_shell.Dialog);
+        _shell.Show(page);
+        await Ready();
+        delete = screen.Window.GetVisualDescendants().OfType<Button>().Single(button => button is { Name: "Delete" });
+        await Asks("Photos");
+
+        // for real
+        Item(photos).Focus();
+        Press(Key.Delete);
+        await AgreeAsync();
+        await Wait.UntilAsync(() => _shell.IsFree);
+        Assert.True(tree.Has(photos, EntryFlags.Removed));
+        await Refuses("the picture is made again");
+        await Ready();
+        Assert.Equal((FileTree.Root, null, null), (Chart().Folder, Chart().Selected, _shell.Scan!.Selected));
+        Assert.DoesNotContain(Chart().GetVisualDescendants().OfType<ChartItem>(), item => item.Index == photos);
+        Assert.True(Chart().IsKeyboardFocusWithin);
+        await Refuses("the marked one is gone");
+
+        EntryChart Chart() => screen.Window.GetVisualDescendants().OfType<EntryChart>().Single();
+
+        ChartItem Item(int index) => Chart().GetVisualDescendants().OfType<ChartItem>().Single(item => !item.IsGroup && item.Index == index);
+
+        // the key press of the test window would also finish the picture first
+        void Press(Key key) => ((Interactive?)screen.Window.FocusManager!.GetFocusedElement() ?? Chart()).RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key });
+
+        async Task Ready()
+        {
+            for (var round = 0; round < 3; round++)
+            {
+                screen.Settle();
+                await Chart().Ready;
+            }
+
+            screen.Settle();
+        }
+
+        async Task Refuses(string moment)
+        {
+            Assert.True(!page.HasSelection && page.MarkedText == "", $"Something is marked while {moment}.");
+            Chart().RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Delete });
+            await page.DeleteMarkedAsync();
+            Assert.True(_shell is { Dialog: null, IsFree: true }, $"Delete does something while {moment}.");
+        }
+
+        async Task Asks(string name)
+        {
+            Assert.Equal((true, $"Marked: {name}, {page.Scan.SizeText(page.Marked!.Value)}"), (delete.IsEffectivelyEnabled, page.MarkedText));
+            Chart().Focus();
+            Press(Key.Delete);
+            var question = await QuestionAsync();
+            Assert.StartsWith($"{name}, ", question.Text);
+            question.No();
+            await Wait.UntilAsync(() => _shell.IsFree);
+            screen.Settle();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Group_in_a_picture_cannot_be_deleted_but_a_marked_entry_inside_it_can()
+    {
+        var page = await ScanAsync();
+        var folder = page.Rows.Single(row => row.Name == ".cache").Index;
+        _shell.Show(page);
+        page.LookAt(folder);
+        page.View = FolderView.Map;
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        await Ready();
+        var chart = screen.Window.GetVisualDescendants().OfType<EntryChart>().Single();
+        var items = chart.GetVisualDescendants().OfType<ChartItem>().ToList();
+        var group = items.Single(item => item.IsGroup);
+        var other = items.First(item => !item.IsGroup);
+
+        other.Focus();
+        Assert.Equal(other.Index, page.Marked);
+        group.Focus();
+        Assert.Equal((null, "", false), (page.Marked, page.MarkedText, page.HasSelection));
+        screen.Window.KeyPressQwerty(PhysicalKey.Delete, RawInputModifiers.None);
+        Assert.True(_shell is { Dialog: null, IsFree: true });
+
+        // the smallest one has no place of its own; the row in the list marks it
+        var small = TreeQueries.ChildrenBySize(page.Tree, folder)[^1];
+        Assert.DoesNotContain(items, item => !item.IsGroup && item.Index == small);
+        page.View = FolderView.List;
+        page.LookAt(folder, small);
+        page.View = FolderView.Map;
+        await Ready();
+        chart = screen.Window.GetVisualDescendants().OfType<EntryChart>().Single();
+        var text = $"Marked: {page.Tree.Name(small)}, {page.Scan.SizeText(small)}";
+        Assert.Equal((small, text), (page.Marked, page.MarkedText));
+
+        // the picture's own line is about the pointer now, and the page still names the mark
+        var tile = chart.GetVisualDescendants().OfType<ChartItem>().First(item => !item.IsGroup);
+        screen.Window.MouseMove(tile.TranslatePoint(new Point(tile.Bounds.Width / 2, tile.Bounds.Height / 2), screen.Window)!.Value);
+        screen.Capture("folders-map-group");
+        Assert.Contains(tile.Description, Texts());
+        Assert.Contains(text, Texts());
+        Assert.Equal("Delete 1 item", page.DeleteText);
+
+        screen.Window.GetVisualDescendants().OfType<Button>().Single(button => button is { Name: "Delete" }).Focus();
+        screen.Window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        await AgreeAsync();
+        await Wait.UntilAsync(() => _shell.IsFree);
+        Assert.True(page.Tree.Has(small, EntryFlags.Removed));
+        Assert.False(page.Tree.Has(folder, EntryFlags.Removed));
+        await Ready();
+        Assert.Equal((folder, null, ""), (chart.Folder, page.Marked, page.MarkedText));
+
+        IEnumerable<string?> Texts() => screen.Window.GetVisualDescendants().OfType<TextBlock>().Where(block => block.IsEffectivelyVisible).Select(block => block.Text);
+
+        async Task Ready()
+        {
+            for (var round = 0; round < 3; round++)
+            {
+                screen.Settle();
+                await screen.Window.GetVisualDescendants().OfType<EntryChart>().Single().Ready;
+            }
+
+            screen.Settle();
+        }
     }
 
     private static TreeRow Row(FoldersPage page, string name) => page.Rows.Single(row => row.Name == name);

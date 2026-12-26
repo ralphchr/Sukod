@@ -58,8 +58,10 @@ public sealed record ScanLocation(string Path, string Name, LocationKind Kind, D
 /// <summary>Space used by one Android app, from the system's usage statistics.</summary>
 public sealed record AppUsage(string Name, string Package, long AppBytes, long DataBytes, long CacheBytes);
 
-/// <param name="Missing">Apps whose sizes couldn't be read.</param>
-public sealed record AppUsageList(IReadOnlyList<AppUsage> Apps, int Missing);
+/// <summary>An app whose sizes couldn't be read, with the reason from the system.</summary>
+public sealed record AppIssue(string Package, string Reason);
+
+public sealed record AppUsageList(IReadOnlyList<AppUsage> Apps, IReadOnlyList<AppIssue> Missing);
 
 /// <summary>Paths that must never be deleted. They cover everything inside them.</summary>
 public sealed record ProtectedPaths(IReadOnlyList<string> Folders, IReadOnlyList<string> Files);

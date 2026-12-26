@@ -49,7 +49,10 @@
       <Border Name="Groups" Classes="card" Padding="12">
         <Panel>
           <TextBlock Classes="soft wrap" Text="{Binding Status}" Margin="12" IsVisible="{Binding !IsLoaded}" />
-          <ListBox Classes="rows groups" ItemsSource="{Binding Rows}" IsVisible="{Binding ShowsGroups}" AutomationProperties.Name="{Binding View.Name}" />
+          <DockPanel IsVisible="{Binding ShowsGroups}">
+            <Button DockPanel.Dock="Bottom" Margin="0,12,0,0" Content="Show files" Command="{Binding ShowFiles}" IsEnabled="{Binding CanShowFiles}" IsVisible="{Binding IsLoaded}" />
+            <ListBox Name="GroupList" Classes="rows groups" ItemsSource="{Binding Rows}" SelectedItem="{Binding Group}" AutomationProperties.Name="{Binding View.Name}" />
+          </DockPanel>
           <p:FileListView DataContext="{Binding Files}" IsVisible="{Binding $parent[p:BreakdownPageView].((p:BreakdownPage)DataContext).ShowsFiles}" />
         </Panel>
       </Border>

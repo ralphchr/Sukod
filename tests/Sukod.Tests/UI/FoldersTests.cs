@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.VisualTree;
 using Sukod.Core;
 using Sukod.UI;
+using Sukod.UI.Controls;
 using Sukod.UI.Pages;
 
 namespace Sukod.Tests;
@@ -78,7 +79,7 @@ public sealed class FoldersTests : IDisposable
         // no size and no date: the details couldn't be read
         tree.AddChildren(top + 2, [new NewEntry("c.bin", 0, 0, 0, EntryFlags.None), File("empty.txt", 0)]);
         tree.Complete();
-        _shell.Use(Scan(tree));
+        _shell.Use(SamplePlatform.Scan(tree));
         var page = (FoldersPage)_shell.Tabs[2].Page;
         await page.Loaded;
         foreach (var name in new[] { "Outer", "Middle", "Phone" })
@@ -120,7 +121,7 @@ public sealed class FoldersTests : IDisposable
         var page = await ScanAsync();
         using var screen = new Screen(new MainView(_shell), 1280, 820);
         screen.Capture();
-        var row = screen.Window.GetVisualDescendants().OfType<ListBoxItem>().First();
+        var row = screen.Window.GetVisualDescendants().OfType<ListBox>().Single().GetVisualDescendants().OfType<ListBoxItem>().First();
         var arrow = row.GetVisualDescendants().OfType<Button>().First();
 
         DoubleClick(arrow, 0.5);
@@ -256,6 +257,133 @@ public sealed class FoldersTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task List_map_and_ring_show_the_same_place()
+    {
+        var page = await ScanAsync();
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        screen.Settle();
+        var list = screen.Window.GetVisualDescendants().OfType<ListBox>().Single();
+        var videos = page.Rows[0].Index;
+        list.SelectedIndex = 0;
+        Assert.True(page.CanDelete);
+
+        page.View = FolderView.Map;
+        var map = await ChartAsync<TreemapView>(screen);
+        Assert.Equal((FileTree.Root, videos, false, true), (map.Folder, map.Selected, page.CanGoUp, page.CanDelete));
+        Assert.False(list.IsEffectivelyVisible);
+        // Enter opens the marked folder
+        map.GetVisualDescendants().OfType<ChartItem>().Single(item => !item.IsGroup && item.Index == videos).Focus();
+        screen.Window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        await ChartAsync<TreemapView>(screen);
+        Assert.Equal((videos, null, @"S:\Videos", true), (_shell.Scan!.Folder, _shell.Scan.Selected, page.Place, page.CanGoUp));
+
+        page.View = FolderView.Ring;
+        var ring = await ChartAsync<PieChart>(screen);
+        Assert.Equal((videos, null), (ring.Folder, ring.Selected));
+
+        // the list shows what is inside as well, and leaves the keyboard where it is
+        page.View = FolderView.List;
+        screen.Settle();
+        Assert.Equal((page.Rows[0], true), (list.SelectedItem, page.Rows[0].IsOpen));
+        Assert.False(list.IsKeyboardFocusWithin);
+        Assert.Empty(screen.Window.GetVisualDescendants().OfType<EntryChart>());
+
+        page.View = FolderView.Ring;
+        ring = await ChartAsync<PieChart>(screen);
+        Assert.Equal(videos, ring.Folder);
+        var up = screen.Window.GetVisualDescendants().OfType<Button>().Single(button => button is { Name: "Up" });
+        up.Focus();
+        screen.Window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        await ChartAsync<PieChart>(screen);
+        Assert.Equal((FileTree.Root, videos, false), (_shell.Scan.Folder, _shell.Scan.Selected, up.IsEnabled));
+
+        // marked, not opened, although its row is open in the list
+        page.View = FolderView.List;
+        screen.Settle();
+        Assert.Same(page.Rows[0], list.SelectedItem);
+        Assert.Equal((FileTree.Root, videos), (_shell.Scan.Folder, _shell.Scan.Selected));
+    }
+
+    [AvaloniaFact]
+    public async Task Picture_leaves_a_deleted_folder_and_stays_when_the_phone_is_turned()
+    {
+        var page = await ScanAsync();
+        var folder = page.Rows[0].Index;
+        page.View = FolderView.Map;
+        page.LookAt(folder);
+        using (var before = new Screen(new MainView(_shell), 412, 915))
+            Assert.Equal(folder, (await ChartAsync<TreemapView>(before)).Folder);
+
+        using var screen = new Screen(new MainView(_shell), 915, 412);
+        var map = await ChartAsync<TreemapView>(screen);
+        Assert.Equal((FolderView.Map, folder), (page.View, map.Folder));
+        page.Tree.Remove(folder);
+        _shell.Scan!.ReportChange();
+        await ChartAsync<TreemapView>(screen);
+        Assert.Equal((FileTree.Root, FileTree.Root, false), (map.Folder, _shell.Scan.Folder, page.CanGoUp));
+        Assert.DoesNotContain(map.GetVisualDescendants().OfType<ChartItem>(), item => item.Index == folder);
+
+        // a picture can be too small for one file
+        var file = Enumerable.Range(1, page.Tree.Count - 1).First(index => page.Tree.Name(index) == "Readme.txt");
+        _shell.Search!.Files.ShowInFolders(new FileRow(_shell.Scan, file));
+        Assert.True(page.IsList);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(FolderView.Map, 360, false)]
+    [InlineData(FolderView.Map, 360, true)]
+    [InlineData(FolderView.Map, 1280, false)]
+    [InlineData(FolderView.Map, 1280, true)]
+    [InlineData(FolderView.Ring, 360, false)]
+    [InlineData(FolderView.Ring, 360, true)]
+    [InlineData(FolderView.Ring, 1280, false)]
+    [InlineData(FolderView.Ring, 1280, true)]
+    public async Task Pictures_fit_on_every_screen(FolderView view, int width, bool dark)
+    {
+        var page = await ScanAsync();
+        page.View = view;
+        using var screen = new Screen(new MainView(_shell), width, width == 360 ? 700 : 820, dark);
+        await Check("");
+        page.LookAt(page.Rows[0].Index);
+        page.View = FolderView.List;
+        screen.Settle();
+        page.SelectedCount = 12_345;
+        screen.Capture($"folders-actions-{width}");
+        screen.CheckFits("actions");
+        page.LookAt(page.Rows[0].Index, page.Rows[2].Index);
+        page.View = FolderView.List;
+        page.View = view;
+        await Check("-inside");
+        Assert.StartsWith("Marked: Videos part 1, ", page.MarkedText);
+        Assert.Contains(screen.Window.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible && text.Text == page.MarkedText);
+        Assert.Equal(("Delete 1 item", "Delete 1"), (page.DeleteText, page.ShortDeleteText));
+
+        async Task Check(string place)
+        {
+            await ChartAsync<EntryChart>(screen);
+            var name = $"folders-{view.ToString().ToLowerInvariant()}-{width}{place}{(dark ? "-dark" : "")}";
+            screen.Capture(name);
+            screen.CheckFits("bar", "actions");
+            screen.CheckNames(name);
+            screen.CheckText(name);
+        }
+    }
+
+    /// <summary>The picture on screen, when it is ready.</summary>
+    private static async Task<T> ChartAsync<T>(Screen screen) where T : EntryChart
+    {
+        // the first round only finds out how much room there is
+        for (var round = 0; round < 3; round++)
+        {
+            screen.Settle();
+            await screen.Window.GetVisualDescendants().OfType<T>().Single().Ready;
+        }
+
+        screen.Settle();
+        return screen.Window.GetVisualDescendants().OfType<T>().Single();
+    }
+
+    [AvaloniaFact]
     public async Task A_million_entries_scroll_with_few_rows_alive()
     {
         const int Count = 1_000_000;
@@ -291,6 +419,46 @@ public sealed class FoldersTests : IDisposable
         Assert.True(opened < TimeSpan.FromSeconds(10) && slowest < TimeSpan.FromSeconds(1), $"open {opened}, slowest step {slowest}");
     }
 
+    /// <summary>The default selection of a list compares every marked row with every other one, which would take minutes.</summary>
+    [AvaloniaFact]
+    public async Task Hundred_thousand_marked_rows_are_let_go_at_once()
+    {
+        const int Count = 100_000;
+        var page = ShowMany(Count);
+        await page.Loaded;
+        _shell.Show(page);
+        await page.OpenAsync(page.Rows[0]);
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        screen.Capture();
+        var list = screen.Window.GetVisualDescendants().OfType<ListBox>().Single();
+
+        var times = new List<string>();
+        Time("mark", list.SelectAll);
+        Assert.Equal(Count + 1, page.SelectedCount);
+        Time("mark one", () => list.SelectedIndex = 5);
+        Assert.Equal(1, page.SelectedCount);
+        list.SelectAll();
+        Time("close", () => page.Close(page.Rows[0]));
+        Assert.Equal(1, page.SelectedCount);
+        await page.OpenAsync(page.Rows[0]);
+        list.SelectAll();
+        for (var i = 1; i <= Count; i += 1000)
+            page.Tree.Remove(page.Rows[i].Index);
+        Time("delete", _shell.Scan!.ReportChange);
+        Assert.Equal(Count + 1 - Count / 1000, page.SelectedCount);
+        if (Environment.GetEnvironmentVariable("SUKOD_SHOTS") is { } shots)
+            File.WriteAllLines(Path.Combine(shots, "marked-folders.txt"), times);
+
+        void Time(string name, Action action)
+        {
+            var clock = Stopwatch.StartNew();
+            action();
+            screen.Settle();
+            times.Add($"{name} {clock.ElapsedMilliseconds} ms");
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), times[^1]);
+        }
+    }
+
     /// <summary>One folder with many generated files.</summary>
     private FoldersPage ShowMany(int count)
     {
@@ -299,13 +467,7 @@ public sealed class FoldersTests : IDisposable
         tree.AddChildren(folder, Enumerable.Range(0, count)
             .Select(i => new NewEntry($"Sample {i:0000000}.bin", i * 100L, i * 100L, 1, EntryFlags.None)).ToArray());
         tree.Complete();
-        _shell.Use(Scan(tree));
+        _shell.Use(SamplePlatform.Scan(tree));
         return (FoldersPage)_shell.Tabs[2].Page;
     }
-
-    private static OpenScan Scan(FileTree tree) => new(new ScanResult
-    {
-        Tree = tree, Mode = AccessMode.Full, Issues = [], HasSizeOnDisk = true, FoundOnDisk = 0,
-        StartedAt = DateTimeOffset.Now, Duration = TimeSpan.Zero,
-    }, "Sample");
 }

@@ -90,6 +90,7 @@ public class SavedScansTests
 
         for (var length = 0; length < good.Length; length += 1 + length / 200)
             await Assert.ThrowsAsync<InvalidDataException>(() => Load(good[..length]));
+        string[] texts = ["The saved scan is damaged.", "This is not a saved scan.", "This scan was saved by another version of Sukod."];
         var random = new Random(1);
         for (var i = 0; i < 600; i++)
         {
@@ -100,8 +101,10 @@ public class SavedScansTests
                 // a few bits in the compression header mean nothing
                 AssertSame(scan, await Load(bad));
             }
-            catch (InvalidDataException)
+            catch (InvalidDataException ex)
             {
+                // never the text of the decompressor
+                Assert.Contains(ex.Message, texts);
             }
         }
 

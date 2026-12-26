@@ -47,7 +47,10 @@ public sealed class FileList(Shell shell, OpenScan scan) : Observable
     public void ShowInFolders(FileRow row)
     {
         scan.LookAt(scan.Tree.Parent(row.Index), row.Index);
-        shell.Show(shell.Tabs.First(tab => tab.Page is FoldersPage).Page);
+        var folders = shell.Tabs.Select(tab => tab.Page).OfType<FoldersPage>().First();
+        // a picture may have no room for it
+        folders.View = FolderView.List;
+        shell.Show(folders);
     }
 }
 

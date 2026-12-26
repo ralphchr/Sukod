@@ -81,6 +81,21 @@ public sealed class WindowsListerTests : IDisposable
         Assert.Equal(FileTree.ToSeconds(new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc)), entries["plain"].Modified);
     }
 
+    [Fact]
+    public async Task An_empty_file_with_a_very_old_date_is_not_an_unknown_one()
+    {
+        File.SetLastWriteTimeUtc(_folder.File("old", 0), new DateTime(1965, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        foreach (var lister in new IFileLister[] { new WindowsLister(), new PortableLister() })
+        {
+            var scan = await Scanner.ScanAsync(
+                new ScanRequest(_folder.Path, AccessMode.Standard, lister), null, TestContext.Current.CancellationToken);
+            Assert.False(scan.Tree.HasUnknownSize(1));
+            Assert.False(scan.Tree.FindIncomplete().HasAnySet());
+            Assert.Equal(1970, scan.Tree.Modified(1)?.Year);
+        }
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
@@ -169,6 +184,7 @@ public sealed class WindowsListerTests : IDisposable
         Assert.InRange(entries["compressed"].Allocated, 1, size / 2);
         Assert.InRange(entries["system-compressed"].Allocated, 1, size / 2);
         Assert.Equal(size / 2, entries["sparse"].Allocated);
+        Assert.All(entries, entry => Assert.Equal(entry.Value, Read(_folder.Path, entry.Key)));
     }
 
     [Fact]
@@ -253,6 +269,7 @@ public sealed class WindowsListerTests : IDisposable
         Assert.Throws<IOException>(() => List(path + @"\unfilled"));
         var error = Assert.Throws<IOException>(() => new WindowsLister().OpenRead(path + @"\online"));
         Assert.Contains("(395)", error.Message);
+        Assert.Equal(before["online"], Read(path, "online"));
         Assert.Equal(before["online"], List(path)["online"]);
     }
 

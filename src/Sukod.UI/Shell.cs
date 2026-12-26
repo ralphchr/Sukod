@@ -20,6 +20,7 @@ public sealed class Shell : Observable
     private ScanningPage? _scanning;
     private Page _page;
     private OpenScan? _scan;
+    private SearchPage? _search;
     private Dialog? _dialog;
     private Notice? _notice;
     private Work? _work;
@@ -57,10 +58,13 @@ public sealed class Shell : Observable
         get => Tabs.FirstOrDefault(tab => tab.Page == (_history.LastOrDefault() ?? _page)) ?? Tabs[0];
         set
         {
-            if (value is not null && value != CurrentTab)
+            if (value is not null && value != ActiveTab)
                 Show(value.Page == Start ? Home : value.Page);
         }
     }
+
+    /// <summary>The tab that is marked. None is while a page is open that belongs to all of them.</summary>
+    public Tab? ActiveTab => _page is SearchPage or SettingsPage ? null : CurrentTab;
 
     public OpenScan? Scan => _scan;
 
@@ -117,7 +121,7 @@ public sealed class Shell : Observable
     public event Action? CloseRequested;
 
     /// <summary>The scan the current page is about.</summary>
-    private OpenScan? ShownScan => CurrentTab == Tabs[0] ? null : _scan;
+    private OpenScan? ShownScan => CurrentTab == Tabs[0] && _page is not SearchPage ? null : _scan;
 
     /// <summary>The first tab shows the running scan while there is one.</summary>
     private Page Home => _scanning ?? (Page)Start;
@@ -145,6 +149,18 @@ public sealed class Shell : Observable
     {
         if (_page is not SettingsPage)
             Open(new SettingsPage(this));
+    }
+
+    /// <summary>The search in the scan on screen.</summary>
+    public SearchPage? Search => _search;
+
+    /// <summary>Does nothing without a scan. What was searched before is still there.</summary>
+    public void OpenSearch()
+    {
+        if (_search is null || _page == _search)
+            return;
+        _search.WantsText = !_search.IsActive;
+        Open(_search);
     }
 
     /// <summary>Closes the topmost thing. False when there is nothing left to close.</summary>
@@ -273,6 +289,7 @@ public sealed class Shell : Observable
     public void Use(OpenScan scan)
     {
         _scan = scan;
+        _search = new SearchPage(this, scan);
         while (Tabs.Count > 1)
             Tabs.RemoveAt(Tabs.Count - 1);
         var overview = new OverviewPage(this, scan);
@@ -307,6 +324,7 @@ public sealed class Shell : Observable
         page.Shown();
         Changed(nameof(Page));
         Changed(nameof(CurrentTab));
+        Changed(nameof(ActiveTab));
         AccessChanged();
     }
 }

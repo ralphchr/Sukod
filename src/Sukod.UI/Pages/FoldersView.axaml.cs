@@ -1,16 +1,24 @@
+using System.ComponentModel;
 using Avalonia.Controls;
+using Avalonia.Controls.Selection;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Sukod.UI.Controls;
 
 namespace Sukod.UI.Pages;
 
 public partial class FoldersView : UserControl
 {
+    private FoldersPage? _page;
+    private EntryChart? _chart;
+
     public FoldersView()
     {
         InitializeComponent();
+        // the default one is slow when thousands of rows are marked
+        List.Selection = new SelectionModel<TreeRow> { SingleSelect = false };
         List.SelectionChanged += (_, _) => Selected();
         // before the list handles the keys itself
         List.AddHandler(KeyDownEvent, KeyPressed, RoutingStrategies.Tunnel);
@@ -21,17 +29,80 @@ public partial class FoldersView : UserControl
                 _ = row.Toggle();
         };
         Delete.Click += (_, _) => DeleteSelected();
+        Up.Click += (_, _) => _chart?.Back();
+        Picture.KeyDown += (_, e) =>
+        {
+            if (e is not { Key: Key.Delete, KeyModifiers: KeyModifiers.None } || !Page.CanDelete)
+                return;
+            DeleteSelected();
+            e.Handled = true;
+        };
+        Picture.SizeChanged += (_, e) => SizeMap(e.NewSize.Height);
     }
 
     private FoldersPage Page => (FoldersPage)DataContext!;
 
-    protected override async void OnLoaded(RoutedEventArgs e)
+    protected override void OnLoaded(RoutedEventArgs e)
     {
         base.OnLoaded(e);
         // the page still knows what was marked when it was left
         Page.SelectedCount = List.Selection.Count;
-        if (await Page.RevealAsync() is { } row && IsLoaded)
-            GoTo(row);
+        _page = Page;
+        _page.PropertyChanged += PageChanged;
+        _ = ShowPlaceAsync(true);
+    }
+
+    protected override void OnUnloaded(RoutedEventArgs e)
+    {
+        base.OnUnloaded(e);
+        // it stays when this view is gone
+        _page?.PropertyChanged -= PageChanged;
+    }
+
+    private void PageChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(FoldersPage.IsList))
+            _ = ShowPlaceAsync(false);
+        else if (e.PropertyName == "")
+            _chart?.Refresh();
+    }
+
+    /// <summary>Each view starts where the one before it was.</summary>
+    private async Task ShowPlaceAsync(bool takeFocus)
+    {
+        ShowChart(Page.View switch { FolderView.Map => new TreemapView(), FolderView.Ring => new PieChart(), _ => null });
+        if (Page.IsList && await Page.RevealAsync() is { } row && IsLoaded && Page.IsList)
+            GoTo(row, takeFocus);
+    }
+
+    private void ShowChart(EntryChart? chart)
+    {
+        _chart = chart;
+        Picture.Content = chart;
+        SizeMap(Picture.Bounds.Height);
+        var page = Page;
+        page.Marked = null;
+        if (chart is null)
+            return;
+        var scan = page.Scan;
+        chart.Tree = scan.Tree;
+        chart.IsIncomplete = scan.IsIncomplete;
+        chart.Folder = scan.Folder;
+        chart.Selected = scan.Selected;
+        chart.PlaceChanged += (_, _) => page.LookAt(chart.Folder, chart.Selected);
+        chart.PropertyChanged += (_, e) =>
+        {
+            // the picture before this one also says that nothing is marked any more
+            if (e.Property == EntryChart.MarkedProperty && chart == _chart)
+                page.Marked = chart.Marked;
+        };
+    }
+
+    /// <summary>Fills the page, but never gets too low to read. The ring knows its height itself.</summary>
+    private void SizeMap(double room)
+    {
+        if (_chart is TreemapView map)
+            map.Height = Math.Max(room, 440);
     }
 
     private void Selected()
@@ -78,7 +149,7 @@ public partial class FoldersView : UserControl
         }
     }
 
-    private void GoTo(TreeRow row)
+    private void GoTo(TreeRow row, bool takeFocus = true)
     {
         var index = Page.Rows.IndexOf(row);
         if (index < 0)
@@ -86,8 +157,10 @@ public partial class FoldersView : UserControl
         List.SelectedIndex = index;
         List.ScrollIntoView(index);
         // rows out of sight exist only after the next layout
-        Dispatcher.UIThread.Post(() => List.ContainerFromIndex(index)?.Focus(NavigationMethod.Directional), DispatcherPriority.Loaded);
+        if (takeFocus)
+            Dispatcher.UIThread.Post(() => List.ContainerFromIndex(index)?.Focus(NavigationMethod.Directional), DispatcherPriority.Loaded);
     }
 
-    private void DeleteSelected() => _ = Page.DeleteAsync(List.Selection.SelectedItems.OfType<TreeRow>().ToArray());
+    private void DeleteSelected() =>
+        _ = Page.IsList ? Page.DeleteAsync(List.Selection.SelectedItems.OfType<TreeRow>().ToArray()) : Page.DeleteMarkedAsync();
 }

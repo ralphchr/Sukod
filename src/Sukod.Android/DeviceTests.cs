@@ -5,6 +5,7 @@ using Android.App;
 using Android.OS;
 using Android.Runtime;
 using Sukod.Core;
+using Sukod.Droid.Shell;
 
 namespace Sukod.Droid;
 
@@ -41,6 +42,7 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
                 Odd_names_and_unreadable_entries_are_kept();
                 Very_old_dates_are_still_known();
                 Reading_one_entry_gives_the_same_as_the_list(_folder);
+                Kept_names_never_hide_a_change(_folder);
                 Changed_files_are_not_deleted(_folder);
                 A_folder_is_deleted_with_everything_in_it(platform, _folder);
                 results.PutString("platform", Granted_permissions_show_storage_and_apps(platform));
@@ -165,7 +167,7 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
         var (apps, missing) = platform.GetAppUsageAsync(default).GetAwaiter().GetResult();
         var own = apps.Single(app => app.Package == Application.Context.PackageName);
         Check(own is { Name: "Sukod", AppBytes: > 0, DataBytes: >= 0, CacheBytes: >= 0 }, $"own size is {own}");
-        return $"locations={platform.GetLocations(AccessMode.Standard).Count} apps={apps.Count} missing={missing}";
+        return $"locations={platform.GetLocations(AccessMode.Standard).Count} apps={apps.Count} missing={missing.Count}";
     }
 
     private static void Reading_one_entry_gives_the_same_as_the_list(string root)
@@ -182,6 +184,43 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
         Check(Fails<IOException>(() => lister.Read(root + "/missing", "x", default)), "a missing folder looks empty");
         Check(Fails<UnauthorizedAccessException>(
             () => lister.Read("/storage/emulated/0/Android/data", "missing", default)), "a private file looks gone");
+    }
+
+    private static void Kept_names_never_hide_a_change(string root)
+    {
+        var folder = Directory.CreateDirectory(root + "/names").FullName;
+        var lister = new AndroidLister();
+        var remover = new AndroidRemover();
+        foreach (var name in (string[])["other case", "deleted", "new", "waited"])
+            File.WriteAllText($"{folder}/{name}", "1");
+        NewEntry? Read(string name) => lister.Read(folder, name, default);
+        var before = List(folder).ToDictionary(entry => entry.Name);
+
+        // reading any file keeps the names of all
+        Read("waited");
+        File.Delete(folder + "/other case");
+        File.WriteAllText(folder + "/OTHER CASE", "another file");
+        Check(Fails<IOException>(() => remover.DeletePermanently(folder + "/other case", before["other case"])), "deleted a replacement");
+        Check(List(folder).Exists(entry => entry.Name == "OTHER CASE"), "the replacement is gone");
+        Check(Read("other case") is null, "names were kept after a failed delete");
+
+        Read("waited");
+        File.Delete(folder + "/deleted");
+        Check(Read("deleted") is null, "a deleted file is still there");
+
+        Read("waited");
+        File.Delete(folder + "/new");
+        File.WriteAllText(folder + "/new", "another file");
+        Check(Read("new")!.Value.Size == 12, "the details of the old file were kept");
+        Check(Fails<IOException>(() => remover.DeletePermanently(folder + "/new", before["new"])), "deleted a new file");
+
+        Read("waited");
+        // Android ignores a rename that only changes letter case
+        File.Move(folder + "/waited", folder + "/step");
+        File.Move(folder + "/step", folder + "/WAITED");
+        Thread.Sleep(2100);
+        Check(Read("waited") is null, "names were kept for too long");
+        Directory.Delete(folder, true);
     }
 
     private static void Changed_files_are_not_deleted(string root)
@@ -213,9 +252,17 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
         Directory.CreateDirectory(folder + "/now a folder");
         Check(Listed("replaced") with { FileId = 0 } == before["replaced"] with { FileId = 0 }, "the copy isn't alike");
 
-        foreach (var name in (string[])["content", "date", "replaced", "now a folder"])
+        foreach (var name in (string[])["content", "date", "now a folder"])
             Refused(name, before[name]);
         Refused("full", before["full"]);
+        // the engine never knows the number of a folder
+        Refused("full", before["full"] with { FileId = 0 });
+        Refused("content", before["content"] with { FileId = 1 });
+        // a memory card can give the same file a new number at any time, so there the number proves nothing
+        if (SharedStorage.IsOnCard(folder + "/replaced"))
+            remover.DeletePermanently(folder + "/replaced", before["replaced"]);
+        else
+            Refused("replaced", before["replaced"]);
         Check(Fails<IOException>(() => remover.Recycle(folder + "/unchanged")) && !remover.CanRecycle(folder + "/unchanged"), "recycled");
         Check(Fails<FileNotFoundException>(() => remover.DeletePermanently(folder + "/missing", before["date"])), "missing");
 
@@ -255,6 +302,12 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
         var file = lister.Read(root + "/target", "file", default)!.Value;
 
         Check(Fails<IOException>(() => remover.DeletePermanently(root + "/link/file", file)), "a link was followed");
+        Directory.CreateDirectory(root + "/folder");
+        var folder = lister.Read(root, "folder", default)!.Value with { FileId = 0 };
+        Directory.Delete(root + "/folder");
+        File.CreateSymbolicLink(root + "/folder", root + "/target");
+        Check(Fails<IOException>(() => remover.DeletePermanently(root + "/folder", folder)), "a link passed as a folder");
+        Check(File.Exists(root + "/folder/file"), "the link or its target is gone");
         remover.DeletePermanently(root + "/link", link);
         Check(File.Exists(root + "/target/file") && !Path.Exists(root + "/link"), "the target of a link is gone");
         Directory.Delete(root, true);

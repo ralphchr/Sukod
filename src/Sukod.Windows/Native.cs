@@ -105,7 +105,7 @@ internal static unsafe partial class Native
         public uint nFileIndexLow;
     }
 
-    public const int FileAttributeTagInfo = 9, FileIdInfo = 18;
+    public const int FileBasicInfo = 0, FileStandardInfo = 1, FileAttributeTagInfo = 9, FileIdInfo = 18;
     public const int FileDispositionInfo = 4, FileDispositionInfoEx = 21;
 
     [LibraryImport("kernel32", SetLastError = true)]

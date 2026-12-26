@@ -3,11 +3,22 @@ using Sukod.Core;
 
 namespace Sukod.UI.Pages;
 
-/// <summary>All folders and files as a tree. Only the rows of open folders exist, in one flat list.</summary>
+public enum FolderView
+{
+    List,
+    Map,
+    Ring,
+}
+
+/// <summary>
+/// All folders and files as a tree, or one folder as a picture. Only the rows of open folders exist, in one flat list.
+/// </summary>
 public sealed class FoldersPage : Page
 {
     private readonly OpenScan _scan;
     private int _selected;
+    private int? _marked;
+    private FolderView _view;
 
     public FoldersPage(Shell shell, OpenScan scan) : base(shell)
     {
@@ -34,23 +45,65 @@ public sealed class FoldersPage : Page
 
     public bool HasSizeOnDisk => _scan.Result.HasSizeOnDisk;
 
-    public bool CanDelete => _scan.IsFromThisSystem;
+    public IReadOnlyList<FolderView> Views { get; } = Enum.GetValues<FolderView>();
 
-    public int SelectedCount
+    public FolderView View
     {
-        get => _selected;
+        get => _view;
         set
         {
-            if (!Set(ref _selected, value))
+            if (!Set(ref _view, value))
                 return;
-            Changed(nameof(HasSelection));
-            Changed(nameof(DeleteText));
+            Changed(nameof(IsList));
+            SelectionChanged();
         }
     }
 
-    public bool HasSelection => _selected > 0;
+    public bool IsList => View == FolderView.List;
 
-    public string DeleteText => HasSelection ? $"Delete {Texts.Items(_selected)}" : "Delete";
+    /// <summary>The folder in the picture.</summary>
+    public string Place => Tree.FullPath(_scan.Folder);
+
+    /// <summary>The entry that the picture on screen shows as marked. Only this one can be deleted there.</summary>
+    public int? Marked
+    {
+        get => _marked;
+        set
+        {
+            if (!Set(ref _marked, value))
+                return;
+            Changed(nameof(MarkedText));
+            SelectionChanged();
+        }
+    }
+
+    /// <summary>
+    /// Always says what the button would delete, because the picture's own line can be about the entry under the pointer
+    /// or scrolled away.
+    /// </summary>
+    public string MarkedText => _marked is { } index ? $"Marked: {Tree.Name(index)}, {_scan.SizeText(index)}" : "";
+
+    public bool CanGoUp => _scan.Folder != FileTree.Root;
+
+    public bool CanDelete => _scan.IsFromThisSystem;
+
+    /// <summary>Marked rows of the list, or what is marked in the picture.</summary>
+    public int SelectedCount
+    {
+        get => IsList ? _selected : _marked is null ? 0 : 1;
+        set
+        {
+            if (Set(ref _selected, value))
+                SelectionChanged();
+        }
+    }
+
+    public bool HasSelection => SelectedCount > 0;
+
+    public string DeleteText => HasSelection ? $"Delete {Texts.Items(SelectedCount)}" : "Delete";
+
+    /// <summary>For a phone, where the button shares its line with the switch.</summary>
+    public string ShortDeleteText => HasSelection ? $"Delete {Texts.Number(SelectedCount)}" : "Delete";
 
     public Task ToggleAsync(TreeRow row)
     {
@@ -85,18 +138,29 @@ public sealed class FoldersPage : Page
     /// <summary>Tells the other pages where the user is: inside an open folder, or at a closed folder or file.</summary>
     public void LookAt(TreeRow row)
     {
+        // the row that stands for the current place, for example after a change of the view
+        if (row.Index == (_scan.Selected ?? _scan.Folder))
+            return;
         if (row.IsOpen)
-            _scan.LookAt(row.Index);
+            LookAt(row.Index);
         else
-            _scan.LookAt(Tree.Parent(row.Index), row.Index);
+            LookAt(Tree.Parent(row.Index), row.Index);
     }
 
-    /// <summary>Opens all folders around the place the user came from. Null when that is the top.</summary>
+    public void LookAt(int folder, int? selected = null)
+    {
+        _scan.LookAt(folder, selected);
+        Changed(nameof(Place));
+        Changed(nameof(CanGoUp));
+    }
+
+    /// <summary>Opens the folders down to the place the user came from. Null when that is the top.</summary>
     public async Task<TreeRow?> RevealAsync()
     {
         await Loaded;
+        var (folder, selected) = (_scan.Folder, _scan.Selected);
         var path = new Stack<int>();
-        for (var i = _scan.Selected ?? _scan.Folder; i != FileTree.Root; i = Tree.Parent(i))
+        for (var i = selected ?? folder; i != FileTree.Root; i = Tree.Parent(i))
             path.Push(i);
         TreeRow? row = null;
         while (path.TryPop(out var index))
@@ -108,6 +172,9 @@ public sealed class FoldersPage : Page
             row = next;
         }
 
+        // the user was inside it
+        if (selected is null && row?.Index == folder)
+            await OpenAsync(row);
         return row;
     }
 
@@ -122,6 +189,16 @@ public sealed class FoldersPage : Page
 
     public Task DeleteAsync(IEnumerable<TreeRow> rows) =>
         DeleteFlow.RunAsync(Shell, _scan, rows.Select(row => row.Index).ToArray());
+
+    public Task DeleteMarkedAsync() => _marked is { } index ? DeleteFlow.RunAsync(Shell, _scan, [index]) : Task.CompletedTask;
+
+    private void SelectionChanged()
+    {
+        Changed(nameof(SelectedCount));
+        Changed(nameof(HasSelection));
+        Changed(nameof(DeleteText));
+        Changed(nameof(ShortDeleteText));
+    }
 
     private async Task LoadAsync() => Rows.AddRange(await ChildrenAsync(FileTree.Root, 0));
 
@@ -193,9 +270,7 @@ public sealed class TreeRow(FoldersPage page, int index, int depth) : Observable
 
     public string Name => page.Tree.Name(Index);
 
-    public string SizeText => !IsUnknown ? page.Scan.SizeText(Index)
-        : page.IsCancelled && IsFolder ? "not scanned"
-        : "unknown size";
+    public string SizeText => IsUnknown && IsFolder && page.IsCancelled ? "not scanned" : page.Scan.SizeText(Index);
 
     public string OnDiskText => IsUnknown ? "" : Texts.Size(page.Tree.Allocated(Index), page.Scan.IsIncomplete(Index));
 

@@ -12,6 +12,9 @@ internal sealed class ScanRun(ScanRequest request, IProgress<ScanProgress>? prog
     private readonly List<ScanIssue> _issues = [];
     private readonly FileIdMap _seen = new();
     private readonly List<(int First, int Other)> _hardLinks = [];
+    // files whose names were listed with different details, by their first name, with what a second look at each name gave
+    private readonly Dictionary<int, NewEntry?> _unsure = [];
+    private readonly Stack<(int Name, int First)> _toReadAgain = new();
     // last in, first out: finishing one branch before the next keeps this short
     private readonly Stack<(int Folder, string ParentPath)> _waiting = new();
     private readonly HashSet<int> _busy = [];
@@ -35,7 +38,9 @@ internal sealed class ScanRun(ScanRequest request, IProgress<ScanProgress>? prog
         {
             using (cancel.Register(WakeAll))
             {
-                Workers.Run(Math.Clamp(Environment.ProcessorCount, 2, 8), Work, () => progress?.Report(Snapshot()), cancel);
+                RunWorkers(Work);
+                if (FindUnsure())
+                    RunWorkers(ReadAgain);
             }
         }
         finally
@@ -51,6 +56,7 @@ internal sealed class ScanRun(ScanRequest request, IProgress<ScanProgress>? prog
             _tree.AddFlags(folder, EntryFlags.Unreadable);
         }
 
+        SettleDetails();
         SettleHardLinks();
         _tree.Complete();
         progress?.Report(Snapshot());
@@ -67,6 +73,9 @@ internal sealed class ScanRun(ScanRequest request, IProgress<ScanProgress>? prog
             FoundOnDisk = _tree.Allocated(FileTree.Root),
         };
     }
+
+    private void RunWorkers(Action work) =>
+        Workers.Run(Math.Clamp(Environment.ProcessorCount, 2, 8), work, () => progress?.Report(Snapshot()), cancel);
 
     private void Work()
     {
@@ -169,6 +178,94 @@ internal sealed class ScanRun(ScanRequest request, IProgress<ScanProgress>? prog
             else
                 _hardLinks.Add((known, first + i));
         }
+    }
+
+    /// <summary>
+    /// Finds files whose names don't agree. After a change, Windows corrects the listing only for the name that was
+    /// used for it, so the others can show an old size for years.
+    /// </summary>
+    /// <remarks>When only one name is inside the scan, nothing in a listing tells that its details are old.</remarks>
+    private bool FindUnsure()
+    {
+        lock (_gate)
+        {
+            foreach (var (first, other) in _hardLinks)
+            {
+                if (DetailsOf(first) != DetailsOf(other) && _unsure.TryAdd(first, null))
+                    _toReadAgain.Push((first, first));
+            }
+
+            // all names, because the second look also corrects the listing, which is compared before a deletion
+            foreach (var (first, other) in _hardLinks)
+            {
+                if (_unsure.ContainsKey(first))
+                    _toReadAgain.Push((other, first));
+            }
+
+            return _toReadAgain.Count > 0;
+        }
+    }
+
+    private (long, long, DateTime?) DetailsOf(int file) => (_tree.Size(file), _tree.Allocated(file), _tree.Modified(file));
+
+    private void ReadAgain()
+    {
+        while (true)
+        {
+            string folder, name, path;
+            int first;
+            lock (_gate)
+            {
+                if (Stopped || !_toReadAgain.TryPop(out var next))
+                    return;
+                (folder, name, path, first) =
+                    (_tree.FullPath(_tree.Parent(next.Name)), _tree.Name(next.Name), _tree.FullPath(next.Name), next.First);
+            }
+
+            NewEntry? found = null;
+            Exception? error = null;
+            try
+            {
+                found = request.Lister.Read(folder, name, cancel) ?? throw new FileNotFoundException("It was gone when it was read again.");
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+
+            lock (_gate)
+            {
+                if (_closed)
+                    return;
+                // names can still disagree, when the file is being changed or is only stored online: the latest date
+                // counts, whichever name was read first
+                if (found is { } now && (_unsure[first] is not { } known
+                    || (now.Modified, now.Size, now.Allocated).CompareTo((known.Modified, known.Size, known.Allocated)) > 0))
+                    _unsure[first] = now;
+                else if (error is not null && !cancel.IsCancellationRequested)
+                    _issues.Add(new ScanIssue(path, ReasonOf(error), error.Message));
+            }
+        }
+    }
+
+    /// <summary>Gives all names of an unsure file the same details, or none when they are still not known.</summary>
+    private void SettleDetails()
+    {
+        foreach (var (first, found) in _unsure)
+        {
+            _interrupted |= found is null && cancel.IsCancellationRequested;
+            _bytes += (found?.Size ?? 0) - _tree.Size(first);
+            Settle(first, found);
+        }
+
+        foreach (var (first, other) in _hardLinks)
+        {
+            if (_unsure.TryGetValue(first, out var found))
+                Settle(other, found);
+        }
+
+        void Settle(int file, NewEntry? found) =>
+            _tree.SetDetails(file, found?.Size ?? 0, found?.Allocated ?? 0, found?.Modified ?? 0);
     }
 
     /// <summary>Counts the name whose path sorts first, because which one a worker saw first is chance.</summary>

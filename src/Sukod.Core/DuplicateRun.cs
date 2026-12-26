@@ -53,7 +53,11 @@ internal sealed class DuplicateRun(
                 return [];
             }
 
-            if (tree.Has(index, EntryFlags.Folder | EntryFlags.Link | EntryFlags.HardLinkCopy) || tree.Size(index) == 0)
+            if (tree.Has(index, EntryFlags.Folder | EntryFlags.Link | EntryFlags.HardLinkCopy))
+                continue;
+            if (tree.HasUnknownSize(index))
+                _issues.Add(new ScanIssue(tree.FullPath(index), IssueReason.ReadError, "Its size is unknown, so it can't be compared."));
+            if (tree.Size(index) == 0)
                 continue;
             if (tree.Has(index, EntryFlags.CloudOnly))
                 cloudOnly++;
