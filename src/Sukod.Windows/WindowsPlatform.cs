@@ -126,7 +126,7 @@ public sealed class WindowsPlatform(string? startupScanPath) : IPlatform
 
     public Task<AccessRequestResult> RequestAppUsageAsync() => throw new NotSupportedException();
 
-    public Task<IReadOnlyList<AppUsage>> GetAppUsageAsync(CancellationToken cancel) => throw new NotSupportedException();
+    public Task<AppUsageList> GetAppUsageAsync(CancellationToken cancel) => throw new NotSupportedException();
 
     /// <summary>Lets this process read past folder permissions. False when the account doesn't have that right.</summary>
     internal static bool SetBackupPrivilege(bool enabled)

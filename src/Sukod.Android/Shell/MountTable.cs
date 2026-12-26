@@ -75,6 +75,8 @@ internal sealed partial class MountTable
     private static string? WhySkipped(Mount mount) => mount switch
     {
         { Path: "/" } => null,
+        { Path: "/apex" or "/bootstrap-apex" } =>
+            "This is the content of files that are counted already.",
         { Path: var path } when IsInside(path, "/apex") || IsInside(path, "/bootstrap-apex") || mount.Device.StartsWith("7:") =>
             "This is the content of a file that is counted already.",
         { Path: var path } when IsInside(path, "/mnt/media_rw") => "An SD card or USB drive is scanned on its own.",

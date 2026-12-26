@@ -1,0 +1,84 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:Sukod.UI.Controls"
+             xmlns:p="using:Sukod.UI.Pages"
+             x:Class="Sukod.UI.Pages.FoldersView" x:DataType="p:FoldersPage" Classes="page">
+  <UserControl.Styles>
+    <Style Selector="TextBlock.cell"><Setter Property="Width" Value="96" /><Setter Property="TextAlignment" Value="Right" /></Style>
+    <!-- room for texts like "at least 999.9 GB" -->
+    <Style Selector="TextBlock.size"><Setter Property="Width" Value="136" /></Style>
+    <Style Selector=".narrow TextBlock.size"><Setter Property="Width" Value="124" /></Style>
+    <Style Selector="StackPanel.share"><Setter Property="Orientation" Value="Horizontal" /><Setter Property="Width" Value="190" /></Style>
+    <Style Selector="ListBoxItem" x:DataType="p:TreeRow">
+      <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
+    </Style>
+  </UserControl.Styles>
+
+  <DockPanel Classes="body">
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,24">
+      <StackPanel Classes="actions">
+        <Panel Classes="waits">
+          <Button Name="Delete" IsVisible="{Binding CanDelete}" IsEnabled="{Binding HasSelection}">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <c:Icon Data="{StaticResource IconDelete}" />
+              <TextBlock Text="{Binding DeleteText}" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </Panel>
+      </StackPanel>
+      <StackPanel>
+        <TextBlock Classes="heading cut" Text="{Binding Title}" />
+        <TextBlock Classes="soft cut" Text="{Binding Summary}" />
+      </StackPanel>
+    </DockPanel>
+
+    <Border Classes="card" Padding="12">
+      <DockPanel>
+        <Grid DockPanel.Dock="Top" Classes="big-screen" ColumnDefinitions="*,Auto,Auto,Auto,Auto" Margin="12,4,12,8">
+          <TextBlock Classes="soft small" Text="Name" Margin="44,0,0,0" />
+          <StackPanel Grid.Column="1" Classes="share"><TextBlock Classes="soft small" Text="Part of its folder" /></StackPanel>
+          <TextBlock Grid.Column="2" Classes="soft small cell" Text="Files" />
+          <TextBlock Grid.Column="3" Classes="soft small cell size" Text="Size" />
+          <TextBlock Grid.Column="4" Classes="soft small cell" Text="On disk" IsVisible="{Binding HasSizeOnDisk}" />
+        </Grid>
+        <ListBox Name="List" Classes="rows" ItemsSource="{Binding Rows}" SelectionMode="Multiple" AutomationProperties.Name="Folders and files">
+          <ListBox.ItemTemplate>
+            <DataTemplate DataType="p:TreeRow">
+              <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
+                <DockPanel>
+                  <Border Width="{Binding Indent}" />
+                  <Panel Width="44">
+                    <Button Classes="round plain" Focusable="False" Command="{Binding Toggle}" IsVisible="{Binding CanOpen}"
+                            AutomationProperties.Name="{Binding ArrowLabel}">
+                      <c:Icon Data="{Binding Arrow, Converter={x:Static c:Icon.FromKey}}" />
+                    </Button>
+                  </Panel>
+                  <c:Icon Margin="0,0,12,0" Data="{Binding Icon, Converter={x:Static c:Icon.FromKey}}" />
+                  <ItemsControl DockPanel.Dock="Right" Classes="big-screen" ItemsSource="{Binding Badges}" Margin="12,0" VerticalAlignment="Center">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                  </ItemsControl>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Classes="cut" Text="{Binding Name}" />
+                    <TextBlock Classes="small-screen soft small cut" Text="{Binding Details}" />
+                  </StackPanel>
+                </DockPanel>
+                <StackPanel Grid.Column="1" Classes="share big-screen" Spacing="12">
+                  <c:TickMeter Width="118" Height="12" Value="{Binding Share}" VerticalAlignment="Center" />
+                  <TextBlock Classes="soft" Text="{Binding ShareText}" VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock Grid.Column="2" Classes="soft cell big-screen" Text="{Binding FilesText}" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="3" VerticalAlignment="Center">
+                  <TextBlock Classes="strong cell size" Text="{Binding SizeText}" />
+                  <TextBlock Classes="small-screen soft small cell size" Text="{Binding ShareText}" />
+                </StackPanel>
+                <Panel Grid.Column="4" Classes="big-screen">
+                  <TextBlock Classes="soft cell" Text="{Binding OnDiskText}" VerticalAlignment="Center" IsVisible="{Binding HasOnDisk}" />
+                </Panel>
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </DockPanel>
+    </Border>
+  </DockPanel>
+</UserControl>

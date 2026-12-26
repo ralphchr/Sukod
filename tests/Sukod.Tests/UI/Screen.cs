@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Avalonia;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Markup.Xaml.MarkupExtensions;
@@ -7,6 +8,8 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Sukod.UI.Controls;
 
 namespace Sukod.Tests;
 
@@ -28,14 +31,108 @@ internal sealed class Screen : IDisposable
     /// <summary>Folder for screenshots, or null to keep none.</summary>
     private static string? ShotFolder => Environment.GetEnvironmentVariable("SUKOD_SHOTS");
 
-    public Pixels Capture(string? name = null)
+    /// <summary>Handles everything that is waiting and draws one frame.</summary>
+    public void Settle()
     {
         Dispatcher.UIThread.RunJobs();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    public Pixels Capture(string? name = null)
+    {
+        // the entry animation would need real time to end
+        (_window.Content as Control)?.Classes.Remove("motion");
+        Settle();
+        Settle();
+
         var frame = _window.CaptureRenderedFrame() ?? throw new InvalidOperationException("Nothing was drawn.");
         if (name is not null && ShotFolder is { } folder)
             frame.Save(Path.Combine(Directory.CreateDirectory(folder).FullName, name + ".png"), PngBitmapEncoderOptions.Default);
         return new Pixels(frame);
     }
+
+    /// <summary>Fails when a text or button is cut off, shortened, or lies on top of another part of its group.</summary>
+    public void CheckFits(params string[] groups)
+    {
+        foreach (var group in groups)
+        {
+            var parts = _window.GetVisualDescendants().OfType<Control>().Single(control => control.Classes.Contains(group))
+                .GetVisualChildren().OfType<Control>().Where(part => part.IsEffectivelyVisible).Select(part => (Part: part, Area: AreaOf(part))).ToList();
+            foreach (var (part, area) in parts)
+            {
+                Assert.DoesNotContain(parts, other => other.Part != part && other.Area.Intersects(area));
+                foreach (var inner in part.GetSelfAndVisualDescendants().OfType<Control>().Where(control => control.IsEffectivelyVisible))
+                {
+                    if (inner is not (TextBlock or Button))
+                        continue;
+                    Assert.True(area.Inflate(0.5).Contains(AreaOf(inner)), $"{group}: {inner} sticks out of its part");
+                    Assert.True(new Rect(_window.ClientSize).Contains(AreaOf(inner)), $"{group}: {inner} is outside the window");
+                    if (inner is TextBlock text)
+                    {
+                        Assert.True(text.TextLayout.WidthIncludingTrailingWhitespace <= text.Bounds.Width + 0.5, $"{group}: \"{text.Text}\" is cut off");
+                        Assert.DoesNotContain(text.TextLayout.TextLines, line => line.HasCollapsed);
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>Everything the keyboard can reach needs words for a screen reader, not the name of a class.</summary>
+    public void CheckNames(string where)
+    {
+        foreach (var control in _window.GetVisualDescendants().OfType<Control>().Where(control => control is { Focusable: true, IsEffectivelyVisible: true }))
+        {
+            var name = ControlAutomationPeer.CreatePeerForElement(control).GetName();
+            Assert.False(string.IsNullOrWhiteSpace(name), $"{where}: {control} has no name");
+            Assert.False(name.Contains(" { ") || name.StartsWith("Sukod."), $"{where}: {control} is called \"{name}\"");
+        }
+    }
+
+    /// <summary>Compares every text on screen with the pixels that are really drawn behind it.</summary>
+    public void CheckText(string where)
+    {
+        Settle();
+        var panels = _window.GetVisualDescendants().OfType<Glass>().Where(glass => glass.IsEffectivelyVisible)
+            .Select(glass => (Glass: glass, Area: AreaOf(glass))).ToList();
+        var texts = _window.GetVisualDescendants().OfType<TextBlock>()
+            .Where(text => text is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true, Bounds.Width: > 0 })
+            .SelectMany(text => text.TextLayout.HitTestTextRange(0, int.MaxValue).Select(line => (Text: text, Line: line)))
+            .Select(line => (line.Text, Area: line.Line.TransformToAABB(line.Text.TransformToVisual(_window)!.Value)))
+            // whole lines only, and nothing that lies below a floating panel
+            .Where(line => new Rect(_window.ClientSize).Contains(line.Area)
+                && !panels.Exists(panel => panel.Area.Intersects(line.Area) && !panel.Glass.IsVisualAncestorOf(line.Text)))
+            .ToList();
+        Assert.NotEmpty(texts);
+        foreach (var (text, _) in texts)
+            text.Opacity = 0;
+        var pixels = Capture();
+        foreach (var (text, _) in texts)
+            text.Opacity = 1;
+
+        // most pixels have the same few colours
+        var known = new Dictionary<(Color, Color), double>();
+        foreach (var (text, area) in texts)
+        {
+            var brushes = text is SizeText size ? new[] { size.Foreground, size.UnitBrush } : [text.Foreground];
+            foreach (var colour in brushes.Select(brush => Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color))
+            {
+                for (var y = (int)area.Y; y < area.Bottom; y += 2)
+                {
+                    for (var x = (int)area.X; x < area.Right; x += 2)
+                    {
+                        var pair = (colour, pixels[x, y]);
+                        if (!known.TryGetValue(pair, out var contrast))
+                            known[pair] = contrast = Contrast.Between(colour, pair.Item2);
+                        if (contrast < Contrast.Readable)
+                            Assert.Fail($"{where}: \"{text.Text ?? text.Inlines?.Text}\" has only {contrast:0.00} at {x}, {y}, {colour} on {pair.Item2}");
+                    }
+                }
+            }
+        }
+    }
+
+    private Rect AreaOf(Control control) => new Rect(control.Bounds.Size).TransformToAABB(control.TransformToVisual(_window)!.Value);
 
     public void Dispose()
     {
@@ -72,6 +169,9 @@ internal sealed class Pixels
 
 internal static class Contrast
 {
+    /// <summary>Lowest contrast at which normal text is easy to read.</summary>
+    public const double Readable = 4.5;
+
     public static double Between(Color text, Color background)
     {
         var (a, b) = (Luminance(Over(text, background)), Luminance(background));

@@ -1,0 +1,34 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:Sukod.UI.Controls"
+             xmlns:p="using:Sukod.UI.Pages"
+             x:Class="Sukod.UI.Pages.IssuesView" x:DataType="p:IssuesPage" Classes="page">
+  <UserControl.Styles>
+    <Style Selector="ListBoxItem" x:DataType="p:IssueRow">
+      <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
+    </Style>
+  </UserControl.Styles>
+  <DockPanel Classes="body">
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,24">
+      <Button Classes="round" Margin="0,0,16,0" Command="{Binding Shell.Back}" AutomationProperties.Name="Back" ToolTip.Tip="Back">
+        <c:Icon Data="{StaticResource IconBack}" />
+      </Button>
+      <StackPanel>
+        <TextBlock Classes="heading wrap" Text="{Binding Title}" />
+        <TextBlock Classes="soft wrap" Text="{Binding Explanation}" />
+      </StackPanel>
+    </DockPanel>
+    <Border Classes="card" Padding="12">
+      <ListBox ItemsSource="{Binding Rows}" AutomationProperties.Name="Items that couldn't be read">
+        <ListBox.ItemTemplate>
+          <DataTemplate DataType="p:IssueRow">
+            <StackPanel Margin="0,10">
+              <TextBlock Classes="wrap" Text="{Binding Path}" />
+              <TextBlock Classes="soft small wrap" Text="{Binding Reason}" />
+            </StackPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Border>
+  </DockPanel>
+</UserControl>

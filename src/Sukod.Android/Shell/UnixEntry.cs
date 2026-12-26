@@ -13,7 +13,8 @@ internal static class UnixEntry
     public static NewEntry Create(string name, uint mode, long size, long blocks, long modified, UInt128 id)
     {
         var flags = name[0] == '.' ? EntryFlags.Hidden : EntryFlags.None;
-        var seconds = (uint)Math.Clamp(modified, 0, uint.MaxValue);
+        // 0 means that the date is unknown, and this one was read
+        var seconds = (uint)Math.Clamp(modified, 1, uint.MaxValue);
         return (mode & S_IFMT) switch
         {
             S_IFDIR => new NewEntry(name, 0, 0, seconds, flags | EntryFlags.Folder, id),

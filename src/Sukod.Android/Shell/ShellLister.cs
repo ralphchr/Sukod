@@ -21,6 +21,8 @@ internal sealed partial class ShellLister(Func<ShellSession> open, IFileLister? 
     public void List(string folder, List<NewEntry> entries, List<ScanIssue> issues, CancellationToken cancel)
     {
         cancel.ThrowIfCancellationRequested();
+        if (!folder.StartsWith('/') || folder.Contains('\0'))
+            throw new ArgumentException("This is not a full path.", nameof(folder));
         if (IsOwn(folder))
         {
             own!.List(folder, entries, issues, cancel);

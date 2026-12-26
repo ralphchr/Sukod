@@ -67,6 +67,7 @@ public class TreeQueriesTests
         return (filter.Require == 0 || tree.Has(index, filter.Require))
             && (filter.Text is null || tree.Name(index).Contains(filter.Text, StringComparison.OrdinalIgnoreCase))
             && (filter.Category is null || (!tree.IsFolder(index) && TreeQueries.CategoryOf(tree.Name(index)) == filter.Category))
+            && ((filter.MinSize ?? filter.MaxSize) is null || tree.IsFolder(index) || tree.Size(index) != 0 || tree.Modified(index) is not null)
             && tree.Size(index) >= (filter.MinSize ?? 0) && tree.Size(index) <= (filter.MaxSize ?? long.MaxValue)
             && (filter.ModifiedAfter is null || tree.Modified(index) >= filter.ModifiedAfter)
             && (filter.ModifiedBefore is null || tree.Modified(index) < filter.ModifiedBefore);
@@ -160,6 +161,19 @@ public class TreeQueriesTests
     }
 
     [Fact]
+    public void Equal_names_in_a_huge_result_keep_their_order()
+    {
+        var tree = new FileTree("/");
+        tree.AddChildren(FileTree.Root, [.. Enumerable.Range(0, 200_001).Select(i =>
+            new NewEntry(i % 3 == 0 ? "b" : "a", 0, 0, 0, EntryFlags.None))]);
+        tree.Complete();
+
+        var found = TreeQueries.Search(tree, EntryFilter.Everything, SortBy.Name, false, TestContext.Current.CancellationToken);
+
+        Assert.Equal(Enumerable.Range(1, 200_001).OrderBy(tree.Name, StringComparer.Ordinal), found);
+    }
+
+    [Fact]
     public void Search_sorts_by_every_column()
     {
         var tree = Flat(File("b", 3, modified: Now), File("C", 1, modified: Now.AddDays(-1)), File("a", 2));
@@ -225,8 +239,23 @@ public class TreeQueriesTests
             TreeQueries.ByAge(tree, EntryFilter.Everything, Now).Select(r => (r.Label, r.Files)));
         Assert.Equal(
             [("1 GB or more", 1L), ("100 MB to 1 GB", 1L), ("10 MB to 100 MB", 0L), ("1 MB to 10 MB", 1L),
-                ("Under 1 MB", 2L), ("Empty", 1L)],
+                ("Under 1 MB", 2L), ("Empty", 1L), ("Unknown size", 0L)],
             TreeQueries.BySize(tree, EntryFilter.Everything).Select(r => (r.Label, r.Files)));
+    }
+
+    [Fact]
+    public void A_file_without_details_is_never_called_empty_or_small()
+    {
+        // this is what a lister reports when it can't read the details
+        var tree = Flat(new("unknown", 0, 0, 0, 0), File("empty", 0, modified: Now), File("small", 5), new("folder", 0, 0, 0, EntryFlags.Folder));
+
+        Assert.Equal([true, false, false, false], Enumerable.Range(1, 4).Select(tree.HasUnknownSize));
+        Assert.Equal(
+            [("Under 1 MB", 1L), ("Empty", 1L), ("Unknown size", 1L)],
+            TreeQueries.BySize(tree, EntryFilter.Everything).TakeLast(3).Select(r => (r.Label, r.Files)));
+        Assert.Equal(["empty", "folder", "small"], Search(tree, new() { MaxSize = 100 }));
+        Assert.Equal(["empty", "folder", "small"], Search(tree, new() { MinSize = 0 }));
+        Assert.Equal(["empty", "folder", "small", "unknown"], Search(tree, EntryFilter.Everything));
     }
 
     [Fact]

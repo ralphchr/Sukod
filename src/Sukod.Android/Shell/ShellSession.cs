@@ -21,10 +21,9 @@ internal sealed class ShellSession(Stream requests, Stream results, IDisposable?
     public string ReadMounts() => UnixName.Decode(ReadTo(0));
 
     /// <summary>Returns what went wrong, or an empty text.</summary>
+    /// <param name="folder">A full path without a zero, which would count as the end of one question.</param>
     public string List(string folder, List<NewEntry> entries, CancellationToken cancel)
     {
-        if (!folder.StartsWith('/') || folder.Contains('\0'))
-            throw new ArgumentException("This is not a full path.", nameof(folder));
         requests.Write([.. UnixName.Encode(folder), 0]);
         requests.Flush();
 

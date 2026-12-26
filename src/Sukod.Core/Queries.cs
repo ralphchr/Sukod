@@ -30,6 +30,7 @@ public sealed record EntryFilter
     /// <summary>Only files have a category, so setting this leaves out folders.</summary>
     public FileCategory? Category { get; init; }
 
+    /// <summary>Files with an unknown size never match a size limit.</summary>
     public long? MinSize { get; init; }
 
     public long? MaxSize { get; init; }
@@ -81,9 +82,16 @@ public static class TreeQueries
             case SortBy.Name:
                 // millions of names take many seconds on one processor, but sharing out a small list costs more than it saves
                 if (result.Length > 200_000)
-                    result = [.. result.AsParallel().WithCancellation(cancel).OrderBy(tree.Name, StringComparer.OrdinalIgnoreCase)];
+                {
+                    // without the second key, equal names could change places from one search to the next
+                    result = [.. result.AsParallel().WithCancellation(cancel)
+                        .OrderBy(tree.Name, StringComparer.OrdinalIgnoreCase).ThenBy(index => index)];
+                }
                 else
+                {
                     Array.Sort(Array.ConvertAll(result, tree.Name), result, StringComparer.OrdinalIgnoreCase);
+                }
+
                 break;
             case SortBy.Modified:
                 Array.Sort(Array.ConvertAll(result, i => tree.Modified(i) ?? default), result);
@@ -227,11 +235,13 @@ public static class TreeQueries
         Total[] totals =
         [
             new("1 GB or more"), new("100 MB to 1 GB"), new("10 MB to 100 MB"), new("1 MB to 10 MB"),
-            new("Under 1 MB"), new("Empty"),
+            new("Under 1 MB"), new("Empty"), new("Unknown size"),
         ];
         long[] limits = [1024 * mb, 100 * mb, 10 * mb, mb, 1];
         CountFiles(tree, filter, folder, index =>
         {
+            if (tree.HasUnknownSize(index))
+                return totals[^1];
             var size = tree.Size(index);
             var group = 0;
             while (group < limits.Length && size < limits[group])

@@ -43,8 +43,8 @@ public sealed record ScanChange(string Path, bool IsFolder, ChangeKind Kind, lon
 
 /// <param name="Changes">Biggest difference first.</param>
 /// <param name="NotCompared">
-/// Folders whose content is unknown in at least one scan, so anything can have changed there, and files whose details
-/// are unknown in one of them. An empty path is the root.
+/// Folders and files whose content or details are unknown in at least one scan, so anything can have changed there.
+/// An empty path is the root.
 /// </param>
 public sealed record ComparisonResult(IReadOnlyList<ScanChange> Changes, IReadOnlyList<string> NotCompared);
 
@@ -64,7 +64,6 @@ public static class ScanComparison
         // folders in both scans, parents first
         var folders = new List<(int Old, int New, int Parent)> { (FileTree.Root, FileTree.Root, -1) };
         var unknown = new HashSet<int>();
-        var notCompared = new HashSet<string>();
         for (var at = 0; at < folders.Count; at++)
         {
             cancel.ThrowIfCancellationRequested();
@@ -93,9 +92,8 @@ public static class ScanComparison
                 {
                     folders.Add((before, index, at));
                 }
-                else if (HasDetails(older, before) != HasDetails(newer, index))
+                else if (older.HasUnknownSize(before) || newer.HasUnknownSize(index))
                 {
-                    notCompared.Add(PathOf(newer, index));
                     if (older.Size(before) != newer.Size(index))
                         unknown.Add(at);
                 }
@@ -122,9 +120,8 @@ public static class ScanComparison
             var bySize = Math.Abs(b.Difference).CompareTo(Math.Abs(a.Difference));
             return bySize != 0 ? bySize : string.CompareOrdinal(a.Path, b.Path);
         });
-        notCompared.UnionWith(UnknownFolders(older, cancel));
-        notCompared.UnionWith(UnknownFolders(newer, cancel));
-        return new ComparisonResult(changes, [.. notCompared.Order(StringComparer.Ordinal)]);
+        var notCompared = Unknown(older, cancel).Union(Unknown(newer, cancel)).Order(StringComparer.Ordinal);
+        return new ComparisonResult(changes, [.. notCompared]);
 
         void AddIfResized(int before, int now)
         {
@@ -135,16 +132,13 @@ public static class ScanComparison
         }
     }
 
-    // listers report files whose details they can't read without a size and a date
-    private static bool HasDetails(FileTree tree, int file) => tree.Size(file) != 0 || tree.Modified(file) is not null;
-
-    private static IEnumerable<string> UnknownFolders(FileTree tree, CancellationToken cancel)
+    private static IEnumerable<string> Unknown(FileTree tree, CancellationToken cancel)
     {
         for (var i = 0; i < tree.Count; i++)
         {
             if ((i & 0xFFF) == 0)
                 cancel.ThrowIfCancellationRequested();
-            if (tree.Has(i, EntryFlags.Unreadable) && !tree.Has(i, EntryFlags.Removed))
+            if ((tree.Has(i, EntryFlags.Unreadable) || tree.HasUnknownSize(i)) && !tree.Has(i, EntryFlags.Removed))
                 yield return PathOf(tree, i);
         }
     }
