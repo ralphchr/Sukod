@@ -54,6 +54,7 @@ public class ScanComparisonTests
             ],
             Compare(older, newer).Changes);
         Assert.Empty(Compare(older, newer).NotCompared);
+        Assert.True(Compare(older, newer).IsTotalKnown);
         Assert.Empty(Compare(older, older).Changes);
     }
 
@@ -120,6 +121,7 @@ public class ScanComparisonTests
         Assert.Equal([@"other\private", @"users\private"], result.NotCompared);
         // "users" seems to have lost 998 bytes, but nobody knows; the unknown part of "other" is as big as before
         Assert.Equal([@"users\me", @"users\me\file", "other", @"other\file"], result.Changes.Select(change => change.Path));
+        Assert.False(result.IsTotalKnown);
     }
 
     [Theory]
@@ -150,6 +152,7 @@ public class ScanComparisonTests
         Assert.Equal([@"a\unknown", @"b\empty and unknown", @"b\never known"], result.NotCompared);
         // nobody knows what "a" gained or lost, while the unknown file in "b" makes no difference to its size
         Assert.Equal(["b", @"b\changes", @"a\changes"], result.Changes.Select(change => change.Path));
+        Assert.False(result.IsTotalKnown);
     }
 
     [Fact]
@@ -169,10 +172,38 @@ public class ScanComparisonTests
         newer.AddFlags(FakeDisk.Find(newer, @"new\deep"), EntryFlags.Unreadable);
         Assert.Equal([@"new\deep", @"new\denied", @"old\deep", @"old\denied"], Compare(older, newer).NotCompared);
 
+        // the same unknown folder in both scans hides the same, as far as anybody knows
+        Assert.True(Compare(older, older).IsTotalKnown);
+
         newer.AddFlags(FileTree.Root, EntryFlags.Unreadable);
         var result = Compare(older, newer);
         Assert.Equal(["", @"new\deep", @"new\denied", @"old\deep", @"old\denied"], result.NotCompared);
         Assert.Empty(result.Changes);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Something_unreadable_may_be_of_any_kind(bool isOlderUnknown)
+    {
+        // Android sometimes gives neither the type nor the details of an entry
+        var unknown = await Tree(disk =>
+        {
+            disk.File("a", Size(1));
+            disk.Folder("thing");
+        });
+        unknown.AddFlags(FakeDisk.Find(unknown, "thing"), EntryFlags.Unreadable);
+        var known = await Tree(disk =>
+        {
+            disk.File("a", Size(1));
+            disk.File("thing", Size(5));
+        });
+
+        var result = isOlderUnknown ? Compare(unknown, known) : Compare(known, unknown);
+
+        Assert.Empty(result.Changes);
+        Assert.Equal(["thing"], result.NotCompared);
+        Assert.False(result.IsTotalKnown);
     }
 
     [Fact]

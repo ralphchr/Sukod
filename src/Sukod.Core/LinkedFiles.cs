@@ -5,8 +5,9 @@ namespace Sukod.Core;
 /// the scan only.
 /// </summary>
 /// <remarks>
-/// The tree doesn't know which names belong together, but names of one file always share size and date.
-/// Files that share both by chance are counted late rather than too early.
+/// The tree doesn't know which names belong together, but names of one file normally share size and date.
+/// Files that share both by chance are counted late rather than too early. Windows can list old details for a name
+/// that the file was not changed through. Such names are never counted, only reported.
 /// </remarks>
 internal sealed class LinkedFiles
 {
@@ -26,12 +27,16 @@ internal sealed class LinkedFiles
                 _all[KeyOf(i)] = alike = new Alike();
             if (tree.Has(i, EntryFlags.HardLinked))
                 alike.Files++;
+            else
+                alike.Copies++;
             if (!tree.Has(i, EntryFlags.Removed))
                 alike.NamesLeft++;
         }
 
         foreach (var alike in _all.Values)
         {
+            // each counted name has a copy, so without one that looks the same the other names are somewhere else
+            alike.IsWhole = alike.Files > 0 && alike.Copies >= alike.Files;
             // the others were already gone before
             alike.Files = Math.Min(alike.Files, alike.NamesLeft);
             alike.Names = alike.NamesLeft;
@@ -62,18 +67,20 @@ internal sealed class LinkedFiles
     private sealed class Alike
     {
         public int Files;
+        public int Copies;
+        public bool IsWhole;
         public int Names;
         public int NamesLeft;
         public bool Recycled;
         private int _counted;
 
-        public int Uncounted => Math.Min(Files, Names - NamesLeft) - _counted;
+        public int Uncounted => (IsWhole ? Math.Min(Files, Names - NamesLeft) : Names - NamesLeft) - _counted;
 
         /// <summary>Number of files that lost their last name since the previous call.</summary>
         public int CountGone()
         {
             // with fewer names than files left, at least the difference must be gone
-            var gone = Math.Max(0, Files - NamesLeft);
+            var gone = IsWhole ? Math.Max(0, Files - NamesLeft) : 0;
             var more = gone - _counted;
             _counted = gone;
             return more;

@@ -779,6 +779,10 @@ public class DeletionTests
     [InlineData(new[] { "four", "four again" }, 0, 2, 80)]
     [InlineData(new[] { "four", "four again", "five" }, 40, 1, 40)]
     [InlineData(new[] { "four", "four again", "five", "five again" }, 80, 0, 0)]
+    // Windows can list different sizes for the names of one file
+    [InlineData(new[] { "grown", "grown again" }, 0, 2, 60)]
+    [InlineData(new[] { "grown again" }, 0, 1, 60)]
+    [InlineData(new[] { "shrunk" }, 0, 1, 70)]
     public async Task The_question_promises_no_more_than_the_deletion_frees(string[] names, long size, int uncounted, long uncountedSize)
     {
         var disk = new FakeDisk();
@@ -794,6 +798,10 @@ public class DeletionTests
             disk.File(name, new string('5', 40), id: 5);
         foreach (var name in new[] { "five", "five again" })
             disk.File(name, new string('6', 40), id: 6);
+        disk.File("grown", "", id: 7);
+        disk.File("grown again", new string('7', 60), id: 7);
+        disk.File("shrunk", new string('8', 70), id: 8);
+        disk.File("shrunk again", "", id: 8);
         var tree = await disk.Scan();
 
         var plan = Deletion.Plan(tree, names.Select(name => FakeDisk.Find(tree, name)), disk);

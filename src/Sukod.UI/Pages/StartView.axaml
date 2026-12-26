@@ -44,7 +44,7 @@
     </DataTemplate>
   </UserControl.DataTemplates>
 
-  <ScrollViewer>
+  <c:PageScroller>
     <StackPanel Classes="body" Spacing="24">
       <DockPanel>
         <StackPanel Classes="actions" IsVisible="{Binding CanScan}">
@@ -116,6 +116,10 @@
                               AutomationProperties.Name="{Binding RemoveLabel}" ToolTip.Tip="Remove">
                         <c:Icon Data="{StaticResource IconDelete}" />
                       </Button>
+                      <Button DockPanel.Dock="Right" Classes="round plain waits" Command="{Binding Compare}" IsVisible="{Binding CanCompare}"
+                              AutomationProperties.Name="{Binding CompareLabel}" ToolTip.Tip="Compare with the open scan">
+                        <c:Icon Data="{StaticResource IconCompare}" />
+                      </Button>
                       <Button Classes="row waits" Command="{Binding Open}" AutomationProperties.Name="{Binding OpenLabel}">
                         <StackPanel>
                           <TextBlock Classes="cut" Text="{Binding Name}" />
@@ -131,5 +135,5 @@
         </StackPanel>
       </c:TilePanel>
     </StackPanel>
-  </ScrollViewer>
+  </c:PageScroller>
 </UserControl>

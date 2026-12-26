@@ -110,6 +110,20 @@ public sealed class SearchTests : IDisposable
         Assert.All(search.Files.Rows, row => Assert.True(Tree.IsFolder(row.Index)));
         Assert.Equal($"At least {Texts.Folders(search.Files.Rows.Count)}", search.Summary);
 
+        // files without a date come last, whichever way the dates are sorted
+        search.ClearFilters();
+        search.Text = "e";
+        foreach (var (name, last) in new[] { ("Oldest first", 1), ("Newest first", -1) })
+        {
+            search.Order = SearchPage.Orders.Single(order => order.Name == name);
+            await search.Loaded;
+            var dates = search.Files.Rows.Select(row => Tree.Modified(row.Index)).ToList();
+            Assert.Contains(null, dates);
+            var known = dates.TakeWhile(date => date is not null).ToList();
+            Assert.All(dates.Skip(known.Count), date => Assert.Null(date));
+            Assert.Equal(known.OrderBy(date => date!.Value.Ticks * last), known);
+        }
+
         search.Text = "nothing has this name";
         await search.Loaded;
         Assert.Equal(("Nothing found", 0), (search.Summary, search.Files.Rows.Count));
@@ -350,13 +364,21 @@ public sealed class SearchTests : IDisposable
             Assert.Same(search, _shell.Page);
             Assert.Equal("Overview", _shell.CurrentTab!.Name);
             var tabs = screen.Window.GetVisualDescendants().OfType<TabStrip>().First();
-            Assert.Same(_shell.CurrentTab, tabs.SelectedItem);
+            Assert.Null(tabs.SelectedItem);
         }
 
         using var last = new Screen(new MainView(_shell), 412, 915);
         last.Capture();
-        last.Window.GetVisualDescendants().OfType<TabStrip>().First().SelectedIndex = 2;
+        // the tab the search was opened from works like every other one
+        var strip = last.Window.GetVisualDescendants().OfType<TabStrip>().First();
+        strip.SelectedIndex = 1;
+        Assert.IsType<OverviewPage>(_shell.Page);
+        strip.SelectedIndex = 2;
         Assert.IsType<FoldersPage>(_shell.Page);
+        _shell.OpenSettings();
+        Assert.Null(strip.SelectedItem);
+        _shell.Back();
+        Assert.Same(_shell.CurrentTab, strip.SelectedItem);
     }
 
     [AvaloniaFact]

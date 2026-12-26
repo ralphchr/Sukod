@@ -63,7 +63,7 @@ public static class DeleteFlow
             : $"To the Recycle Bin: {Texts.Items(plan.Items.Count - permanent.Count)}. Deleted for good: {Texts.Items(permanent.Count)}.";
         var notes = new List<string>();
         if (plan.FilesWithOtherNames > 0)
-            notes.Add($"{Texts.Files(plan.FilesWithOtherNames)}, {ByteSize.Format(plan.SizeWithOtherNames)}, may have another name. {(plan.FilesWithOtherNames == 1 ? "Its" : "Their")} space is only free when the last name is gone.");
+            notes.Add($"{Texts.Files(plan.FilesWithOtherNames)}, {ByteSize.Format(plan.SizeWithOtherNames)}, may have another name and {(plan.FilesWithOtherNames == 1 ? "is not in this size. Without one, it is gone too." : "are not in this size. Any without one are gone too.")}");
         if (plan.HiddenOrSystemFiles > 0)
             notes.Add($"Hidden or system files: {Texts.Number(plan.HiddenOrSystemFiles)}. Apps may stop working without them.");
         if (plan.CloudOnlyFiles > 0)
