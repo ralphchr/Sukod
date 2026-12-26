@@ -539,6 +539,28 @@ public class DeletionTests
     }
 
     [Theory]
+    [InlineData(@"$Recycle.Bin\S-1-5-21\$R1", EntryFlags.None)]
+    [InlineData(".trashed-1798000000-photo", EntryFlags.None)]
+    [InlineData("zz", EntryFlags.ViewOnly)]
+    public async Task A_copy_in_the_trash_or_only_for_viewing_is_never_the_one_that_stays(string other, EntryFlags flags)
+    {
+        _disk.File("photo", "same", id: 1);
+        _disk.File(other, "same", flags, id: 2);
+        var tree = await _disk.Scan();
+        foreach (var group in new[] { Group(tree, "photo", other), Group(tree, other, "photo") })
+        {
+            var plan = Deletion.Plan(tree, [Find(tree, "photo")], _disk, [group]);
+            Assert.Equal([new BlockedItem(Find(tree, "photo"), DeletionBlock.LastCopy)], plan.Blocked);
+            Assert.Empty(plan.Items);
+
+            // also when the plan was made without the groups
+            var report = await Execute(tree, Plan(tree, "photo"), duplicates: [group]);
+            Assert.Contains("No identical copy", Assert.Single(report.Failed).Detail);
+            Assert.Empty(_disk.Log);
+        }
+    }
+
+    [Theory]
     [InlineData("content")]
     [InlineData("date")]
     [InlineData("gone")]

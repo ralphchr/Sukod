@@ -19,6 +19,7 @@ public sealed class DuplicatesTests : IDisposable
     private readonly SamplePlatform _sample = new();
     private readonly FakeDisk _disk = new();
     private readonly Shell _shell;
+    private Action? _whileChecking;
 
     public DuplicatesTests()
     {
@@ -26,12 +27,23 @@ public sealed class DuplicatesTests : IDisposable
         _shell = new Shell(Fake.Of<IPlatform>((name, arguments) => name switch
         {
             "CreateLister" or "get_Remover" => _disk,
-            "get_ProtectedPaths" => new ProtectedPaths([$@"{FakeDisk.Root}\Windows"], []),
+            "get_ProtectedPaths" => new ProtectedPaths([$@"{FakeDisk.Root}\Windows"], [])
+            {
+                ProgramFolders = [$@"{FakeDisk.Root}\Program Files", $@"{FakeDisk.Root}\Users\*\AppData"],
+            },
+            // read right before the question
+            "get_SyncedFolders" => Synced(),
             _ => typeof(IPlatform).GetMethod(name)!.Invoke(_sample, arguments),
         }));
     }
 
     public void Dispose() => _sample.Dispose();
+
+    private string[] Synced()
+    {
+        _whileChecking?.Invoke();
+        return [];
+    }
 
     [AvaloniaFact]
     public async Task Lists_the_groups_that_free_the_most_space_first()
@@ -124,6 +136,102 @@ public sealed class DuplicatesTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task What_is_in_the_recycle_bin_never_counts_as_the_copy_that_stays()
+    {
+        // the bin comes first, a folder of an older one last, and everything is just as old
+        _disk.File(@"$Recycle.Bin\S-1-5-21\$R1.jpg", "one", size: 3000);
+        _disk.File("Lake.jpg", "one", size: 3000);
+        _disk.File("Cat.jpg", "two", size: 2000);
+        _disk.File(@"RECYCLER\S-1-5-21\Dd1.jpg", "two", size: 2000);
+        _disk.File(@"$Recycle.Bin\S-1-5-21\$R2.jpg", "three", size: 1000);
+        _disk.File(@"Backup\Dog.jpg", "three", size: 1000);
+        _disk.File("Dog.jpg", "three", size: 1000);
+        var page = await SearchAsync();
+
+        Assert.Equal(["Dog.jpg", "Dog.jpg"], Files(page).Select(copy => copy.File.Name));
+        Assert.Equal("3 files not compared, in the Recycle Bin.", page.Note);
+        page.KeepNewest();
+        Assert.Equal((1, 1000), (page.MarkedCount, page.CanFree));
+
+        var deleting = page.DeleteAsync();
+        await AnswerAsync(yes: true);
+        await deleting;
+        Assert.Single(_disk.Log);
+        Assert.Equal(["Cat.jpg", "Dog.jpg", "Lake.jpg"], _disk.Names.Where(name => name.EndsWith(".jpg") && !name.Contains(@"S-1-5-21")).Select(name => name.Split('\\')[^1]));
+
+        await page.ShowNotCompared();
+        var rows = Assert.IsType<IssuesPage>(_shell.Page).Rows;
+        Assert.Equal(["$R1.jpg", "$R2.jpg", "Dd1.jpg"], rows.Select(row => row.Path.Split('\\')[^1]).Order(StringComparer.Ordinal));
+        Assert.All(rows, row => Assert.Equal("Already in the Recycle Bin, so it doesn't count as a copy.", row.Reason));
+    }
+
+    [AvaloniaFact]
+    public async Task Quick_choices_leave_files_of_programs_alone()
+    {
+        _disk.File(@"Downloads\tool.dll", "tool", modified: 100, size: 3000);
+        _disk.File(@"Program Files\App\tool.dll", "tool", modified: 300, size: 3000);
+        _disk.File(@"Users\bob\AppData\Local\App\tool.dll", "tool", modified: 200, size: 3000);
+        // of equally old copies, the one outside is the better one to keep
+        _disk.File(@"Program Files\App\logo.png", "logo", modified: 100, size: 2000);
+        _disk.File(@"Pictures\logo.png", "logo", modified: 100, size: 2000);
+        var page = await SearchAsync();
+        const string hint = "Apps can need their own copy of a file";
+        Assert.Equal((hint, 5), (page.Hint, Files(page).Count(copy => copy.CanGo)));
+
+        page.KeepNewest();
+        Assert.Equal([@"Downloads\tool.dll"], Marked());
+        Assert.Equal($"{hint}. 2 copies in program folders were not marked.", page.Hint);
+        page.KeepOldest();
+        Assert.Empty(Marked());
+        Assert.Equal($"{hint}. 3 copies in program folders were not marked.", page.Hint);
+        page.ClearMarks();
+        Assert.Equal(hint, page.Hint);
+
+        Files(page).Single(copy => copy.File.Folder.EndsWith("Local\\App")).Mark = true;
+        Assert.Equal([@"Users\bob\AppData\Local\App\tool.dll"], Marked());
+
+        string[] Marked() => Files(page).Where(copy => copy.IsMarked).Select(copy => _shell.Scan!.Tree.FullPath(copy.Index)[(FakeDisk.Root.Length + 1)..]).ToArray();
+    }
+
+    [AvaloniaFact]
+    public async Task Marks_can_not_change_while_the_question_is_prepared()
+    {
+        Copies("photo", 3, 1000);
+        var page = await SearchAsync();
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        page.KeepNewest();
+        page.Selected = Files(page)[2];
+        screen.Capture();
+        var list = screen.Window.GetVisualDescendants().OfType<ListBox>().Single();
+        var controls = screen.Window.GetVisualDescendants()
+            .Where(control => control is CheckBox { IsEffectivelyVisible: true } or Button { Content: "Keep newest" or "Keep oldest" or "Clear" }).Cast<Control>().ToArray();
+        Assert.Equal(6, controls.Length);
+        using var gate = new ManualResetEventSlim();
+        _whileChecking = () => gate.Wait(TimeSpan.FromSeconds(30));
+
+        var deleting = page.DeleteAsync();
+        screen.Settle();
+        Assert.StartsWith("Checking", _shell.Work!.Text);
+        Assert.All(controls, control => Assert.False(control.IsEffectivelyEnabled));
+        Files(page)[2].Mark = false;
+        list.ContainerFromIndex(3)!.Focus();
+        screen.Window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+        page.KeepOldest();
+        page.ClearMarks();
+        Assert.Equal([false, true, true], Files(page).Select(copy => copy.IsMarked));
+
+        gate.Set();
+        await AnswerAsync(yes: false);
+        await deleting;
+        screen.Settle();
+        Assert.True(Files(page)[2].Mark);
+        // the last copy keeps its lock
+        Assert.Equal(5, controls.Count(control => control.IsEffectivelyEnabled));
+        page.ClearMarks();
+        Assert.Equal(0, page.MarkedCount);
+    }
+
+    [AvaloniaFact]
     public async Task Files_that_were_not_compared_are_counted_and_listed_with_the_reason()
     {
         Copies("fine", 2, 5000);
@@ -132,6 +240,8 @@ public sealed class DuplicatesTests : IDisposable
         _disk.File("online", "online", EntryFlags.CloudOnly, size: 700);
         _disk.File("online too", "online", EntryFlags.CloudOnly | EntryFlags.Hidden, size: 700);
         _disk.File("empty and online", "", EntryFlags.CloudOnly);
+        _disk.File("only for viewing", "fine", EntryFlags.ViewOnly, size: 5000);
+        _disk.File(@".Trash-1\old", "fine", size: 5000);
         _disk.File("unknown", "", modified: 0);
         _disk.AfterOpen = name =>
         {
@@ -145,14 +255,16 @@ public sealed class DuplicatesTests : IDisposable
         var page = await SearchAsync();
 
         Assert.Equal(["fine 1", "fine 2"], Files(page).Select(copy => copy.File.Name).Order());
-        Assert.Equal((6, "6 files not compared, 2 of them only stored online."), (page.NotCompared, page.Note.Split("duplicates. ")[^1]));
+        Assert.Equal((8, "8 files not compared, 2 of them only stored online, 1 view only and 1 in the Recycle Bin."), (page.NotCompared, page.Note.Split("duplicates. ")[^1]));
         await page.ShowNotCompared();
         var list = Assert.IsType<IssuesPage>(_shell.Page);
-        Assert.Equal("6 files not compared", list.Title);
+        Assert.Equal("8 files not compared", list.Title);
         Assert.Equal(
             [
+                (@".Trash-1\old", "Already in the Recycle Bin, so it doesn't count as a copy."),
                 ("changed 1", "The file changed since the scan."), ("closed 1", "Access denied"), ("locked 1", "In use by another program"),
                 ("online", "Only stored online. Reading it would download it."), ("online too", "Only stored online. Reading it would download it."),
+                ("only for viewing", "View only. This access can't delete it."),
                 ("unknown", "Its size is unknown, so it can't be compared."),
             ],
             list.Rows.Select(row => (row.Path[(FakeDisk.Root.Length + 1)..], row.Reason)).Order());
@@ -441,6 +553,7 @@ public sealed class DuplicatesTests : IDisposable
         }
 
         _disk.File(@"Windows\Fonts\Street parade.mov", "Street parade.mov", EntryFlags.System, Day(3), size: 7 * 6 % 9 * 3 * MB + 3 * MB + 345_678);
+        _disk.File(@"Users\Sam\AppData\Local\Player\Band practice.flac", "Band practice.flac", modified: Day(400), size: 7 * 3 % 9 * 3 * MB + 3 * MB + 345_678);
         for (var i = 0; i < 30; i++)
             _disk.File($@"Cloud files\Film {i}.mp4", "x", EntryFlags.CloudOnly, Day(i), size: 90 * MB);
         _disk.Folder("Closed");
@@ -467,7 +580,10 @@ public sealed class DuplicatesTests : IDisposable
         var list = view.GetVisualDescendants().OfType<ListBox>().Single(list => list.IsEffectivelyVisible);
         list.SelectedIndex = 2;
         Capture("marked");
+        Assert.EndsWith("1 copy in a program folder was not marked.", page.Hint);
         screen.CheckFits("bar", "filters");
+        var delete = view.GetVisualDescendants().OfType<Button>().Single(button => button.IsEffectivelyVisible && button.Command is not null && button.Content is StackPanel);
+        Assert.Equal(delete.DesiredSize.Width, delete.Bounds.Width, 1.0);
         // a group's title and at least one file
         Assert.True(list.Bounds.Height > 100, $"The list is only {list.Bounds.Height} high.");
         var scroll = view.GetVisualDescendants().OfType<ScrollViewer>().Single(scroll => scroll.Name == "Results");

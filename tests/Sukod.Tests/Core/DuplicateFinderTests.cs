@@ -60,7 +60,7 @@ public class DuplicateFinderTests
 
         var result = await Find(tree, reader);
 
-        Assert.Equal((0, 0, false), (result.Issues.Count, result.CloudOnlySkipped, result.Cancelled));
+        Assert.Equal((0, 0, false), (result.Issues.Count, result.Skipped.Count, result.Cancelled));
         Assert.Equal(2, result.Groups.Count);
         Assert.Equal(["big1", "big2"], Names(tree, result.Groups[0]));
         Assert.Equal(["small1", "small2", "small3"], Names(tree, result.Groups[1]));
@@ -86,7 +86,7 @@ public class DuplicateFinderTests
         var tree = Tree(
             ("a", 10, 0), ("b", 10, EntryFlags.HardLinked), ("copy", 10, EntryFlags.HardLinkCopy), ("link", 10, EntryFlags.Link),
             ("cloud1", 10, EntryFlags.CloudOnly), ("cloud2", 10, EntryFlags.CloudOnly | EntryFlags.Hidden), ("gone", 10, 0),
-            ("unique", 11, 0));
+            ("unique", 11, 0), ("view only", 10, EntryFlags.ViewOnly), ("one of two", 12, 0), ("other", 12, EntryFlags.ViewOnly));
         tree.Remove(7);
         var opened = new ConcurrentBag<string>();
 
@@ -98,7 +98,88 @@ public class DuplicateFinderTests
 
         Assert.Equal(["a", "b"], opened.Order());
         Assert.Equal(["a", "b"], Names(tree, Assert.Single(result.Groups)));
-        Assert.Equal(2, result.CloudOnlySkipped);
+        // each is listed, also when it was the only other one of its size
+        Assert.Equal(["cloud1", "cloud2", "other", "view only"], result.Skipped.Select(tree.Name).Order());
+    }
+
+    [Theory]
+    [InlineData(@"D:\", @"$RECYCLE.BIN\S-1-5-21\$R1.jpg")]
+    [InlineData(@"D:\", @"$recycle.bin\S-1-5-21\$R2\deeper\photo.jpg")]
+    [InlineData(@"D:\", @"Recycler\S-1-5-21\Dd1.jpg")]
+    [InlineData(@"D:\", @".Trash-1000\files\photo.jpg")]
+    [InlineData("/storage/emulated/0", "Android/.Trash/photo.jpg")]
+    [InlineData("/storage/emulated/0", ".trashes/501/photo.jpg")]
+    [InlineData("/storage/emulated/0", "DCIM/.trashed-1798000000-photo.jpg")]
+    [InlineData("/storage/emulated/0", "DCIM/.Trashed-1798000000-album/photo.jpg")]
+    [InlineData("/storage/emulated/0", "Download/.pending-1798000000-photo.jpg")]
+    public async Task What_is_in_the_trash_is_no_copy(string root, string trash)
+    {
+        foreach (var trashFirst in new[] { true, false })
+        {
+            // all files have the same size and date
+            var (alone, twins) = (Paths(root, trashFirst, trash, "photo.jpg"), Paths(root, trashFirst, trash, "photo.jpg", "copy.jpg"));
+
+            var (result, opened) = await FindEqual(alone);
+            Assert.Empty(result.Groups);
+            Assert.Empty(opened);
+            Assert.Equal([trash], result.Skipped.Select(file => Relative(alone, file)));
+
+            (result, opened) = await FindEqual(twins);
+            Assert.Equal(["copy.jpg", "photo.jpg"], Names(twins, Assert.Single(result.Groups)));
+            Assert.Equal(["copy.jpg", "photo.jpg"], opened.Select(path => path[^path.Split('/', '\\')[^1].Length..]).Order());
+            Assert.Equal([trash], result.Skipped.Select(file => Relative(twins, file)));
+        }
+    }
+
+    [Theory]
+    [InlineData(@"D:\$Recycle.Bin\S-1-5-21", "$R1.jpg", 2)]
+    [InlineData("/storage/emulated/0/.Trash", "photo.jpg", 2)]
+    [InlineData(@"D:\", @"$Recycle.Bin2\photo 2.jpg", 0)]
+    [InlineData(@"D:\", @"Trash\photo 2.jpg", 0)]
+    [InlineData("/storage/emulated/0", "DCIM/trashed-1-photo.jpg", 0)]
+    [InlineData("/storage/emulated/0", "DCIM/.Trash", 0)]
+    public async Task Only_real_trash_is_left_out(string root, string name, int skipped)
+    {
+        var (result, _) = await FindEqual(Paths(root, false, name, "photo.jpg"));
+
+        Assert.Equal((skipped, 1 - skipped / 2), (result.Skipped.Count, result.Groups.Count));
+    }
+
+    /// <summary>A tree with these files, each 10 bytes and just as old. The first one can come before or after the others.</summary>
+    private static FileTree Paths(string root, bool firstFirst, params string[] files)
+    {
+        var tree = new FileTree(root);
+        var top = files.Select(file => file.Split(tree.Separator)).ToArray();
+        if (!firstFirst)
+            Array.Reverse(top);
+        var first = tree.AddChildren(FileTree.Root, top.Select(parts => Entry(parts, 0)).ToArray());
+        for (var i = 0; i < top.Length; i++)
+        {
+            for (var (depth, folder) = (1, first + i); depth < top[i].Length; depth++)
+                folder = tree.AddChildren(folder, [Entry(top[i], depth)]);
+        }
+
+        tree.Complete();
+        return tree;
+
+        static NewEntry Entry(string[] parts, int depth) =>
+            depth < parts.Length - 1 ? new(parts[depth], 0, 0, 1000, EntryFlags.Folder) : new(parts[depth], 10, 10, 1000, 0);
+    }
+
+    private static string Relative(FileTree tree, int file) => tree.FullPath(file)[tree.RootPath.Length..].TrimStart(tree.Separator);
+
+    private static async Task<(DuplicateResult Result, string[] Opened)> FindEqual(FileTree tree)
+    {
+        var opened = new ConcurrentBag<string>();
+        var reader = new FakeLister((_, _, _, _) => throw new NotSupportedException())
+        {
+            Open = path =>
+            {
+                opened.Add(path);
+                return new MemoryStream(new byte[10]);
+            },
+        };
+        return (await Find(tree, reader), [.. opened]);
     }
 
     [Fact]

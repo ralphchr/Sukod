@@ -16,9 +16,12 @@ public enum DuplicateStage
 public sealed record DuplicateProgress(DuplicateStage Stage, long FilesDone, long FilesTotal, long BytesRead);
 
 /// <param name="Issues">Files that couldn't be compared, with the reason.</param>
-/// <param name="CloudOnlySkipped">Cloud-only files that weren't compared, because reading them would download them.</param>
+/// <param name="Skipped">
+/// Files that were never opened: cloud-only ones, because reading them would download them, view-only ones, because they
+/// can't be deleted, and everything in the Recycle Bin or in the trash of a phone, because it can be gone any time.
+/// </param>
 public sealed record DuplicateResult(
-    IReadOnlyList<DuplicateGroup> Groups, IReadOnlyList<ScanIssue> Issues, int CloudOnlySkipped, bool Cancelled);
+    IReadOnlyList<DuplicateGroup> Groups, IReadOnlyList<ScanIssue> Issues, IReadOnlyList<int> Skipped, bool Cancelled);
 
 public static class DuplicateFinder
 {

@@ -71,6 +71,11 @@ public static class Deletion
     /// <summary>The same for many entries, because it looks up the paths only once. Safe to use from many threads.</summary>
     public static Func<int, DeletionBlock> Checker(FileTree tree, ProtectedPaths rules) => new DeletionRules(tree, rules).Check;
 
+    /// <summary>
+    /// True for files that belong to programs. They can be deleted, but are never suggested. Safe to use from many threads.
+    /// </summary>
+    public static Func<int, bool> ProgramChecker(FileTree tree, ProtectedPaths rules) => new DeletionRules(tree, rules).IsInProgramFolder;
+
     /// <param name="duplicates">The groups the user picked from, so at least one copy of each is kept.</param>
     public static DeletionPlan Plan(
         FileTree tree, IEnumerable<int> selected, IPlatform platform, IReadOnlyList<DuplicateGroup>? duplicates = null)
@@ -94,7 +99,7 @@ public static class Deletion
 
         foreach (var group in duplicates ?? [])
         {
-            var losing = group.Files.Where(file => !tree.Has(file, EntryFlags.Removed))
+            var losing = group.Files.Where(file => !tree.Has(file, EntryFlags.Removed | EntryFlags.ViewOnly) && !Trash.Contains(tree, file))
                 .Select(file => SelectedAround(tree, file, items)).ToArray();
             if (losing.Length == 0 || losing.Contains(-1))
                 continue;
