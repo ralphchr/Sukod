@@ -1,3 +1,4 @@
+using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
@@ -124,6 +125,75 @@ public sealed class BreakdownTests : IDisposable
         await page.Loaded;
         Assert.True(page.IsLoaded);
         Assert.NotEmpty(page.Rows);
+
+        // a deletion and opening the page again both try once more, without the old error
+        var works = false;
+        page.View = page.Views[1] with { Rows = (tree, folder) => works ? page.Views[1].Rows!(tree, folder) : throw new InvalidOperationException("Out of luck.") };
+        await page.Loaded;
+        _shell.Scan!.ReportChange();
+        Assert.Equal((false, "Adding up the files"), (page.IsLoaded, page.Status));
+        await page.Loaded;
+        Assert.StartsWith("The files couldn't be added up.", page.Status);
+        works = true;
+        _shell.Show(_shell.Tabs[1].Page);
+        _shell.Show(page);
+        await page.Loaded;
+        Assert.True(page.IsLoaded);
+    }
+
+    [AvaloniaFact]
+    public async Task First_opening_says_what_it_waits_for()
+    {
+        await _shell.Start.RefreshAsync();
+        await _shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);
+        var page = (BreakdownPage)_shell.Tabs[3].Page;
+        _shell.Show(page);
+        Assert.Equal((false, "Adding up the files"), (page.IsLoaded, page.Status));
+        await page.Loaded;
+        Assert.True(page.IsLoaded);
+    }
+
+    [AvaloniaFact]
+    public async Task Overview_recovers_from_a_failed_load()
+    {
+        await ScanAsync();
+        var overview = (OverviewPage)_shell.Tabs[1].Page;
+        await overview.Loaded;
+        var types = overview.Types;
+        // names that can't be read make every load fail
+        var names = (List<byte[]>)typeof(FileTree).GetField("_names", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(Tree)!;
+        var good = names[0];
+        names[0] = [];
+        _shell.Scan!.ReportChange();
+        Assert.True(overview.IsLoaded);
+        await overview.Loaded;
+        Assert.Equal((false, 0), (overview.IsLoaded, overview.Types.Count));
+        Assert.StartsWith("The files couldn't be added up.", overview.Status);
+
+        names[0] = good;
+        _shell.Scan.ReportChange();
+        Assert.Equal("Adding up the files", overview.Status);
+        await overview.Loaded;
+        Assert.True(overview.IsLoaded);
+        Assert.Equal(types, overview.Types);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Older_load_that_ends_last_is_never_shown(bool fails)
+    {
+        using var gate = new ManualResetEventSlim();
+        var (load, shown) = (new LastLoad(), new List<string>());
+        var older = load.RunAsync(_ =>
+        {
+            gate.Wait(TimeSpan.FromSeconds(30));
+            return fails ? throw new InvalidOperationException("Too late.") : "older";
+        }, shown.Add, e => shown.Add(e.Message));
+        await load.RunAsync(_ => "newer", shown.Add, e => shown.Add(e.Message));
+        gate.Set();
+        await older;
+        Assert.Equal(["newer"], shown);
     }
 
     [AvaloniaTheory]

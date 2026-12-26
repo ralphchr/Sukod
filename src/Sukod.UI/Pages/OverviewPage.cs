@@ -29,14 +29,15 @@ public sealed class OverviewPage : Page
     private const int Rows = 6;
 
     private readonly OpenScan _scan;
+    private readonly LastLoad _load = new();
     private long _hiddenSize, _hiddenFiles;
     private bool _isLoaded;
 
     public OverviewPage(Shell shell, OpenScan scan) : base(shell)
     {
         _scan = scan;
-        scan.Changed += () => _ = LoadAsync();
-        _ = LoadAsync();
+        scan.Changed += Load;
+        Load();
     }
 
     /// <summary>Completes when the numbers are ready.</summary>
@@ -156,28 +157,29 @@ public sealed class OverviewPage : Page
         }, "This couldn't be written.");
     }
 
-    private Task LoadAsync() => Loaded = LoadCoreAsync();
-
-    private async Task LoadCoreAsync()
+    private void Load()
     {
+        if (!_isLoaded)
+            Status = Texts.Loading;
+        Changed("");
         var tree = _scan.Tree;
-        IReadOnlyList<BreakdownRow> types, attributes, plain;
-        int[] folders;
-        try
-        {
-            (types, attributes, plain, folders) = await Task.Run(() => (
+        Loaded = _load.RunAsync(
+            _ => (
                 TreeQueries.ByCategory(tree, EntryFilter.Everything),
                 TreeQueries.ByAttribute(tree),
                 TreeQueries.ByCategory(tree, new EntryFilter { Exclude = EntryFlags.Hidden | EntryFlags.System }),
-                TreeQueries.ChildrenBySize(tree, FileTree.Root).Where(tree.IsFolder).Take(Rows).ToArray()));
-        }
-        catch (Exception e)
-        {
-            (_isLoaded, Status, Attributes, Types, LargestFolders) = (false, Texts.LoadFailed(e), [], [], []);
-            Changed("");
-            return;
-        }
+                TreeQueries.ChildrenBySize(tree, FileTree.Root).Where(tree.IsFolder).Take(Rows).ToArray()),
+            found => Use(found.Item1, found.Item2, found.Item3, found.Item4),
+            e =>
+            {
+                (_isLoaded, Status, Attributes, Types, LargestFolders) = (false, Texts.LoadFailed(e), [], [], []);
+                Changed("");
+            });
+    }
 
+    private void Use(IReadOnlyList<BreakdownRow> types, IReadOnlyList<BreakdownRow> attributes, IReadOnlyList<BreakdownRow> plain, int[] folders)
+    {
+        var tree = _scan.Tree;
         _hiddenSize = Total - plain.Sum(row => row.Size);
         _hiddenFiles = tree.FileCount(FileTree.Root) - plain.Sum(row => row.Files);
         // what couldn't be read can belong to any of these

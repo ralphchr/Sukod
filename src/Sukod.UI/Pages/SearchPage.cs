@@ -31,7 +31,7 @@ public sealed class SearchPage : Page
     private const EntryFlags NotNormal = EntryFlags.Hidden | EntryFlags.System | EntryFlags.Protected;
 
     private readonly OpenScan _scan;
-    private CancellationTokenSource _search = new();
+    private readonly LastLoad _load = new();
     private string _text = "";
     private SearchChoice _kind, _size, _date, _mark;
     private SearchOrder _order;
@@ -218,52 +218,36 @@ public sealed class SearchPage : Page
     private void Load()
     {
         _isStale = false;
-        _search.Cancel();
-        _search = new CancellationTokenSource();
-        Loaded = LoadAsync(_search.Token);
+        Summary = IsActive ? "Searching" : "Type part of a name, or choose a filter.";
         Changed("");
-    }
-
-    private async Task LoadAsync(CancellationToken cancel)
-    {
-        if (!IsActive)
-        {
-            Files.Rows = [];
-            Summary = "Type part of a name, or choose a filter.";
-            return;
-        }
-
-        Summary = "Searching";
-        var (tree, order, folder, keep) = (_scan.Tree, _order, _place.Folder, Choices.Select(choice => choice.Keep).OfType<Func<FileTree, int, bool>>().ToArray());
+        var (tree, order, folder) = (_scan.Tree, _order, _place.Folder);
+        var keep = Choices.Select(choice => choice.Keep).OfType<Func<FileTree, int, bool>>().ToArray();
         var filter = Choices.Aggregate(new EntryFilter { Text = _text }, (all, choice) => choice.Filter?.Invoke(all) ?? all);
-        try
-        {
-            var (rows, summary) = await Task.Run(() =>
+        var (isActive, idle) = (IsActive, Summary);
+        Loaded = _load.RunAsync(
+            cancel =>
             {
+                if (!isActive)
+                    return (Rows: [], Summary: idle);
                 var found = TreeQueries.Search(tree, filter, order.Sort, order.Descending, cancel, folder);
                 if (keep.Length > 0)
                     found = Array.FindAll(found, index => Array.TrueForAll(keep, test => test(tree, index)));
-                return (Files.RowsFor(found), SummaryOf(found, folder));
-            }, cancel);
-            // the text changed again just now
-            if (cancel.IsCancellationRequested)
-                return;
-            Files.Rows = rows;
-            Summary = summary;
-            Changed("");
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception e)
-        {
-            // nothing else would notice it, and the page would search for ever
-            if (cancel.IsCancellationRequested)
-                return;
-            Files.Rows = [];
-            Summary = $"The search didn't work. {e.Message}";
-            Changed("");
-        }
+                return (Rows: Files.RowsFor(found), Summary: SummaryOf(found, folder));
+            },
+            result => Use(result.Rows, result.Summary),
+            e =>
+            {
+                // opening the page again tries once more
+                _isStale = true;
+                Use([], $"The search didn't work. {e.Message}");
+            });
+    }
+
+    private void Use(FileRow[] rows, string summary)
+    {
+        Files.Rows = rows;
+        Summary = summary;
+        Changed("");
     }
 
     private string SummaryOf(int[] found, int folder)

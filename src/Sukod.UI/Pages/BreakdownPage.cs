@@ -18,10 +18,10 @@ public sealed class BreakdownPage : Page
     private const int LargestCount = 1000;
 
     private readonly OpenScan _scan;
+    private readonly LastLoad _load = new();
     private BreakdownView _view;
     private int _folder;
     private bool _isStale = true;
-    private int _loads;
     private ShareRow? _group;
 
     public BreakdownPage(Shell shell, OpenScan scan) : base(shell)
@@ -121,7 +121,7 @@ public sealed class BreakdownPage : Page
         if (!isOther && !_isStale)
             return;
         _folder = _scan.Folder;
-        Load(clear: isOther);
+        Load(clear: isOther || !IsLoaded);
     }
 
     /// <summary>Opens the search with the files of the marked group.</summary>
@@ -146,7 +146,18 @@ public sealed class BreakdownPage : Page
             Clear(Texts.Loading);
         else
             Changed("");
-        Loaded = LoadAsync(_view, _folder);
+        var (tree, view, folder) = (_scan.Tree, _view, _folder);
+        Loaded = _load.RunAsync(
+            _ => (
+                Rows: view.Rows?.Invoke(tree, folder) ?? [],
+                Files: view.Rows is null ? TreeQueries.Largest(tree, LargestCount, new EntryFilter { Exclude = EntryFlags.HardLinkCopy }, folder) : []),
+            found => Use(view, found.Rows, found.Files),
+            e =>
+            {
+                // opening the page again tries once more
+                _isStale = true;
+                Clear(Texts.LoadFailed(e));
+            });
     }
 
     private void Clear(string status)
@@ -159,32 +170,10 @@ public sealed class BreakdownPage : Page
         Changed("");
     }
 
-    private async Task LoadAsync(BreakdownView view, int folder)
+    private void Use(BreakdownView view, IReadOnlyList<BreakdownRow> rows, int[] files)
     {
-        var load = ++_loads;
-        var (tree, total) = (_scan.Tree, Total);
-        IReadOnlyList<BreakdownRow> rows;
-        int[] files;
-        try
-        {
-            (rows, files) = await Task.Run(() => (
-                view.Rows?.Invoke(tree, folder) ?? [],
-                view.Rows is null ? TreeQueries.Largest(tree, LargestCount, new EntryFilter { Exclude = EntryFlags.HardLinkCopy }, folder) : []));
-        }
-        catch (Exception e)
-        {
-            // nothing else would notice it, and the page would wait for ever
-            if (load == _loads)
-                Clear(Texts.LoadFailed(e));
-            return;
-        }
-
-        // something else was chosen meanwhile
-        if (load != _loads)
-            return;
-
         _group = null;
-        Rows = rows.Select(row => new ShareRow(row.Label, Texts.Files(row.Files), row.Size, Texts.Share(row.Size, total))
+        Rows = rows.Select(row => new ShareRow(row.Label, Texts.Files(row.Files), row.Size, Texts.Share(row.Size, Total))
         {
             IsUnknown = row is { Label: "Unknown size", Files: > 0 },
             IsAtLeast = IsIncomplete && row is { Label: not "Unknown size", Files: > 0 },
@@ -192,7 +181,7 @@ public sealed class BreakdownPage : Page
         Files.Rows = Files.RowsFor(files);
         var highlight = view.Highlight?.Invoke(rows);
         HighlightName = view.Rows is null ? $"{Texts.Files(files.Length)}" : highlight?.Label;
-        HighlightSize = view.Rows is null ? files.Sum(tree.Size) : highlight?.Size ?? 0;
+        HighlightSize = view.Rows is null ? files.Sum(_scan.Tree.Size) : highlight?.Size ?? 0;
         HighlightText = (view.Rows is null ? "" : $"{Texts.Files(highlight?.Files ?? 0)}, ") + $"{Texts.Percent(HighlightShare)} of what was found here";
         IsLoaded = true;
         Changed("");
