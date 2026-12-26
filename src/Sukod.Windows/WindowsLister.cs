@@ -64,10 +64,37 @@ public sealed unsafe class WindowsLister : IFileLister
         foreach (var entry in found)
         {
             if (entry.Name == name)
-                return entry;
+                return ReadFromFile(folder, entry);
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Takes size and date from the file itself. A listing can have old ones, when the file was changed through another
+    /// of its names. Windows corrects the listing of a name when it is opened, but nothing in the file changes.
+    /// </summary>
+    private static NewEntry ReadFromFile(string folder, in NewEntry entry)
+    {
+        if ((entry.Flags & (EntryFlags.Folder | EntryFlags.Link | EntryFlags.CloudOnly)) != 0)
+            return entry;
+
+        var path = Path.Join(folder, entry.Name);
+        // not even one that became a link or a cloud file just now
+        using var file = CreateFile(
+            LongPath(path), FILE_READ_ATTRIBUTES, FILE_SHARE_ALL, 0, OPEN_EXISTING,
+            FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_NO_RECALL, 0);
+        var basic = stackalloc long[5]; // creation, access, write, change, attributes
+        var standard = stackalloc long[3]; // allocated, size, names
+        if (file.IsInvalid || !GetFileInformationByHandleEx(file, FileBasicInfo, basic, 5 * sizeof(long))
+            || !GetFileInformationByHandleEx(file, FileStandardInfo, standard, 3 * sizeof(long)))
+            throw Failure(Marshal.GetLastPInvokeError(), path);
+
+        TryGetSeconds(basic[2], out var modified);
+        return entry with
+        {
+            Size = standard[1], Allocated = SizeOnDisk(folder, entry.Name, standard[1], standard[0], (uint)basic[4]), Modified = modified,
+        };
     }
 
     public Stream OpenRead(string path)
@@ -165,9 +192,7 @@ public sealed unsafe class WindowsLister : IFileLister
                 var flags = ToFlags(attributes, *(uint*)(item + tagAt));
                 var isFolder = (flags & EntryFlags.Folder) != 0;
                 var size = isFolder ? 0 : *(long*)(item + EndOfFile);
-                var allocated = isFolder ? 0 : *(long*)(item + AllocationSize);
-                if (allocated == 0 && size > 0 && (attributes & FILE_ATTRIBUTE_SPARSE_FILE) == 0 && !IsCloudOnly(attributes))
-                    allocated = MeasureAllocated(Path.Join(folder, name), size);
+                var allocated = isFolder ? 0 : SizeOnDisk(folder, name, size, *(long*)(item + AllocationSize), attributes);
                 if (!TryGetSeconds(*(long*)(item + LastWriteTime), out var modified))
                     issues.Add(new ScanIssue(Path.Join(folder, name), IssueReason.ReadError, InvalidDate));
 
@@ -192,11 +217,13 @@ public sealed unsafe class WindowsLister : IFileLister
     }
 
     /// <summary>
-    /// Listings give 0 for files Windows compressed itself ("CompactOS"), and nothing in them tells these files apart.
+    /// Windows gives 0 for files it compressed itself ("CompactOS"), and nothing tells these files apart.
     /// </summary>
-    private static long MeasureAllocated(string path, long size)
+    private static long SizeOnDisk(string folder, string name, long size, long allocated, uint attributes)
     {
-        var low = GetCompressedFileSize(LongPath(path), out var high);
+        if (allocated != 0 || size == 0 || (attributes & FILE_ATTRIBUTE_SPARSE_FILE) != 0 || IsCloudOnly(attributes))
+            return allocated;
+        var low = GetCompressedFileSize(LongPath(Path.Join(folder, name)), out var high);
         return low == INVALID_FILE_SIZE && Marshal.GetLastPInvokeError() != ERROR_SUCCESS ? size : (long)high << 32 | low;
     }
 

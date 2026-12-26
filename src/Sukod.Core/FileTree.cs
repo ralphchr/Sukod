@@ -46,6 +46,7 @@ public sealed class FileTree
     private readonly Lock _gate = new();
     private int _folderCount;
     private long _nameEnd;
+    private bool _completed;
 
     public FileTree(string rootPath)
     {
@@ -91,9 +92,26 @@ public sealed class FileTree
             NodeAt(index).Flags |= flags;
     }
 
+    /// <summary>Replaces what a listing said about a file. Only before <see cref="Complete"/>, which adds up the totals.</summary>
+    internal void SetDetails(int index, long size, long allocated, uint modified)
+    {
+        lock (_gate)
+        {
+            if (_completed)
+                throw new InvalidOperationException("The totals were already added up.");
+            // a folder keeps the place of its totals there
+            if (IsFolder(index))
+                throw new ArgumentException("This entry is a folder.", nameof(index));
+            ref var node = ref NodeAt(index);
+            (node.Size, node.Allocated, node.Modified) = (size, allocated, modified);
+        }
+    }
+
     /// <summary>Adds up all folder totals without removed entries. Call once, after the last <see cref="AddChildren"/>.</summary>
     public void Complete()
     {
+        lock (_gate)
+            _completed = true;
         // children always come after their parent, so walking backwards finishes each folder before it is added up
         for (var i = Count - 1; i > Root; i--)
         {

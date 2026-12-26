@@ -59,6 +59,23 @@ public class FileTreeTests
     }
 
     [Fact]
+    public void Details_can_be_corrected_only_before_the_totals()
+    {
+        var tree = new FileTree(@"X:\");
+        var folder = tree.AddChildren(FileTree.Root, [new NewEntry("folder", 0, 0, 0, EntryFlags.Folder)]);
+        var file = tree.AddChildren(folder, [new NewEntry("file", 10, 20, 1000, 0)]);
+
+        tree.SetDetails(file, 300, 400, 2000);
+        Assert.Throws<ArgumentException>(() => tree.SetDetails(folder, 1, 1, 1));
+        tree.Complete();
+
+        Assert.Equal((300, 400), (tree.Size(FileTree.Root), tree.Allocated(FileTree.Root)));
+        Assert.Equal(DateTime.UnixEpoch.AddSeconds(2000), tree.Modified(file));
+        Assert.Throws<InvalidOperationException>(() => tree.SetDetails(file, 1, 1, 1));
+        Assert.Equal(300, tree.Size(file));
+    }
+
+    [Fact]
     public void Entries_removed_before_adding_up_are_not_counted()
     {
         var tree = new FileTree("/r");
