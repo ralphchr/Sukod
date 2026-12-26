@@ -84,7 +84,7 @@ public partial class FoldersView : UserControl
     private void SizeMap(double room)
     {
         if (_chart is TreemapView map)
-            map.Height = Math.Max(room, 440);
+            map.Height = Math.Max(room, Picture.Bounds.Width < 560 ? 440 : 240);
     }
 
     private void Selected()

@@ -287,6 +287,13 @@
     <Setter Property="Margin" Value="0,16,0,0" />
   </Style>
   <Style Selector=".narrow c|ColourField"><Setter Property="Padding" Value="36" /></Style>
+  <Style Selector="DockPanel.top"><Setter Property="Margin" Value="0,0,0,24" /></Style>
+  <!-- a phone held sideways: the header is one row, and everything else is for the content -->
+  <Style Selector=".low :is(Panel).body"><Setter Property="Margin" Value="24,76,24,12" /></Style>
+  <Style Selector=".low .stacked :is(Panel).body"><Setter Property="Margin" Value="24,76,24,76" /></Style>
+  <Style Selector=".low DockPanel.top"><Setter Property="Margin" Value="0,0,0,8" /></Style>
+  <Style Selector=".low :is(TextBlock).heading"><Setter Property="FontSize" Value="{StaticResource TextTitle}" /></Style>
+  <Style Selector=".low :is(Panel).actions"><Setter Property="DockPanel.Dock" Value="Right" /><Setter Property="Margin" Value="0" /></Style>
 
   <Style Selector="Border.strip">
     <Setter Property="Background" Value="{DynamicResource Card}" />
@@ -311,6 +318,7 @@
   <Style Selector=":is(Control).small-screen"><Setter Property="IsVisible" Value="False" /></Style>
   <Style Selector=".narrow :is(Control).small-screen"><Setter Property="IsVisible" Value="True" /></Style>
   <Style Selector=".narrow :is(Control).big-screen"><Setter Property="IsVisible" Value="False" /></Style>
+  <Style Selector=".medium :is(Control).wide-screen"><Setter Property="IsVisible" Value="False" /></Style>
 
   <!-- lists with selectable rows -->
   <Style Selector="ListBox.rows"><Setter Property="Background" Value="Transparent" /><Setter Property="Padding" Value="0" /></Style>

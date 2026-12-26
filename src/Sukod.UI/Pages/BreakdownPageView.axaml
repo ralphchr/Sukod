@@ -9,11 +9,13 @@
       <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
     </Style>
     <Style Selector=".narrow c|ColourField"><Setter Property="IsVisible" Value="False" /></Style>
+    <Style Selector=".low c|ColourField"><Setter Property="IsVisible" Value="False" /></Style>
     <Style Selector="Border#Groups"><Setter Property="Grid.Column" Value="1" /></Style>
     <Style Selector=".narrow Border#Groups"><Setter Property="Grid.Column" Value="0" /><Setter Property="Grid.ColumnSpan" Value="2" /></Style>
+    <Style Selector=".low Border#Groups"><Setter Property="Grid.Column" Value="0" /><Setter Property="Grid.ColumnSpan" Value="2" /></Style>
   </UserControl.Styles>
   <DockPanel Classes="body">
-    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,24">
+    <DockPanel DockPanel.Dock="Top" Classes="top">
       <StackPanel Classes="actions">
         <Border Classes="segments">
           <TabStrip ItemsSource="{Binding Views}" SelectedItem="{Binding View}" AutomationProperties.Name="Split up by">
@@ -53,7 +55,7 @@
             <Button DockPanel.Dock="Bottom" Margin="0,12,0,0" Content="Show files" Command="{Binding ShowFiles}" IsEnabled="{Binding CanShowFiles}" IsVisible="{Binding IsLoaded}" />
             <ListBox Name="GroupList" Classes="rows groups" ItemsSource="{Binding Rows}" SelectedItem="{Binding Group}" AutomationProperties.Name="{Binding View.Name}" />
           </DockPanel>
-          <p:FileListView DataContext="{Binding Files}" IsVisible="{Binding $parent[p:BreakdownPageView].((p:BreakdownPage)DataContext).ShowsFiles}" />
+          <p:FileListView Classes="wide" DataContext="{Binding Files}" IsVisible="{Binding $parent[p:BreakdownPageView].((p:BreakdownPage)DataContext).ShowsFiles}" />
         </Panel>
       </Border>
     </Grid>

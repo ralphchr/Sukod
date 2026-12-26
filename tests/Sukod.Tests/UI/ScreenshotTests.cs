@@ -12,18 +12,19 @@ namespace Sukod.Tests;
 public class ScreenshotTests
 {
     [AvaloniaTheory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    public async Task All_screens_can_be_drawn(bool dark, bool phone)
+    [InlineData("desktop", 1280, 820, false)]
+    [InlineData("desktop", 1280, 820, true)]
+    [InlineData("phone", 412, 915, false)]
+    [InlineData("phone", 412, 915, true)]
+    [InlineData("sideways", 760, 360, false)]
+    public async Task All_screens_can_be_drawn(string device, int width, int height, bool dark)
     {
-        var suffix = (phone ? "-phone" : "-desktop") + (dark ? "-dark" : "");
+        var suffix = $"-{device}{(dark ? "-dark" : "")}";
         using var gate = new ManualResetEventSlim(true);
         using var platform = new SamplePlatform { Files = new SampleDrive { Gate = gate } };
         var shell = new Shell(platform);
         var view = new MainView(shell);
-        using var screen = new Screen(view, phone ? 412 : 1280, phone ? 915 : 820, dark);
+        using var screen = new Screen(view, width, height, dark);
 
         void Capture(string name)
         {

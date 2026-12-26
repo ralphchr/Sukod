@@ -16,6 +16,12 @@ public partial class MainView : UserControl
     /// <summary>Below this width the floating bar and page titles need two rows.</summary>
     public const double Narrow = 720;
 
+    /// <summary>Below this width a table leaves out some columns, so that names keep their room.</summary>
+    private const double Medium = 1000;
+
+    /// <summary>Below this height, on a phone held sideways, the header has to be small.</summary>
+    private const double Low = 500;
+
     private readonly Shell _shell;
     private IInputElement? _focusBefore;
     private bool _started;
@@ -45,7 +51,13 @@ public partial class MainView : UserControl
     {
         base.OnPropertyChanged(change);
         if (change.Property == BoundsProperty)
+        {
             Classes.Set("narrow", Bounds.Width < Narrow);
+            Classes.Set("medium", Bounds.Width < Medium);
+            Classes.Set("low", Bounds.Height < Low);
+            Classes.Set("tight", Bounds.Width < Narrow || Bounds.Height < Low);
+            Bar.IsLow = Bounds.Height < Low;
+        }
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)

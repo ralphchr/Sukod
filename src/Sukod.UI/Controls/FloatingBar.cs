@@ -12,6 +12,7 @@ public class FloatingBar : Panel
     private const double Gap = 12;
 
     private bool _isStacked;
+    private bool _isLow;
 
     public bool IsStacked
     {
@@ -19,11 +20,22 @@ public class FloatingBar : Panel
         private set => SetAndRaise(IsStackedProperty, ref _isStacked, value);
     }
 
+    /// <summary>On a low screen a row at the bottom costs too much, so the middle part goes there only when nothing else is left.</summary>
+    public bool IsLow
+    {
+        get => _isLow;
+        set
+        {
+            _isLow = value;
+            InvalidateMeasure();
+        }
+    }
+
     protected override Size MeasureOverride(Size availableSize)
     {
         foreach (var part in Children)
             part.Measure(availableSize);
-        IsStacked = availableSize.Width < MainView.Narrow || Children.Sum(part => part.DesiredSize.Width) + 2 * Gap > availableSize.Width;
+        IsStacked = (availableSize.Width < MainView.Narrow && !IsLow) || Children.Sum(part => part.DesiredSize.Width) + 2 * Gap > availableSize.Width;
         return new Size(availableSize.Width, Children.Max(part => part.DesiredSize.Height));
     }
 

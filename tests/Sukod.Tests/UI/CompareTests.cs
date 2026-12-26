@@ -204,6 +204,9 @@ public sealed class CompareTests : IDisposable
         Check("compare");
         var scroll = screen.Window.GetVisualDescendants().OfType<CompareView>().Single().GetVisualDescendants().OfType<ScrollViewer>().First();
         scroll.ScrollToEnd();
+        // the list only knows how long it is after its first rows are drawn
+        screen.Window.UpdateLayout();
+        scroll.ScrollToEnd();
         Check("compare-end");
         // the last row is above the floating page buttons
         var last = screen.Window.GetVisualDescendants().OfType<ListBoxItem>().Where(item => item.DataContext is ChangeRow).Last();

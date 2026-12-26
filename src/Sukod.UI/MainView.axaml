@@ -63,7 +63,7 @@
     <Style Selector="StackPanel.answers.danger"><Setter Property="HorizontalAlignment" Value="Left" /></Style>
     <Style Selector="c|FloatingBar TabStripItem" x:DataType="ui:Tab"><Setter Property="AutomationProperties.Name" Value="{Binding Name}" /></Style>
     <Style Selector="c|FloatingBar TabStripItem c|Icon"><Setter Property="IsVisible" Value="False" /></Style>
-    <Style Selector="ui|MainView.narrow">
+    <Style Selector="ui|MainView.tight">
       <!-- a phone has room for one name, the other tabs are icons -->
       <Style Selector="^ c|FloatingBar TabStripItem"><Setter Property="Padding" Value="12,0" /><Setter Property="MinWidth" Value="44" /></Style>
       <Style Selector="^ c|FloatingBar TabStripItem c|Icon"><Setter Property="IsVisible" Value="True" /></Style>
@@ -75,6 +75,7 @@
       <Style Selector="^ StackPanel#Tools"><Setter Property="Spacing" Value="4" /></Style>
       <Style Selector="^ StackPanel#Tools > Border.chip"><Setter Property="Padding" Value="10,4" /></Style>
     </Style>
+    <Style Selector="ui|MainView.low c|FloatingBar"><Setter Property="Margin" Value="12,8" /></Style>
   </UserControl.Styles>
 
   <Panel>
