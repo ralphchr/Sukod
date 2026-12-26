@@ -30,8 +30,12 @@
     <Style Selector="CheckBox.mark:disabled"><Setter Property="Opacity" Value="0.35" /></Style>
     <Style Selector="Border#Found"><Setter Property="Grid.Column" Value="1" /></Style>
     <Style Selector=".narrow Border#Found"><Setter Property="Grid.Column" Value="0" /><Setter Property="Grid.ColumnSpan" Value="2" /></Style>
-    <Style Selector="Button#List"><Setter Property="DockPanel.Dock" Value="Right" /><Setter Property="Margin" Value="16,0,0,0" /></Style>
-    <Style Selector=".narrow Button#List"><Setter Property="DockPanel.Dock" Value="Bottom" /><Setter Property="Margin" Value="0,8,0,0" /></Style>
+    <!-- a phone has little room above the list -->
+    <Style Selector=".narrow WrapPanel.filters Button"><Setter Property="Padding" Value="12,0" /></Style>
+    <Style Selector="DockPanel#Heading"><Setter Property="Margin" Value="0,0,0,24" /></Style>
+    <Style Selector=".narrow DockPanel#Heading"><Setter Property="Margin" Value="0,0,0,12" /></Style>
+    <Style Selector="Border#Missing"><Setter Property="Margin" Value="0,0,0,16" /></Style>
+    <Style Selector=".narrow Border#Missing"><Setter Property="Margin" Value="0,0,0,12" /><Setter Property="Padding" Value="16,8,8,8" /></Style>
   </UserControl.Styles>
   <Panel>
     <ScrollViewer IsVisible="{Binding !HasRows}">
@@ -61,7 +65,7 @@
     </ScrollViewer>
 
     <DockPanel Classes="body" IsVisible="{Binding HasRows}">
-      <DockPanel DockPanel.Dock="Top" Margin="0,0,0,24">
+      <DockPanel Name="Heading" DockPanel.Dock="Top">
         <Button DockPanel.Dock="Right" Classes="round waits" Margin="16,0,0,0" Command="{Binding SearchAsync}" AutomationProperties.Name="Search again" ToolTip.Tip="Search again">
           <c:Icon Data="{StaticResource IconRefresh}" />
         </Button>
@@ -70,9 +74,14 @@
           <TextBlock Classes="soft wrap" Text="{Binding Summary}" />
         </StackPanel>
       </DockPanel>
-      <Border DockPanel.Dock="Top" Classes="strip" Classes.warning="{Binding IsPartial}" Margin="0,0,0,16" IsVisible="{Binding Note.Length}">
+      <Border Name="Missing" DockPanel.Dock="Top" Classes="strip" Classes.warning="{Binding IsPartial}" IsVisible="{Binding Note.Length}">
         <DockPanel>
-          <Button Name="List" Content="Show the list" Command="{Binding ShowNotCompared}" IsVisible="{Binding HasNotCompared}" />
+          <Panel DockPanel.Dock="Right" Margin="16,0,0,0" IsVisible="{Binding HasNotCompared}">
+            <Button Classes="big-screen" Content="Show the list" Command="{Binding ShowNotCompared}" />
+            <Button Classes="small-screen round plain" Command="{Binding ShowNotCompared}" AutomationProperties.Name="Show the list" ToolTip.Tip="Show the list">
+              <c:Icon Data="{StaticResource IconNext}" Margin="0" />
+            </Button>
+          </Panel>
           <c:Icon Data="{StaticResource IconWarning}" />
           <TextBlock Classes="wrap" Text="{Binding Note}" VerticalAlignment="Center" />
         </DockPanel>
@@ -99,9 +108,12 @@
               <Button Content="Keep oldest" Command="{Binding KeepOldest}" ToolTip.Tip="Marks all other copies in every group" />
               <Button Content="Clear" Command="{Binding ClearMarks}" IsEnabled="{Binding HasMarks}" AutomationProperties.Name="Clear all marks" />
             </WrapPanel>
-            <TextBlock DockPanel.Dock="Top" Classes="soft small wrap" Margin="12,8,12,0" Text="Some apps need their own copy of a file, so look at what is marked." />
+            <TextBlock DockPanel.Dock="Top" Classes="soft small wrap" Margin="12,8,12,4" Text="Apps can need their own copy of a file" />
             <WrapPanel DockPanel.Dock="Bottom" Margin="0,12,0,0" ItemSpacing="8" LineSpacing="8">
-              <Button Content="Show in folders" Command="{Binding ShowInFolders}" IsEnabled="{Binding HasSelected}" />
+              <Button Classes="big-screen" Content="Show in folders" Command="{Binding ShowInFolders}" IsEnabled="{Binding HasSelected}" />
+              <Button Classes="small-screen round" Command="{Binding ShowInFolders}" IsEnabled="{Binding HasSelected}" AutomationProperties.Name="Show in folders" ToolTip.Tip="Show in folders">
+                <c:Icon Data="{StaticResource IconFolder}" />
+              </Button>
               <Panel Classes="waits">
                 <Button Command="{Binding DeleteAsync}" IsEnabled="{Binding HasMarks}">
                   <StackPanel Orientation="Horizontal" Spacing="8">
@@ -116,7 +128,8 @@
                 <DataTemplate DataType="p:CopyGroup">
                   <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="12,20,0,4">
                     <TextBlock Classes="strong cut" Text="{Binding Name}" />
-                    <TextBlock Grid.Column="1" Classes="soft" Text="{Binding CanFreeText}" />
+                    <TextBlock Grid.Column="1" Classes="big-screen soft" Text="{Binding CanFreeText, StringFormat='{}{0} can be freed'}" />
+                    <TextBlock Grid.Column="1" Classes="small-screen soft" Text="{Binding CanFreeText}" />
                   </Grid>
                 </DataTemplate>
                 <DataTemplate DataType="p:CopyRow">
