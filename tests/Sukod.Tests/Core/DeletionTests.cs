@@ -507,7 +507,7 @@ public class DeletionTests
         var file = tree.AddChildren(FileTree.Root, [new NewEntry("file", 0, 0, 0, EntryFlags.None)]);
         tree.Complete();
 
-        var report = await Execute(tree, new DeletionPlan([file], [], [], 1, 0, 0, 0, 0, 0));
+        var report = await Execute(tree, new DeletionPlan([file], [], [], 1, 0, 0, 0, 0, 0, 0));
 
         Assert.Empty(_disk.Log);
         Assert.Single(report.Failed);
@@ -767,15 +767,19 @@ public class DeletionTests
     }
 
     [Theory]
-    [InlineData(new[] { "one" }, 0, 1)]
-    [InlineData(new[] { "one", "one again" }, 50, 0)]
-    [InlineData(new[] { "folder" }, 5, 1)]
-    [InlineData(new[] { "folder", "one" }, 5, 2)]
-    [InlineData(new[] { "folder", "two again" }, 25, 0)]
-    [InlineData(new[] { "folder", "one", "one again", "two again" }, 75, 0)]
-    [InlineData(new[] { "three", "three again" }, 0, 1)]
-    [InlineData(new[] { "three", "three again", "three once more" }, 30, 0)]
-    public async Task The_question_promises_no_more_than_the_deletion_frees(string[] names, long size, int staying)
+    [InlineData(new[] { "one" }, 0, 1, 50)]
+    [InlineData(new[] { "one", "one again" }, 50, 0, 0)]
+    [InlineData(new[] { "folder" }, 5, 1, 20)]
+    [InlineData(new[] { "folder", "one" }, 5, 2, 70)]
+    [InlineData(new[] { "folder", "two again" }, 25, 0, 0)]
+    [InlineData(new[] { "folder", "one", "one again", "two again" }, 75, 0, 0)]
+    [InlineData(new[] { "three", "three again" }, 0, 1, 30)]
+    [InlineData(new[] { "three", "three again", "three once more" }, 30, 0, 0)]
+    // the names of these two files can't be told apart, so what is not counted has to be said
+    [InlineData(new[] { "four", "four again" }, 0, 2, 80)]
+    [InlineData(new[] { "four", "four again", "five" }, 40, 1, 40)]
+    [InlineData(new[] { "four", "four again", "five", "five again" }, 80, 0, 0)]
+    public async Task The_question_promises_no_more_than_the_deletion_frees(string[] names, long size, int uncounted, long uncountedSize)
     {
         var disk = new FakeDisk();
         disk.NotRecyclable.UnionWith(names);
@@ -786,10 +790,14 @@ public class DeletionTests
         disk.File("two again", new string('2', 20), id: 2);
         foreach (var name in new[] { "three", "three again", "three once more" })
             disk.File(name, new string('4', 30), id: 4);
+        foreach (var name in new[] { "four", "four again" })
+            disk.File(name, new string('5', 40), id: 5);
+        foreach (var name in new[] { "five", "five again" })
+            disk.File(name, new string('6', 40), id: 6);
         var tree = await disk.Scan();
 
         var plan = Deletion.Plan(tree, names.Select(name => FakeDisk.Find(tree, name)), disk);
-        Assert.Equal((size, staying), (plan.TotalSize, plan.FilesWithOtherNames));
+        Assert.Equal((size, uncounted, uncountedSize), (plan.TotalSize, plan.FilesWithOtherNames, plan.SizeWithOtherNames));
         var report = await Deletion.ExecuteAsync(tree, plan, disk, disk, allowPermanent: true, null, TestContext.Current.CancellationToken);
         Assert.Empty(report.Failed);
         // this disk uses ten times the size

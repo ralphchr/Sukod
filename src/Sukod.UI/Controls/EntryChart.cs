@@ -31,6 +31,9 @@ public abstract class EntryChart : Panel
     public static readonly StyledProperty<Func<int, bool>?> IsIncompleteProperty =
         AvaloniaProperty.Register<EntryChart, Func<int, bool>?>(nameof(IsIncomplete));
 
+    public static readonly DirectProperty<EntryChart, int?> MarkedProperty =
+        AvaloniaProperty.RegisterDirect<EntryChart, int?>(nameof(Marked), chart => chart.Marked);
+
     private const double Gap = 12;
 
     private readonly TextBlock _details = new() { Classes = { "small", "cut", "wrap" }, MaxLines = 2 };
@@ -41,6 +44,7 @@ public abstract class EntryChart : Panel
     // what the picture on screen was made from
     private FolderContent? _shown;
     private ChartItem? _pointed;
+    private int? _marked;
     private string _summary = "";
     // the summary has more to say than the total
     private bool _isNews;
@@ -92,6 +96,16 @@ public abstract class EntryChart : Panel
     {
         get => GetValue(SelectedProperty);
         set => SetValue(SelectedProperty, value);
+    }
+
+    /// <summary>
+    /// <see cref="Selected"/> as soon as the picture on screen shows it, and null until then. Delete only this one, because
+    /// the user can see what it is.
+    /// </summary>
+    public int? Marked
+    {
+        get => _marked;
+        private set => SetAndRaise(MarkedProperty, ref _marked, value);
     }
 
     public EntryFilter Filter
@@ -173,7 +187,7 @@ public abstract class EntryChart : Panel
             item.UpdateMark();
     }
 
-    internal bool IsMarked(ChartItem item) => item.IsFocused || (!item.IsGroup && item.Index == Selected);
+    internal bool IsMarked(ChartItem item) => item.IsFocused || (item.IsGroup ? item == MarkedGroup : item.Index == Marked);
 
     internal bool IsPointed(ChartItem item) => item == _pointed;
 
@@ -220,6 +234,10 @@ public abstract class EntryChart : Panel
             // a new picture finds out whether it can stay marked, after the page also had time to change the folder
             if (!_isStale && Selected is { } marked && _shown?.SizeOf(Folder, marked) is null)
                 Update();
+            // an entry with the focus looks marked, so the focus goes along when the page marks another one
+            if (!_isStale && Items.FirstOrDefault(item => item.IsFocused) is { } focused
+                && (focused.IsGroup ? Selected is not null : focused.Index != Selected))
+                FocusMark();
             Tell();
         }
     }
@@ -340,7 +358,7 @@ public abstract class EntryChart : Panel
     /// <summary>Until the next picture is ready, the old one stays on screen, but nothing in it can be marked or opened.</summary>
     private void ShowAgain()
     {
-        _isStale = true;
+        (_isStale, Marked) = (true, null);
         Update();
     }
 
@@ -349,7 +367,8 @@ public abstract class EntryChart : Panel
     private void ForgetContent()
     {
         _cancelContent?.Cancel();
-        _content = null;
+        // both can take 8 bytes for each entry of the scan
+        (_content, _shown, Marked) = (null, null, null);
     }
 
     /// <summary>False for what is left of an older picture, whose numbers can mean something else by now, and for deleted entries.</summary>
@@ -375,7 +394,9 @@ public abstract class EntryChart : Panel
             }
 
             var preparing = _content;
-            var show = await Task.Run(async () => Prepare(tree, await preparing, folder, area, cancel.Token), cancel.Token);
+            // never goes on at once, however quick the work was, because the caller still has to set the mark after the folder
+            var show = await Task.Run(async () => Prepare(tree, await preparing, folder, area, cancel.Token), cancel.Token)
+                .ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.ForceYielding);
             if (cancel.IsCancellationRequested)
                 return;
             hadFocus = IsKeyboardFocusWithin;
@@ -403,10 +424,13 @@ public abstract class EntryChart : Panel
         Tell();
         // the entry that had the focus is gone
         if (hadFocus)
-            (Items.FirstOrDefault(item => !item.IsGroup && item.Index == Selected) ?? (Control)this).Focus(NavigationMethod.Directional);
+            FocusMark();
         if (isMarkGone)
             PlaceChanged?.Invoke(this, EventArgs.Empty);
     }
+
+    private void FocusMark() =>
+        (Items.FirstOrDefault(item => !item.IsGroup && item.Index == Selected) ?? (Control)this).Focus(NavigationMethod.Directional);
 
     private (string Text, bool IsNews) Summary(FileTree tree, int folder)
     {
@@ -435,16 +459,18 @@ public abstract class EntryChart : Panel
 
     private void Tell()
     {
+        var size = !_isStale && Selected is { } selected ? _shown?.SizeOf(Folder, selected) : null;
+        Marked = size is null ? null : Selected;
         var item = _pointed ?? Items.FirstOrDefault(IsMarked);
-        _details.Text = item is not null && !_isStale ? item.Description : MarkInGroup() ?? (ShowsTotal && !_isNews ? "" : _summary);
+        _details.Text = item is null || _isStale ? ShowsTotal && !_isNews ? "" : _summary
+            : item == _pointed || item != MarkedGroup ? item.Description
+            : $"Marked: {Tree!.Name(Marked!.Value)}, {ChartItem.TextOf(size!.Value, IsIncomplete?.Invoke(Marked.Value) ?? true)}, in the group \"{item.Label}\"";
         MarksChanged();
     }
 
-    /// <summary>Names a marked entry that has no place of its own in the picture.</summary>
-    private string? MarkInGroup() =>
-        !_isStale && Selected is { } marked && _shown?.SizeOf(Folder, marked) is { } size && Items.FirstOrDefault(item => item.IsGroup) is { } group
-            ? $"Marked: {Tree!.Name(marked)}, {ChartItem.TextOf(size, IsIncomplete?.Invoke(marked) ?? true)}, in the group \"{group.Label}\""
-            : null;
+    /// <summary>The group with the marked entry, when that has no place of its own in the picture.</summary>
+    private ChartItem? MarkedGroup =>
+        Marked is { } marked && Items.All(item => item.IsGroup || item.Index != marked) ? Items.FirstOrDefault(item => item.IsGroup) : null;
 
     private sealed class Peer(EntryChart owner) : ControlAutomationPeer(owner)
     {

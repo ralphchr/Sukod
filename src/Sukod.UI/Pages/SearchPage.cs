@@ -6,7 +6,7 @@ namespace Sukod.UI.Pages;
 /// <param name="Filter">Adds the choice to a filter.</param>
 /// <param name="Keep">For what <see cref="EntryFilter"/> can't tell apart.</param>
 public sealed record SearchChoice(
-    string Name, Func<EntryFilter, EntryFilter>? Filter = null, Func<FileTree, int, bool>? Keep = null)
+    string Name, Func<EntryFilter, EntryFilter>? Filter = null, Func<OpenScan, int, bool>? Keep = null)
 {
     public bool IsActive => Filter is not null || Keep is not null;
 
@@ -37,6 +37,7 @@ public sealed class SearchPage : Page
     private SearchOrder _order;
     private SearchPlace _place;
     private bool _isStale;
+    private bool _wantsText;
 
     public SearchPage(Shell shell, OpenScan scan) : base(shell)
     {
@@ -56,7 +57,7 @@ public sealed class SearchPage : Page
 
     public static IReadOnlyList<SearchChoice> Kinds { get; } =
     [
-        new("Any type"), new("Files", Keep: (tree, index) => !tree.IsFolder(index)), new("Folders", Keep: (tree, index) => tree.IsFolder(index)),
+        new("Any type"), new("Files", Keep: (scan, index) => !scan.Tree.IsFolder(index)), new("Folders", Keep: (scan, index) => scan.Tree.IsFolder(index)),
         .. Enum.GetValues<FileCategory>().Select(category => new SearchChoice(category.ToString(), filter => filter with { Category = category })),
     ];
 
@@ -65,12 +66,9 @@ public sealed class SearchPage : Page
     [
         new("Any size"),
         new("1 GB or more", filter => filter with { MinSize = 1024 * MB }),
-        new("100 MB to 1 GB", filter => filter with { MinSize = 100 * MB, MaxSize = 1024 * MB - 1 }),
-        new("10 MB to 100 MB", filter => filter with { MinSize = 10 * MB, MaxSize = 100 * MB - 1 }),
-        new("1 MB to 10 MB", filter => filter with { MinSize = MB, MaxSize = 10 * MB - 1 }),
-        new("Under 1 MB", filter => filter with { MinSize = 1, MaxSize = MB - 1 }),
-        new("Empty", filter => filter with { MaxSize = 0 }),
-        new("Unknown size", Keep: (tree, index) => tree.HasUnknownSize(index)),
+        Range("100 MB to 1 GB", 100 * MB, 1024 * MB - 1), Range("10 MB to 100 MB", 10 * MB, 100 * MB - 1),
+        Range("1 MB to 10 MB", MB, 10 * MB - 1), Range("Under 1 MB", 1, MB - 1), Range("Empty", 0, 0),
+        new("Unknown size", Keep: HasUnknownSize),
     ];
 
     /// <summary>The same groups as on the breakdown page.</summary>
@@ -82,7 +80,7 @@ public sealed class SearchPage : Page
         new("6 to 12 months", filter => filter with { ModifiedAfter = DateTime.UtcNow.AddYears(-1), ModifiedBefore = DateTime.UtcNow.AddMonths(-6) }),
         new("1 to 2 years", filter => filter with { ModifiedAfter = DateTime.UtcNow.AddYears(-2), ModifiedBefore = DateTime.UtcNow.AddYears(-1) }),
         new("Older than 2 years", filter => filter with { ModifiedBefore = DateTime.UtcNow.AddYears(-2) }),
-        new("Unknown date", Keep: (tree, index) => tree.Modified(index) is null),
+        new("Unknown date", Keep: (scan, index) => scan.Tree.Modified(index) is null),
     ];
 
     public static IReadOnlyList<SearchChoice> Marks { get; } =
@@ -97,6 +95,21 @@ public sealed class SearchPage : Page
         new("Largest first", SortBy.Size, true), new("Newest first", SortBy.Modified, true),
         new("Oldest first", SortBy.Modified, false), new("By name", SortBy.Name, false),
     ];
+
+    public static string Hint => "* stands for any characters and ? for one. The whole name has to match then.";
+
+    /// <summary>Only while it can help, because a phone has little room above the results.</summary>
+    public bool ShowsHint => _text.Length == 0 || _text.AsSpan().ContainsAny('*', '?');
+
+    /// <summary>
+    /// The user is about to type, so the name box takes the focus. Not for every visit: on a phone that opens the
+    /// keyboard on top of the results.
+    /// </summary>
+    public bool WantsText
+    {
+        get => _wantsText;
+        set => Set(ref _wantsText, value);
+    }
 
     public IReadOnlyList<SearchPlace> Places { get; private set; }
 
@@ -162,9 +175,18 @@ public sealed class SearchPage : Page
     public string Summary { get; private set; } = "";
 
     /// <summary>Why something can be missing from the result.</summary>
-    public string Note => !IsActive || !_scan.IsIncomplete(_place.Folder) ? ""
-        : _size.Filter is null ? "Not everything could be read, so there can be more."
-        : "Not everything could be read, so there can be more. Files and folders with an unknown size are left out.";
+    public string Note
+    {
+        get
+        {
+            if (!IsActive)
+                return "";
+            var isIncomplete = _scan.IsIncomplete(_place.Folder);
+            var leftOut = Join(" or ", isIncomplete && _size.Filter is not null ? "size" : "", _date.Filter is not null ? "date" : "");
+            return Join(" ", isIncomplete ? "Not everything could be read, so there can be more." : "",
+                leftOut.Length > 0 ? $"Files and folders with an unknown {leftOut} are left out." : "");
+        }
+    }
 
     /// <summary>Completes when the result of the last change is ready.</summary>
     public Task Loaded { get; private set; } = Task.CompletedTask;
@@ -201,6 +223,15 @@ public sealed class SearchPage : Page
         Load();
     }
 
+    private static SearchChoice Range(string name, long min, long max) =>
+        new(name, filter => filter with { MinSize = min, MaxSize = max }, (scan, index) => !HasUnknownSize(scan, index));
+
+    /// <summary>A folder that was only read in part is larger than its number, nobody knows by how much.</summary>
+    private static bool HasUnknownSize(OpenScan scan, int index) =>
+        scan.Tree.IsFolder(index) ? scan.IsIncomplete(index) : scan.Tree.HasUnknownSize(index);
+
+    private static string Join(string separator, params IEnumerable<string> parts) => string.Join(separator, parts.Where(part => part.Length > 0));
+
     private static SearchChoice Only(string name, EntryFlags flag) => new(name, filter => filter with { Require = flag });
 
     private SearchPlace PlaceOf(int folder) =>
@@ -221,7 +252,9 @@ public sealed class SearchPage : Page
         Summary = IsActive ? "Searching" : "Type part of a name, or choose a filter.";
         Changed("");
         var (tree, order, folder) = (_scan.Tree, _order, _place.Folder);
-        var keep = Choices.Select(choice => choice.Keep).OfType<Func<FileTree, int, bool>>().ToArray();
+        // asked here first, so that the answers are ready before another thread asks
+        var isIncomplete = _scan.IsIncomplete(folder);
+        var keep = Choices.Select(choice => choice.Keep).OfType<Func<OpenScan, int, bool>>().ToArray();
         var filter = Choices.Aggregate(new EntryFilter { Text = _text }, (all, choice) => choice.Filter?.Invoke(all) ?? all);
         var (isActive, idle) = (IsActive, Summary);
         Loaded = _load.RunAsync(
@@ -231,8 +264,8 @@ public sealed class SearchPage : Page
                     return (Rows: [], Summary: idle);
                 var found = TreeQueries.Search(tree, filter, order.Sort, order.Descending, cancel, folder);
                 if (keep.Length > 0)
-                    found = Array.FindAll(found, index => Array.TrueForAll(keep, test => test(tree, index)));
-                return (Rows: Files.RowsFor(found), Summary: SummaryOf(found, folder));
+                    found = Array.FindAll(found, index => Array.TrueForAll(keep, test => test(_scan, index)));
+                return (Rows: Files.RowsFor(found), Summary: SummaryOf(found, isIncomplete));
             },
             result => Use(result.Rows, result.Summary),
             e =>
@@ -250,7 +283,7 @@ public sealed class SearchPage : Page
         Changed("");
     }
 
-    private string SummaryOf(int[] found, int folder)
+    private string SummaryOf(int[] found, bool isIncomplete)
     {
         if (found.Length == 0)
             return "Nothing found";
@@ -268,11 +301,8 @@ public sealed class SearchPage : Page
 
         var files = found.Length - folders;
         // sizes of folders are left out, because they can hold files that were found as well
-        string[] parts =
-        [
+        return (isIncomplete ? "At least " : "") + Join(", ",
             files > 0 ? $"{Texts.Files(files)} with {(hasUnknown && size == 0 ? "unknown size" : ByteSize.Format(size))}" : "",
-            folders > 0 ? Texts.Folders(folders) : "",
-        ];
-        return (_scan.IsIncomplete(folder) ? "At least " : "") + string.Join(", ", parts.Where(part => part.Length > 0));
+            folders > 0 ? Texts.Folders(folders) : "");
     }
 }

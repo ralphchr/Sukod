@@ -154,8 +154,10 @@ public sealed class Shell : Observable
     /// <summary>Does nothing without a scan. What was searched before is still there.</summary>
     public void OpenSearch()
     {
-        if (_search is not null && _page != _search)
-            Open(_search);
+        if (_search is null || _page == _search)
+            return;
+        _search.WantsText = !_search.IsActive;
+        Open(_search);
     }
 
     /// <summary>Closes the topmost thing. False when there is nothing left to close.</summary>

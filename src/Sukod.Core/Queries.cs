@@ -24,7 +24,10 @@ public sealed record EntryFilter
     /// <summary>Entries with any of these flags are left out, and so is everything inside such a folder.</summary>
     public EntryFlags Exclude { get; init; }
 
-    /// <summary>When set, only entries with at least one of these flags are shown.</summary>
+    /// <summary>
+    /// When set, only entries with at least one of these flags are shown. Hidden, System and Protected also count for
+    /// everything inside such a folder.
+    /// </summary>
     public EntryFlags Require { get; init; }
 
     /// <summary>Only files have a category, so setting this leaves out folders.</summary>
@@ -265,14 +268,13 @@ public static class TreeQueries
     /// </summary>
     public static IReadOnlyList<BreakdownRow> ByAttribute(FileTree tree, int folder = FileTree.Root)
     {
-        const EntryFlags passedOn = EntryFlags.Hidden | EntryFlags.System | EntryFlags.Protected;
         EntryFlags[] flags =
             [EntryFlags.Hidden, EntryFlags.System, EntryFlags.Protected, EntryFlags.CloudOnly, EntryFlags.Link];
         Total[] totals = [new("Hidden"), new("System"), new("Protected"), new("Cloud only"), new("Links")];
 
         var around = EntryFlags.None;
         for (var i = folder; i != FileTree.Root; i = tree.Parent(i))
-            around |= tree.Flags(i) & passedOn;
+            around |= tree.Flags(i) & EntryMatcher.PassedOn;
         var folders = new Stack<(int Folder, EntryFlags Around)>([(folder, around)]);
         while (folders.TryPop(out var next))
         {
@@ -284,7 +286,7 @@ public static class TreeQueries
                     continue;
                 if ((own & EntryFlags.Folder) != 0)
                 {
-                    folders.Push((index, next.Around | (own & passedOn)));
+                    folders.Push((index, next.Around | (own & EntryMatcher.PassedOn)));
                     // a link to a folder isn't a file, but it does belong in the row for links
                     own &= EntryFlags.Link;
                 }

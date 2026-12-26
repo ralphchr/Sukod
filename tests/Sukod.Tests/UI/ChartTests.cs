@@ -54,8 +54,8 @@ public class ChartTests
     }
 
     /// <summary>The sizes added up for the filter, which are large and must not be kept without a reason.</summary>
-    private static object? Content(EntryChart chart) =>
-        typeof(EntryChart).GetField("_content", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(chart);
+    private static object? Content(EntryChart chart) => new[] { "_content", "_shown" }
+        .Select(name => typeof(EntryChart).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(chart)).FirstOrDefault(value => value is not null);
 
     private static string?[] Shown(EntryChart chart) =>
         chart.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
@@ -683,9 +683,131 @@ public class ChartTests
         screen.Window.Height = 40;
         Dispatcher.UIThread.RunJobs();
         await Show(screen, chart);
-        Assert.Equal(Find(tree, "photo.jpg"), chart.Selected);
+        Assert.Equal((Find(tree, "photo.jpg"), Find(tree, "photo.jpg")), (chart.Selected, chart.Marked));
         Assert.StartsWith(chart is TreemapView ? "Marked: photo.jpg, 200 B, in the group \"6 other items\"" : "photo.jpg, Pictures, 200 B", Details(chart));
         Assert.Equal(0, changes);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(typeof(TreemapView))]
+    [InlineData(typeof(PieChart))]
+    public async Task A_group_looks_marked_when_the_marked_entry_is_in_it(Type kind)
+    {
+        // 300 files are too many for places of their own
+        var tree = new FileTree(@"X:\");
+        tree.AddChildren(FileTree.Root, Enumerable.Range(0, 300).Select(i => new NewEntry($"file {i:000}", 1000 - i, 0, 0, 0)).ToArray());
+        tree.Complete();
+        var chart = Create(kind, tree);
+        using var screen = new Screen(new ScrollViewer { Content = chart }, 600, 500);
+        await Show(screen, chart);
+        var group = Items(chart).Single(item => item.IsGroup);
+        group.BringIntoView();
+        screen.Window.UpdateLayout();
+        var place = group.TranslatePoint(new Point(group.Bounds.Width / 2, 3), screen.Window)!.Value;
+        Color Edge() => screen.Capture()[(int)place.X, (int)place.Y];
+        var plain = Edge();
+
+        chart.Selected = Find(tree, "file 299");
+        Assert.NotEqual(plain, Edge());
+        Assert.Equal(Find(tree, "file 299"), chart.Marked);
+        chart.Selected = Find(tree, "file 000");
+        Assert.Equal(plain, Edge());
+    }
+
+    /// <summary>Whatever looks marked or is named is what a deletion would take.</summary>
+    [AvaloniaTheory]
+    [InlineData(typeof(TreemapView))]
+    [InlineData(typeof(PieChart))]
+    public async Task Only_one_entry_is_marked_whoever_marks_it(Type kind)
+    {
+        var tree = SmallTree();
+        var chart = Create(kind, tree);
+        using var screen = new Screen(chart, 600, 500);
+        await Show(screen, chart);
+        var place = Item(chart, "films").TranslatePoint(new Point(Item(chart, "films").Bounds.Width / 2, 3), screen.Window)!.Value;
+        Color Films() => screen.Capture()[(int)place.X, (int)place.Y];
+        var plain = Films();
+        var changes = 0;
+        chart.PlaceChanged += (_, _) => changes++;
+
+        Item(chart, "films").Focus();
+        Assert.NotEqual(plain, Films());
+        chart.Selected = Find(tree, "photo.jpg");
+        Assert.Equal((plain, true), (Films(), Item(chart, "photo.jpg").IsFocused));
+        Assert.StartsWith("photo.jpg,", Details(chart));
+
+        // in the group, which has no focus of its own then
+        Item(chart, "films").Focus();
+        chart.Selected = Find(tree, "tiny");
+        Assert.Equal((plain, true), (Films(), chart.IsFocused));
+        Assert.StartsWith("Marked: tiny,", Details(chart));
+        Assert.Equal(Find(tree, "tiny"), chart.Marked);
+
+        Items(chart).Single(item => item.IsGroup).Focus();
+        Assert.Null(chart.Marked);
+        Assert.StartsWith("2 other items,", Details(chart));
+        chart.Selected = Find(tree, "photo.jpg");
+        Assert.Equal((false, true), (Items(chart).Single(item => item.IsGroup).IsFocused, Item(chart, "photo.jpg").IsFocused));
+
+        Item(chart, "films").Focus();
+        chart.Selected = null;
+        Assert.Equal((plain, true), (Films(), chart.IsFocused));
+        // the user marked something four times
+        Assert.Equal(4, changes);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(typeof(TreemapView))]
+    [InlineData(typeof(PieChart))]
+    public async Task Nothing_can_be_deleted_before_it_is_on_screen(Type kind)
+    {
+        var tree = SmallTree();
+        var (films, film, photo) = (Find(tree, "films"), Find(tree, "a.mp4"), Find(tree, "photo.jpg"));
+        using var gate = new ManualResetEventSlim(true);
+        var chart = Create(kind, tree);
+        chart.IsIncomplete = Behind(gate);
+        var page = new ContentControl { Content = chart };
+        using var screen = new Screen(page, 600, 500);
+        await Show(screen, chart);
+        chart.Selected = photo;
+        Assert.Equal(photo, chart.Marked);
+        var marks = new List<int?>();
+        chart.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == EntryChart.MarkedProperty)
+                marks.Add(chart.Marked);
+        };
+
+        // another folder, the same one again, another filter
+        gate.Reset();
+        chart.Folder = films;
+        Assert.Null(chart.Marked);
+        chart.Selected = film;
+        Assert.Equal((film, null), (chart.Selected, chart.Marked));
+        gate.Set();
+        await Show(screen, chart);
+        Assert.StartsWith("a.mp4,", Details(chart));
+        Assert.Equal([null, film], marks);
+        gate.Reset();
+        chart.Refresh();
+        Assert.Null(chart.Marked);
+        gate.Set();
+        await Show(screen, chart);
+        Assert.Equal(film, chart.Marked);
+
+        // marked although the picture doesn't show it
+        gate.Reset();
+        chart.Selected = photo;
+        Assert.Null(chart.Marked);
+        gate.Set();
+        await Show(screen, chart);
+        Assert.Equal((null, null), (chart.Selected, chart.Marked));
+
+        chart.Selected = film;
+        Assert.Equal(film, chart.Marked);
+        page.Content = null;
+        Assert.Null(chart.Marked);
+        Assert.Null(Content(chart));
     }
 
     [AvaloniaTheory]
