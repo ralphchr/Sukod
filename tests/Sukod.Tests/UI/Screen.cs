@@ -40,6 +40,18 @@ internal sealed class Screen : IDisposable
         Dispatcher.UIThread.RunJobs();
     }
 
+    /// <summary>Nothing of the control may lie behind the floating bar.</summary>
+    public void CheckIsClear(Control control)
+    {
+        var bars = _window.GetVisualDescendants().OfType<FloatingBar>().Single().GetVisualChildren().OfType<Control>()
+            .Where(part => part.IsEffectivelyVisible).Select(On).ToList();
+        var place = On(control);
+        Assert.True(place.Top >= 0 && place.Bottom <= _window.Bounds.Height, $"{place} is not on the screen.");
+        Assert.All(bars, bar => Assert.True(place.Bottom <= bar.Top || place.Top >= bar.Bottom, $"{place} is behind {bar}."));
+
+        Rect On(Control part) => new Rect(part.Bounds.Size).TransformToAABB(part.TransformToVisual(_window)!.Value);
+    }
+
     public Pixels Capture(string? name = null)
     {
         // the entry animation would need real time to end
