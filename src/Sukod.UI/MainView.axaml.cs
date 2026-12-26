@@ -84,6 +84,8 @@ public partial class MainView : UserControl
     {
         if (e.Key is Key.Escape)
             e.Handled = _shell.Back();
+        else if (e is { Key: Key.F, KeyModifiers: KeyModifiers.Control } && _shell.Dialog is null)
+            _shell.OpenSearch();
     }
 
     private void BackRequested(object? sender, RoutedEventArgs e) => e.Handled = _shell.Back();

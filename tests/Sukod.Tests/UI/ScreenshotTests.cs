@@ -99,6 +99,25 @@ public class ScreenshotTests
         await breakdown.Loaded;
         Capture("breakdown-folder");
 
+        shell.OpenSearch();
+        var search = Assert.IsType<SearchPage>(shell.Page);
+        screen.Settle();
+        // the text cursor would count as a background
+        screen.Window.FocusManager.Focus(null);
+        Capture("search-empty");
+        search.Text = "part";
+        await search.Loaded;
+        Capture("search");
+        search.Kind = SearchPage.Kinds.Single(kind => kind.Name == "Pictures");
+        search.Size = SearchPage.Sizes[3];
+        await search.Loaded;
+        Capture("search-filters");
+        var choices = view.GetVisualDescendants().OfType<ComboBox>().Single(box => search.Kind.Equals(box.SelectedItem));
+        choices.IsDropDownOpen = true;
+        screen.Capture("search-choices" + suffix);
+        screen.CheckNames("search-choices" + suffix);
+        choices.IsDropDownOpen = false;
+
         await overview.Save();
         shell.Show(shell.Start);
         await shell.Start.RefreshAsync();
@@ -162,5 +181,9 @@ public class ScreenshotTests
             screen.Capture($"header-{width}{(cancel ? "-cancelled" : "")}-{tab.Name.ToLowerInvariant()}");
             screen.CheckFits("bar", "actions");
         }
+
+        shell.OpenSearch();
+        screen.Capture($"header-{width}{(cancel ? "-cancelled" : "")}-search");
+        screen.CheckFits("bar", "filters");
     }
 }

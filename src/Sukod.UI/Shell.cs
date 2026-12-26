@@ -17,6 +17,7 @@ public sealed class Shell : Observable
     private ScanningPage? _scanning;
     private Page _page;
     private OpenScan? _scan;
+    private SearchPage? _search;
     private Dialog? _dialog;
     private Notice? _notice;
     private Work? _work;
@@ -114,7 +115,7 @@ public sealed class Shell : Observable
     public event Action? CloseRequested;
 
     /// <summary>The scan the current page is about.</summary>
-    private OpenScan? ShownScan => CurrentTab == Tabs[0] ? null : _scan;
+    private OpenScan? ShownScan => CurrentTab == Tabs[0] && _page is not SearchPage ? null : _scan;
 
     /// <summary>The first tab shows the running scan while there is one.</summary>
     private Page Home => _scanning ?? (Page)Start;
@@ -142,6 +143,13 @@ public sealed class Shell : Observable
     {
         if (_page is not SettingsPage)
             Open(new SettingsPage(this));
+    }
+
+    /// <summary>Does nothing without a scan. What was searched before is still there.</summary>
+    public void OpenSearch()
+    {
+        if (_search is not null && _page != _search)
+            Open(_search);
     }
 
     /// <summary>Closes the topmost thing. False when there is nothing left to close.</summary>
@@ -263,6 +271,7 @@ public sealed class Shell : Observable
     public void Use(OpenScan scan)
     {
         _scan = scan;
+        _search = new SearchPage(this, scan);
         while (Tabs.Count > 1)
             Tabs.RemoveAt(Tabs.Count - 1);
         var overview = new OverviewPage(this, scan);

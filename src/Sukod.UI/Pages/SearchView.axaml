@@ -1,0 +1,40 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:Sukod.UI.Controls"
+             xmlns:p="using:Sukod.UI.Pages"
+             x:Class="Sukod.UI.Pages.SearchView" x:DataType="p:SearchPage" Classes="page">
+  <UserControl.Styles>
+    <Style Selector=".narrow WrapPanel.filters ComboBox"><Setter Property="Padding" Value="12,0,10,0" /></Style>
+  </UserControl.Styles>
+  <DockPanel Classes="body">
+    <DockPanel DockPanel.Dock="Top">
+      <Button Classes="round" Margin="0,0,8,0" Command="{Binding Shell.Back}" AutomationProperties.Name="Back" ToolTip.Tip="Back">
+        <c:Icon Data="{StaticResource IconBack}" />
+      </Button>
+      <TextBox Name="Input" Text="{Binding Text}" PlaceholderText="Part of a name, or *.zip" AutomationProperties.Name="Name">
+        <TextBox.InnerLeftContent><c:Icon Margin="16,0,0,0" Data="{StaticResource IconSearch}" /></TextBox.InnerLeftContent>
+        <TextBox.InnerRightContent>
+          <Button Classes="round plain" Command="{Binding ClearText}" IsVisible="{Binding Text.Length}" AutomationProperties.Name="Clear the name" ToolTip.Tip="Clear">
+            <c:Icon Data="{StaticResource IconClose}" />
+          </Button>
+        </TextBox.InnerRightContent>
+      </TextBox>
+    </DockPanel>
+    <WrapPanel DockPanel.Dock="Top" Classes="filters" Margin="0,12,0,0" ItemSpacing="8" LineSpacing="8">
+      <ComboBox ItemsSource="{Binding Places}" SelectedItem="{Binding Place}" IsVisible="{Binding HasPlaces}" Classes.active="{Binding IsInsideFolder}" AutomationProperties.Name="Place" />
+      <ComboBox ItemsSource="{x:Static p:SearchPage.Kinds}" SelectedItem="{Binding Kind}" Classes.active="{Binding Kind.IsActive}" AutomationProperties.Name="Type" />
+      <ComboBox ItemsSource="{x:Static p:SearchPage.Sizes}" SelectedItem="{Binding Size}" Classes.active="{Binding Size.IsActive}" AutomationProperties.Name="Size" />
+      <ComboBox ItemsSource="{x:Static p:SearchPage.Dates}" SelectedItem="{Binding Date}" Classes.active="{Binding Date.IsActive}" AutomationProperties.Name="Last change" />
+      <ComboBox ItemsSource="{x:Static p:SearchPage.Marks}" SelectedItem="{Binding Mark}" Classes.active="{Binding Mark.IsActive}" AutomationProperties.Name="Hidden and system files" />
+      <ComboBox ItemsSource="{x:Static p:SearchPage.Orders}" SelectedItem="{Binding Order}" AutomationProperties.Name="Order" />
+      <Button Content="Clear filters" Command="{Binding ClearFilters}" IsVisible="{Binding HasFilters}" />
+    </WrapPanel>
+    <StackPanel DockPanel.Dock="Top" Margin="0,16">
+      <TextBlock Classes="strong wrap" Text="{Binding Summary}" AutomationProperties.LiveSetting="Polite" />
+      <TextBlock Classes="soft small wrap" Text="{Binding Note}" IsVisible="{Binding Note.Length}" />
+    </StackPanel>
+    <Border Classes="card" Padding="12" IsVisible="{Binding IsActive}">
+      <p:FileListView DataContext="{Binding Files}" />
+    </Border>
+  </DockPanel>
+</UserControl>
