@@ -31,7 +31,7 @@ public sealed class CompareTests : IDisposable
                 @"old.zip, file, gone, −70 B, s:\", @"log.txt, file, smaller, now 20 B, −30 B, s:\", @"new.bin, file, new, unknown size, s:\",
             ],
             page.Rows.Select(row => row.Label));
-        Assert.Equal(("5 changes, as far as both scans know", "Larger than before", false), (page.Summary, page.DifferenceText, page.IsExact));
+        Assert.Equal(("5 changes, as far as both scans know", "5.0 MB larger than before, counting only what is known"), (page.Summary, page.DifferenceText));
         Assert.Contains("at least ", page.Older);
         Assert.StartsWith("2 items couldn't be compared", page.NotComparedText);
         page.ShowNotCompared();
@@ -48,7 +48,7 @@ public sealed class CompareTests : IDisposable
         var older = Tree(@"S:\", [File("Pictures", 0, Folder)], [File("a.jpg", 1000)]);
         var newer = Tree(@"S:\", [File("Pictures", 0, Folder)], []);
         var page = await CompareAsync(newer, older, openIsOlder: true);
-        Assert.Equal(("2 changes", "Smaller than before", true, false), (page.Summary, page.DifferenceText, page.IsExact, page.HasNotCompared));
+        Assert.Equal(("2 changes", "1000 B smaller than before", false), (page.Summary, page.DifferenceText, page.HasNotCompared));
         Assert.Equal("gone", page.Rows.Single(row => row.Name == "a.jpg").KindText);
 
         page = await CompareAsync(older, older);

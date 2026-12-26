@@ -58,10 +58,13 @@ public sealed class Shell : Observable
         get => Tabs.FirstOrDefault(tab => tab.Page == (_history.LastOrDefault() ?? _page)) ?? Tabs[0];
         set
         {
-            if (value is not null && value != CurrentTab)
+            if (value is not null && value != ActiveTab)
                 Show(value.Page == Start ? Home : value.Page);
         }
     }
+
+    /// <summary>The tab that is marked. None is while a page is open that belongs to all of them.</summary>
+    public Tab? ActiveTab => _page is SearchPage or SettingsPage ? null : CurrentTab;
 
     public OpenScan? Scan => _scan;
 
@@ -319,6 +322,7 @@ public sealed class Shell : Observable
         page.Shown();
         Changed(nameof(Page));
         Changed(nameof(CurrentTab));
+        Changed(nameof(ActiveTab));
         AccessChanged();
     }
 }

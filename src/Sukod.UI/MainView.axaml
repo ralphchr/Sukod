@@ -94,16 +94,16 @@
           </StackPanel>
         </c:Glass>
         <c:Glass CornerRadius="{StaticResource PillRadius}" Padding="6">
-          <TabStrip Name="Pages" ItemsSource="{Binding Tabs}" SelectedItem="{Binding CurrentTab, Mode=OneWay}" AutomationProperties.Name="Pages">
-            <TabStrip.ItemTemplate>
+          <c:PageTabs Name="Pages" ItemsSource="{Binding Tabs}" SelectedItem="{Binding ActiveTab, Mode=OneWay}" AutomationProperties.Name="Pages">
+            <c:PageTabs.ItemTemplate>
               <DataTemplate DataType="ui:Tab">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                   <c:Icon Data="{Binding Icon, Converter={x:Static c:Icon.FromKey}}" />
                   <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
                 </StackPanel>
               </DataTemplate>
-            </TabStrip.ItemTemplate>
-          </TabStrip>
+            </c:PageTabs.ItemTemplate>
+          </c:PageTabs>
         </c:Glass>
         <c:Glass Name="Access" CornerRadius="{StaticResource PillRadius}">
           <StackPanel Name="Tools" Orientation="Horizontal">

@@ -16,8 +16,8 @@ public sealed class ComparePage : Page
         Place = $"{newer.Name}, {_root}";
         Older = Describe(older);
         Newer = Describe(newer);
-        Difference = newer.Tree.Size(FileTree.Root) - older.Tree.Size(FileTree.Root);
-        IsExact = !older.IsIncomplete(FileTree.Root) && !newer.IsIncomplete(FileTree.Root);
+        DifferenceText = Compare(newer.Tree.Size(FileTree.Root) - older.Tree.Size(FileTree.Root))
+            + (older.IsIncomplete(FileTree.Root) || newer.IsIncomplete(FileTree.Root) ? ", counting only what is known" : "");
         HasOtherAccess = older.Result.Mode != newer.Result.Mode;
 
         // a folder with something unknown inside has only a least size as well
@@ -43,19 +43,7 @@ public sealed class ComparePage : Page
 
     public string Newer { get; }
 
-    public long Difference { get; }
-
-    public long DifferenceSize => Math.Abs(Difference);
-
-    public string DifferenceText => Difference switch
-    {
-        > 0 => "Larger than before",
-        < 0 => "Smaller than before",
-        _ => "As large as before",
-    };
-
-    /// <summary>False when one of the scans doesn't know everything.</summary>
-    public bool IsExact { get; }
+    public string DifferenceText { get; }
 
     public bool HasOtherAccess { get; }
 
@@ -68,10 +56,18 @@ public sealed class ComparePage : Page
 
     public bool HasNotCompared => _notCompared.Count > 0;
 
-    public string NotComparedText => $"{Texts.Items(_notCompared.Count)} couldn't be compared, because the content or size is unknown in one of the scans.";
+    public string NotComparedText =>
+        $"{Texts.Items(_notCompared.Count)} couldn't be compared, because the content or size is unknown in one of the scans.";
 
     public void ShowNotCompared() => Shell.Open(new IssuesPage(Shell, "Not compared", "Anything can have changed here.",
         _notCompared.Select(path => new IssueRow(ChangeRow.FullPath(_root, path), "Unknown in at least one of the scans")).ToList()));
+
+    private static string Compare(long difference) => difference switch
+    {
+        > 0 => $"{ByteSize.Format(difference)} larger than before",
+        < 0 => $"{ByteSize.Format(-difference)} smaller than before",
+        _ => "As large as before",
+    };
 }
 
 /// <summary>One change. Texts are made when the row is drawn.</summary>

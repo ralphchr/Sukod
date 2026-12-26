@@ -211,13 +211,21 @@ public sealed class SearchTests : IDisposable
             Assert.Same(search, _shell.Page);
             Assert.Equal("Overview", _shell.CurrentTab!.Name);
             var tabs = screen.Window.GetVisualDescendants().OfType<TabStrip>().First();
-            Assert.Same(_shell.CurrentTab, tabs.SelectedItem);
+            Assert.Null(tabs.SelectedItem);
         }
 
         using var last = new Screen(new MainView(_shell), 412, 915);
         last.Capture();
-        last.Window.GetVisualDescendants().OfType<TabStrip>().First().SelectedIndex = 2;
+        // the tab the search was opened from works like every other one
+        var strip = last.Window.GetVisualDescendants().OfType<TabStrip>().First();
+        strip.SelectedIndex = 1;
+        Assert.IsType<OverviewPage>(_shell.Page);
+        strip.SelectedIndex = 2;
         Assert.IsType<FoldersPage>(_shell.Page);
+        _shell.OpenSettings();
+        Assert.Null(strip.SelectedItem);
+        _shell.Back();
+        Assert.Same(_shell.CurrentTab, strip.SelectedItem);
     }
 
     [AvaloniaFact]

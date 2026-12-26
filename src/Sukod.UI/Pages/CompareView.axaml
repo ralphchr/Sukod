@@ -8,6 +8,8 @@
       <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
       <Setter Property="Padding" Value="12,8" />
     </Style>
+    <Style Selector="Button#NotCompared"><Setter Property="DockPanel.Dock" Value="Right" /><Setter Property="Margin" Value="12,0,0,0" /></Style>
+    <Style Selector=".narrow Button#NotCompared"><Setter Property="DockPanel.Dock" Value="Bottom" /><Setter Property="Margin" Value="0,12,0,0" /></Style>
   </UserControl.Styles>
   <DockPanel Classes="body">
     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,24">
@@ -25,16 +27,13 @@
         <TextBlock Grid.Column="1" Classes="wrap" Text="{Binding Older}" />
         <TextBlock Grid.Row="1" Classes="soft" Text="After" />
         <TextBlock Grid.Row="1" Grid.Column="1" Classes="wrap" Text="{Binding Newer}" />
-        <StackPanel Grid.Row="2" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
-          <TextBlock Classes="strong" Text="{Binding DifferenceText}" />
-          <c:SizeText Classes="strong" Bytes="{Binding DifferenceSize}" IsVisible="{Binding DifferenceSize}" />
-        </StackPanel>
+        <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Classes="strong wrap" Text="{Binding DifferenceText}" Margin="0,8,0,0" />
       </Grid>
     </Border>
     <Border DockPanel.Dock="Top" Classes="strip warning" Margin="0,0,0,16" IsVisible="{Binding HasNotCompared}">
       <DockPanel>
+        <Button Name="NotCompared" Content="Show the list" Command="{Binding ShowNotCompared}" />
         <c:Icon Data="{StaticResource IconWarning}" />
-        <Button DockPanel.Dock="Right" Margin="12,0,0,0" Content="Show the list" Command="{Binding ShowNotCompared}" />
         <TextBlock Classes="wrap" Text="{Binding NotComparedText}" VerticalAlignment="Center" />
       </DockPanel>
     </Border>
