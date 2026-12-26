@@ -12,7 +12,7 @@ found=$(printf '%s\n' "$manifest" | awk '
     function value(line) { sub(/^[^=]*=/, "", line); sub(/ \(Raw: .*/, "", line); gsub(/"/, "", line); return line }
     function done_with() {
         sub(/^crc[0-9a-f]+\./, "", name)
-        if (part == "uses-permission") print part, name
+        if (part ~ /^uses-permission/) print part, name
         if (part ~ /^(activity|activity-alias|service|receiver|provider)$/ && exported ~ /true|0xffffffff/)
             print "exported", part, name, permission
         part = ""
