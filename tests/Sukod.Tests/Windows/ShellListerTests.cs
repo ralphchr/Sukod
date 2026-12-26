@@ -1,3 +1,4 @@
+using System.IO.Pipelines;
 using System.Text;
 using Sukod.Core;
 using Sukod.Droid.Shell;
@@ -12,13 +13,13 @@ public class ShellListerTests
     private readonly List<ScanIssue> _issues = [];
     private int _started;
 
-    private ShellLister Lister(string answers, IFileLister? own = null, int perRead = int.MaxValue) => new(
+    private ShellLister Lister(string answers, IFileLister? own = null, int perRead = int.MaxValue, TimeSpan? keep = null) => new(
         () =>
         {
             _started++;
             _requests = new MemoryStream();
             return new ShellSession(_requests, new Pieces(Encoding.Latin1.GetBytes(Mounts + answers), perRead));
-        }, own);
+        }, own, keep);
 
     private void List(ShellLister lister, string folder = "/data/x") =>
         lister.List(folder, _entries, _issues, TestContext.Current.CancellationToken);
@@ -122,6 +123,57 @@ public class ShellListerTests
         List(lister);
 
         Assert.Single(_entries);
+    }
+
+    /// <summary>A su that starts but never says anything.</summary>
+    private ShellLister Silent(TimeSpan limit) => new(
+        () =>
+        {
+            _started++;
+            _requests = new MemoryStream();
+            return new ShellSession(_requests, new Pipe().Reader.AsStream(), null, limit);
+        }, null);
+
+    [Fact]
+    public void Only_the_first_folder_waits_for_a_process_that_never_answers()
+    {
+        var lister = Silent(TimeSpan.FromMilliseconds(100));
+
+        Assert.Contains("no answer", Assert.Throws<TimeoutException>(() => List(lister)).Message);
+        Assert.False(_requests.CanWrite);
+        Assert.Contains("no answer", Assert.Throws<TimeoutException>(() => List(lister)).Message);
+        Assert.Equal(1, _started);
+    }
+
+    [Fact]
+    public void A_process_that_never_answers_can_be_cancelled()
+    {
+        using var cancel = new CancellationTokenSource(100);
+
+        Assert.Throws<OperationCanceledException>(
+            () => Silent(TimeSpan.FromMinutes(1)).List("/data/x", _entries, _issues, cancel.Token));
+    }
+
+    [Fact]
+    public void Processes_end_when_the_scan_is_over()
+    {
+        const string answer = "./a/81a4 1 8 1 1 1\n/0 \0";
+        var lister = Lister(answer + answer, keep: TimeSpan.FromMilliseconds(50));
+        List(lister);
+
+        Assert.True(SpinWait.SpinUntil(() => !_requests.CanWrite, TimeSpan.FromSeconds(10)));
+        List(lister);
+        Assert.Equal((2, 2), (_started, _entries.Count));
+    }
+
+    [Fact]
+    public void A_view_without_the_folders_of_other_apps_is_refused()
+    {
+        var lister = new ShellLister(
+            () => new ShellSession(new MemoryStream(), new MemoryStream(Encoding.Latin1.GetBytes(RootCommand.Hidden + "\0"))), null);
+
+        Assert.Contains("hides the folders", Assert.Throws<InvalidOperationException>(() => List(lister, "/")).Message);
+        Assert.Empty(_entries);
     }
 
     [Fact]

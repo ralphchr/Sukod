@@ -9,12 +9,28 @@ namespace Sukod.Droid.Shell;
 /// Lists folders through Shizuku or root where the app itself has no access. Everything found that way is view only:
 /// the app can't delete it and never reads what is in the files.
 /// </summary>
-/// <param name="open">Starts another copy of the listing program. May take a while and throws when access is gone.</param>
-/// <param name="own">Lists what the app can reach itself, or null when it can't see all files in shared storage.</param>
-internal sealed partial class ShellLister(Func<ShellSession> open, IFileLister? own) : IFileLister
+internal sealed partial class ShellLister : IFileLister
 {
     // shortcut: starts two processes per folder, about 5 ms on the emulator. A helper program of our own would be faster.
     private readonly ConcurrentBag<(ShellSession Session, MountTable Mounts)> _idle = [];
+    private readonly Func<ShellSession> _open;
+    private readonly IFileLister? _own;
+    private readonly TimeSpan _keep;
+    private readonly Timer _closing;
+    private volatile string? _stuck;
+
+    /// <param name="open">Starts another copy of the listing program. May take a while and throws when access is gone.</param>
+    /// <param name="own">Lists what the app can reach itself, or null when it can't see all files in shared storage.</param>
+    /// <param name="keep">How long programs stay ready after the last folder. Nothing tells a lister that a scan is over.</param>
+    public ShellLister(Func<ShellSession> open, IFileLister? own, TimeSpan? keep = null)
+    {
+        (_open, _own, _keep) = (open, own, keep ?? TimeSpan.FromSeconds(5));
+        _closing = new Timer(_ =>
+        {
+            while (_idle.TryTake(out var shell))
+                shell.Session.Dispose();
+        });
+    }
 
     public bool ReportsSizeOnDisk => true;
 
@@ -25,12 +41,12 @@ internal sealed partial class ShellLister(Func<ShellSession> open, IFileLister? 
             throw new ArgumentException("This is not a full path.", nameof(folder));
         if (IsOwn(folder))
         {
-            own!.List(folder, entries, issues, cancel);
+            _own!.List(folder, entries, issues, cancel);
             return;
         }
 
         if (!_idle.TryTake(out var shell))
-            shell = Start();
+            shell = Start(cancel);
         var first = entries.Count;
         string errors;
         try
@@ -50,6 +66,7 @@ internal sealed partial class ShellLister(Func<ShellSession> open, IFileLister? 
         }
 
         _idle.Add(shell);
+        _closing.Change(_keep, Timeout.InfiniteTimeSpan);
         if (errors.Length == 0)
             return;
         var failure = Failure(errors);
@@ -63,16 +80,21 @@ internal sealed partial class ShellLister(Func<ShellSession> open, IFileLister? 
             errors));
     }
 
-    private (ShellSession, MountTable) Start()
+    private (ShellSession, MountTable) Start(CancellationToken cancel)
     {
-        var session = open();
+        // or each of the other folders would wait as long
+        if (_stuck is { } reason)
+            throw new TimeoutException(reason);
+        var session = _open();
         try
         {
-            return (session, new MountTable(session.ReadMounts()));
+            return (session, new MountTable(session.ReadMounts(cancel)));
         }
-        catch
+        catch (Exception e)
         {
             session.Dispose();
+            if (e is TimeoutException)
+                _stuck = e.Message;
             throw;
         }
     }
@@ -94,7 +116,7 @@ internal sealed partial class ShellLister(Func<ShellSession> open, IFileLister? 
     public NewEntry? Read(string folder, string name, CancellationToken cancel)
     {
         if (IsOwn(folder))
-            return own!.Read(folder, name, cancel);
+            return _own!.Read(folder, name, cancel);
         var entries = new List<NewEntry>();
         var issues = new List<ScanIssue>();
         List(folder, entries, issues, cancel);
@@ -105,11 +127,11 @@ internal sealed partial class ShellLister(Func<ShellSession> open, IFileLister? 
     }
 
     public Stream OpenRead(string path) =>
-        IsOwn(path) ? own!.OpenRead(path)
+        IsOwn(path) ? _own!.OpenRead(path)
         // not UnauthorizedAccessException, because the list would then only say "Access denied"
         : throw new IOException("With this access Sukod looks at names and sizes, but never into files.");
 
-    private bool IsOwn(string path) => own is not null && SharedStorage.Contains(path) && !SharedStorage.IsInPrivate(path);
+    private bool IsOwn(string path) => _own is not null && SharedStorage.Contains(path) && !SharedStorage.IsInPrivate(path);
 
     private static Exception Failure(string errors)
     {

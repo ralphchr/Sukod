@@ -1,3 +1,4 @@
+using System.IO.Pipelines;
 using System.Text;
 using Sukod.Core;
 using Sukod.Droid.Shell;
@@ -10,19 +11,22 @@ public class LeftOutTests
     private const string Closed = "1 find: .: Permission denied\n";
 
     /// <summary>Scans a small device with /proc and one folder through the lister for Shizuku and root.</summary>
-    private static async Task<ScanResult> Scan(string folder)
+    private static async Task<ScanResult> Scan(string? folder)
     {
         const string mounts = "1 0 8:1 / / rw - ext4 a rw\n2 1 0:2 / /proc rw - proc proc rw\n\0";
         var answers = new Dictionary<string, string>
         {
             ["/"] = "./proc/41ed 0 0 1 2 1\n./data/41ed 4096 8 1 1 2\n/0 ",
-            ["/data"] = folder,
         };
+        if (folder is not null)
+            answers["/data"] = folder;
         var lister = new ShellLister(
             () =>
             {
-                var requests = new MemoryStream();
-                return new ShellSession(requests, new Answers(mounts, requests, answers));
+                var pipe = new Pipe();
+                var results = pipe.Writer.AsStream();
+                results.Write(Encoding.Latin1.GetBytes(mounts));
+                return new ShellSession(new Questions(results, answers), pipe.Reader.AsStream(), null, TimeSpan.FromSeconds(1));
             }, null);
         return await Scanner.ScanAsync(
             new ScanRequest(@"X:\", AccessMode.Root, new OnWindows(lister)), null, TestContext.Current.CancellationToken);
@@ -47,6 +51,18 @@ public class LeftOutTests
         var scan = await Scan("/" + Closed);
 
         Assert.Equal([IssueReason.AccessDenied, IssueReason.LeftOut], scan.Issues.Select(issue => issue.Reason).Order());
+        Assert.False(scan.IsComplete);
+        Assert.Contains(Enumerable.Range(0, scan.Tree.Count), index => scan.Tree.Has(index, EntryFlags.Unreadable));
+    }
+
+    [Fact]
+    public async Task A_program_that_gets_stuck_makes_the_scan_incomplete()
+    {
+        var scan = await Scan(null);
+
+        var issue = Assert.Single(scan.Issues, issue => issue.Reason != IssueReason.LeftOut);
+        Assert.Equal(@"X:\data", issue.Path);
+        Assert.Equal("Read error. The process with extra access gave no answer for 1 seconds.", Texts.Reason(issue));
         Assert.False(scan.IsComplete);
         Assert.Contains(Enumerable.Range(0, scan.Tree.Count), index => scan.Tree.Has(index, EntryFlags.Unreadable));
     }
@@ -76,42 +92,15 @@ public class LeftOutTests
         public Stream OpenRead(string path) => throw new NotSupportedException();
     }
 
-    /// <summary>Answers each folder that was asked for, as the listing program does.</summary>
-    private sealed class Answers(string mounts, MemoryStream requests, Dictionary<string, string> answers) : Stream
+    /// <summary>Answers each folder that was asked for, as the listing program does, or never when it has no answer.</summary>
+    private sealed class Questions(Stream answers, Dictionary<string, string> known) : MemoryStream
     {
-        private MemoryStream _current = new(Encoding.Latin1.GetBytes(mounts));
-        private int _asked;
-
-        public override int Read(byte[] buffer, int offset, int count)
+        public override void Write(ReadOnlySpan<byte> path)
         {
-            if (_current.Position == _current.Length)
-            {
-                var path = Encoding.UTF8.GetString(requests.ToArray().AsSpan(_asked..^1));
-                _asked = (int)requests.Length;
-                _current = new MemoryStream(Encoding.Latin1.GetBytes(answers[path] + "\0"));
-            }
-
-            return _current.Read(buffer, offset, count);
+            if (known.TryGetValue(Encoding.UTF8.GetString(path[..^1]), out var answer))
+                answers.Write(Encoding.Latin1.GetBytes(answer + "\0"));
         }
 
-        public override bool CanRead => true;
-
-        public override bool CanSeek => false;
-
-        public override bool CanWrite => false;
-
-        public override long Length => throw new NotSupportedException();
-
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-
-        public override void Flush()
-        {
-        }
-
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-
-        public override void SetLength(long value) => throw new NotSupportedException();
-
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        protected override void Dispose(bool disposing) => answers.Dispose();
     }
 }
