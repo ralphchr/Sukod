@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using Avalonia.Controls;
+using Avalonia.Controls.Selection;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -16,6 +17,8 @@ public partial class FoldersView : UserControl
     public FoldersView()
     {
         InitializeComponent();
+        // the default one is slow when thousands of rows are marked
+        List.Selection = new SelectionModel<TreeRow> { SingleSelect = false };
         List.SelectionChanged += (_, _) => Selected();
         // before the list handles the keys itself
         List.AddHandler(KeyDownEvent, KeyPressed, RoutingStrategies.Tunnel);

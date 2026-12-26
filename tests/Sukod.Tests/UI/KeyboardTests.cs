@@ -65,6 +65,21 @@ public sealed class KeyboardTests : IDisposable
         await _shell.Start.RefreshAsync();
     }
 
+    [AvaloniaFact]
+    public async Task View_that_left_its_window_hears_no_more_keys()
+    {
+        // Android puts a new view into its window when the screen is turned
+        _screen.Settle();
+        _screen.Window.Content = null;
+        _shell.OpenSettings();
+        Press(Key.Escape);
+        Assert.IsType<SettingsPage>(_shell.Page);
+        _screen.Window.Content = new MainView(_shell);
+        Press(Key.Escape);
+        Assert.Same(_shell.Start, _shell.Page);
+        await _shell.Start.RefreshAsync();
+    }
+
     private void Press(Key key)
     {
         _screen.Window.KeyPress(key, RawInputModifiers.None, PhysicalKey.None, null);
