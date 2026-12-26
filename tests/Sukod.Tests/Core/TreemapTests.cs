@@ -20,8 +20,11 @@ public class TreemapTests
     }
 
     private static IReadOnlyList<TreemapTile> LayOut(
-        FileTree tree, double width = 1000, double height = 600, EntryFilter? filter = null, int folder = FileTree.Root) =>
-        Treemap.LayOut(tree, folder, width, height, filter ?? EntryFilter.Everything, Smallest, TestContext.Current.CancellationToken);
+        FileTree tree, double width = 1000, double height = 600, EntryFilter? filter = null, Func<int, bool>? isIncomplete = null) =>
+        Treemap.LayOut(Content(tree, filter, isIncomplete), FileTree.Root, width, height, Smallest, TestContext.Current.CancellationToken);
+
+    private static FolderContent Content(FileTree tree, EntryFilter? filter = null, Func<int, bool>? isIncomplete = null) =>
+        new(tree, filter ?? EntryFilter.Everything, isIncomplete ?? (_ => false));
 
     private static bool IsInside(TreemapTile inner, TreemapTile outer) =>
         inner.X >= outer.X - 1e-6 && inner.Y >= outer.Y - 1e-6
@@ -189,7 +192,7 @@ public class TreemapTests
         Assert.Throws<OperationCanceledException>(() =>
         {
             for (var i = 0; i < 100; i++)
-                Treemap.LayOut(tree, FileTree.Root, 1000, 600, EntryFilter.Everything, Smallest, cancel.Token);
+                Treemap.LayOut(Content(tree), FileTree.Root, 1000, 600, Smallest, cancel.Token);
         });
     }
 
@@ -219,7 +222,7 @@ public class TreemapTests
         tree.Complete();
 
         IReadOnlyList<ChildShare> Shares(int count, EntryFilter? filter = null) =>
-            ChildShares.Of(tree, FileTree.Root, count, filter ?? EntryFilter.Everything, TestContext.Current.CancellationToken);
+            ChildShares.Of(Content(tree, filter), FileTree.Root, count, TestContext.Current.CancellationToken);
 
         Assert.Equal(
             [
@@ -230,6 +233,23 @@ public class TreemapTests
         // the empty folder is counted, whatever the number of parts
         Assert.Equal(new ChildShare(FileTree.Root, 0, 1, null), Shares(10)[^1]);
         Assert.Equal([new(first, 100, 0, FileCategory.Documents)], Shares(2, new EntryFilter { Category = FileCategory.Documents }));
-        Assert.Empty(ChildShares.Of(Flat(), FileTree.Root, 3, EntryFilter.Everything, TestContext.Current.CancellationToken));
+        Assert.Empty(ChildShares.Of(Content(Flat()), FileTree.Root, 3, TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void A_group_is_incomplete_when_any_of_its_entries_is(int incomplete)
+    {
+        var tree = Flat(File("big", 1000), File("large", 900), File("a", 0), File("b", 0), File("c", 0, EntryFlags.Hidden));
+        bool IsIncomplete(int index) => index == incomplete;
+
+        bool[] expected = [incomplete == 1, false, incomplete >= 3];
+        Assert.Equal(expected, LayOut(tree, isIncomplete: IsIncomplete).Select(tile => tile.IsIncomplete));
+        Assert.Equal(expected, ChildShares.Of(Content(tree, null, IsIncomplete), FileTree.Root, 2, TestContext.Current.CancellationToken)
+            .Select(share => share.IsIncomplete));
+        // what the filter hides isn't part of the group
+        Assert.False(LayOut(tree, filter: new EntryFilter { Exclude = EntryFlags.Hidden }, isIncomplete: index => index == 5)[^1].IsIncomplete);
     }
 }

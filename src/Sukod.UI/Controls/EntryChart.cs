@@ -28,6 +28,9 @@ public abstract class EntryChart : Panel
     public static readonly StyledProperty<EntryFilter> FilterProperty =
         AvaloniaProperty.Register<EntryChart, EntryFilter>(nameof(Filter), EntryFilter.Everything);
 
+    public static readonly StyledProperty<Func<int, bool>?> IsIncompleteProperty =
+        AvaloniaProperty.Register<EntryChart, Func<int, bool>?>(nameof(IsIncomplete));
+
     private const double Gap = 12;
 
     private readonly TextBlock _details = new() { Classes = { "small", "cut", "wrap" }, MaxLines = 2 };
@@ -92,10 +95,23 @@ public abstract class EntryChart : Panel
         set => SetValue(FilterProperty, value);
     }
 
+    /// <summary>
+    /// Whether the size of an entry, or of anything inside it, is unknown, so that its size is only the least it can be.
+    /// Until this is set, everything counts as incomplete: too careful, but never wrong. Also called on another thread.
+    /// </summary>
+    public Func<int, bool>? IsIncomplete
+    {
+        get => GetValue(IsIncompleteProperty);
+        set => SetValue(IsIncompleteProperty, value);
+    }
+
     public bool CanGoBack => Folder != FileTree.Root;
 
     /// <summary>Completes when the current folder is on screen.</summary>
     public Task Ready { get; private set; } = Task.CompletedTask;
+
+    /// <summary>The folder on screen holds more than is known. Set before its entries are made.</summary>
+    protected internal bool IsPartial { get; private set; }
 
     protected abstract IReadOnlyList<ChartItem> Items { get; }
 
@@ -113,7 +129,7 @@ public abstract class EntryChart : Panel
     public void Refresh() => Ready = UpdateAsync();
 
     /// <summary>Runs in the background. The result puts everything on screen.</summary>
-    protected abstract Action Prepare(FileTree tree, int folder, EntryFilter filter, Size area, CancellationToken cancel);
+    protected abstract Action Prepare(FileTree tree, FolderContent content, int folder, Size area, CancellationToken cancel);
 
     /// <summary>The entry an arrow key leads to, or null at the edge.</summary>
     protected abstract ChartItem? Next(ChartItem from, Key arrow);
@@ -164,9 +180,12 @@ public abstract class EntryChart : Panel
         {
             SetCurrentValue(FolderProperty, FileTree.Root);
             SetCurrentValue(SelectedProperty, null);
+            // knows nothing about the new tree
+            SetCurrentValue(IsIncompleteProperty, null);
         }
 
-        if (change.Property == TreeProperty || change.Property == FolderProperty || change.Property == FilterProperty)
+        if (change.Property == TreeProperty || change.Property == FolderProperty || change.Property == FilterProperty
+            || change.Property == IsIncompleteProperty)
         {
             _isStale = true;
             Refresh();
@@ -286,14 +305,17 @@ public abstract class EntryChart : Panel
         if (Tree is not { } tree || IsEmpty(Area.Size))
             return;
         var cancel = _cancel = new CancellationTokenSource();
-        var (folder, filter, area) = (Folder, Filter, Area.Size);
+        var (folder, filter, area, isIncomplete) = (Folder, Filter, Area.Size, IsIncomplete ?? (_ => true));
+        // asked here first, so that whatever the answers need is ready before another thread asks
+        var isPartial = isIncomplete(folder);
         try
         {
-            var show = await Task.Run(() => Prepare(tree, folder, filter, area, cancel.Token), cancel.Token);
+            var show = await Task.Run(() => Prepare(tree, new FolderContent(tree, filter, isIncomplete), folder, area, cancel.Token), cancel.Token);
             if (cancel.IsCancellationRequested)
                 return;
             var hadFocus = IsKeyboardFocusWithin;
             _pointed = null;
+            IsPartial = isPartial;
             show();
             _isStale = false;
             InvalidateArrange();
@@ -313,16 +335,17 @@ public abstract class EntryChart : Panel
     {
         var name = folder == FileTree.Root ? tree.RootPath : tree.Name(folder);
         var isUnfiltered = Filter == EntryFilter.Everything;
-        var isPartial = tree.Has(folder, EntryFlags.Unreadable);
         if (Items.Count == 0)
-            return (isPartial ? $"{name} could not be read" : isUnfiltered ? $"{name} is empty" : $"Nothing in {name} matches the filter", true);
-        var size = ByteSize.Format(Items.Sum(item => item.Size));
+        {
+            return (isUnfiltered ? IsPartial ? $"The content of {name} is unknown" : $"{name} is empty"
+                : $"Nothing {(IsPartial ? "that was read " : "")}in {name} matches the filter", true);
+        }
+
+        var size = Texts.Size(Items.Sum(item => item.Size), IsPartial);
         var text = isUnfiltered ? $"{name} holds {size} in {Texts.Files(tree.FileCount(folder))}" : $"{size} in {name} match the filter";
-        if (isPartial)
-            text += ". Not everything inside could be read";
         return Items.FirstOrDefault(item => !CanSee(item)) is { } tiny
-            ? ($"{text}. Too small to draw: {tiny.Label}, {ByteSize.Format(tiny.Size)}", true)
-            : (text, isPartial || !isUnfiltered);
+            ? ($"{text}. Too small to draw: {tiny.Label}, {tiny.SizeText}", true)
+            : (text, !isUnfiltered);
     }
 
     private void Point(ChartItem? item)
@@ -355,13 +378,15 @@ public abstract class ChartItem : Decorator
     // the chart may already have another one
     private readonly FileTree _tree;
     private readonly bool _isUnfiltered;
+    private readonly string _whole;
     private (bool IsMarked, bool IsFocused, bool IsPointed) _drawn;
 
     protected ChartItem(
-        EntryChart chart, FileTree tree, int index, long size, int grouped, double share, FileCategory? category, string label)
+        EntryChart chart, FileTree tree, int index, long size, bool isIncomplete, int grouped, double share, FileCategory? category, string label)
     {
-        (_tree, _isUnfiltered) = (tree, chart.Filter == EntryFilter.Everything);
-        (_chart, Index, Size, IsGroup, Share, Category, Label) = (chart, index, size, grouped > 0, share, category, label);
+        (_tree, _isUnfiltered, _whole) = (tree, chart.Filter == EntryFilter.Everything, chart.IsPartial ? "what was read" : "this folder");
+        (_chart, Index, Size, IsIncomplete, IsGroup, Share, Category, Label) =
+            (chart, index, size, isIncomplete, grouped > 0, share, category, label);
         Focusable = true;
         // one stop for the whole chart, and the arrow keys inside it
         IsTabStop = false;
@@ -372,6 +397,14 @@ public abstract class ChartItem : Decorator
     public int Index { get; }
 
     public long Size { get; }
+
+    /// <summary>The size is only the least it can be.</summary>
+    public bool IsIncomplete { get; }
+
+    public string SizeText => IsIncomplete && Size == 0 ? "unknown size" : Texts.Size(Size, IsIncomplete);
+
+    /// <summary>Empty where nothing is known.</summary>
+    public string ShareText => IsIncomplete && Size == 0 ? "" : Texts.Percent(Share);
 
     public bool IsGroup { get; }
 
@@ -388,17 +421,15 @@ public abstract class ChartItem : Decorator
     {
         get
         {
-            var size = $"{ByteSize.Format(Size)}, {Texts.Percent(Share)} of this folder";
+            var share = ShareText == "" ? "" : $", {ShareText} of {_whole}";
             if (!IsGroup && !_tree.IsFolder(Index))
-                return $"{Label}, {TreeQueries.CategoryOf(Label)}, {size}";
+                return $"{Label}, {TreeQueries.CategoryOf(Label)}, {SizeText}{share}";
             // an open folder shows its colours itself, so it has no single one
             var mostly = Category is { } category ? $", {EntryChart.Mostly(category)}" : "";
             if (IsGroup)
-                return $"{Label}{mostly}, {size}";
-            if (_tree.Has(Index, EntryFlags.Unreadable))
-                size = $"at least {size}, not everything inside could be read";
-            var files = _isUnfiltered ? $" with {Texts.Files(_tree.FileCount(Index))}" : "";
-            return $"{Label}, folder{files}{mostly}, {size}";
+                return $"{Label}{mostly}, {SizeText}{share}";
+            var files = _isUnfiltered ? $" in {Texts.Files(_tree.FileCount(Index))}" : "";
+            return $"{Label}, folder{mostly}, {SizeText}{files}{share}";
         }
     }
 

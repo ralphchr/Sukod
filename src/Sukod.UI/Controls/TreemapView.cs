@@ -25,9 +25,9 @@ public class TreemapView : EntryChart
 
     protected override IReadOnlyList<ChartItem> Items => _tiles;
 
-    protected override Action Prepare(FileTree tree, int folder, EntryFilter filter, Size area, CancellationToken cancel)
+    protected override Action Prepare(FileTree tree, FolderContent content, int folder, Size area, CancellationToken cancel)
     {
-        var layout = Treemap.LayOut(tree, folder, area.Width, area.Height - LegendRoom, filter, Smallest, cancel);
+        var layout = Treemap.LayOut(content, folder, area.Width, area.Height - LegendRoom, Smallest, cancel);
         var total = layout.TakeWhile(tile => tile.Depth == 1).Sum(tile => tile.Size);
         var pieces = Piece.From(tree, layout);
         return () =>
@@ -147,7 +147,7 @@ public class TreemapView : EntryChart
     private sealed class Tile : ChartItem
     {
         public Tile(EntryChart chart, FileTree tree, TreemapTile tile, double share)
-            : base(chart, tree, tile.Index, tile.Size, tile.Grouped, share, tile.Category, LabelOf(tree, tile))
+            : base(chart, tree, tile.Index, tile.Size, tile.IsIncomplete, tile.Grouped, share, tile.Category, LabelOf(tree, tile))
         {
             Place = PlaceOf(tile);
             const double lineHeight = 18, margin = 8;
@@ -159,7 +159,7 @@ public class TreemapView : EntryChart
 
             var text = new StackPanel { Children = { new TextBlock { Text = Label, Classes = { "small", "strong", "cut" } } } };
             if (room.Height >= lineHeight * 2 + 8)
-                text.Children.Add(new TextBlock { Text = ByteSize.Format(tile.Size), Classes = { "small", "cut" } });
+                text.Children.Add(new TextBlock { Text = SizeText, Classes = { "small", "cut" } });
             foreach (var line in text.Children.OfType<TextBlock>())
                 ChartColours.SetText(line, needsPlate ? "Ink" : ChartColours.Text(Category));
             Child = needsPlate ? Plate(text) : text;

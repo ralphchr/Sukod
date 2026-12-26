@@ -9,8 +9,10 @@ namespace Sukod.Core;
 /// group has no area, unless there is nothing else to show.
 /// </param>
 /// <param name="Category">What most of its size is. Null without files, and when the content has tiles of its own.</param>
+/// <param name="IsIncomplete">The size is only the least it can be. For a group, that of any of its entries.</param>
 public readonly record struct TreemapTile(
-    int Index, int Depth, double X, double Y, double Width, double Height, long Size, int Grouped, FileCategory? Category)
+    int Index, int Depth, double X, double Y, double Width, double Height, long Size, int Grouped, FileCategory? Category,
+    bool IsIncomplete = false)
 {
     public bool IsGroup => Grouped > 0;
 }
@@ -24,14 +26,13 @@ public static class Treemap
     /// </summary>
     /// <param name="smallest">The side of the smallest useful tile. Entries with less area share one tile per folder.</param>
     public static IReadOnlyList<TreemapTile> LayOut(
-        FileTree tree, int folder, double width, double height, EntryFilter filter, double smallest, CancellationToken cancel)
+        FolderContent content, int folder, double width, double height, double smallest, CancellationToken cancel)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(smallest);
         var tiles = new List<TreemapTile>();
         if (!(width > 0 && height > 0))
             return tiles;
 
-        var content = new FolderContent(tree, filter);
         var folders = new Stack<TreemapTile>([new TreemapTile(folder, 0, 0, 0, width, height, 0, 0, null)]);
         while (folders.TryPop(out var next))
         {
@@ -43,7 +44,7 @@ public static class Treemap
                 var tile = tiles[i];
                 if (tile.IsGroup)
                     continue;
-                if (tree.IsFolder(tile.Index) && Math.Min(tile.Width, tile.Height) >= smallest * 2)
+                if (content.Tree.IsFolder(tile.Index) && Math.Min(tile.Width, tile.Height) >= smallest * 2)
                     folders.Push(tile);
                 else
                     tiles[i] = tile with { Category = content.MainCategory([tile.Index], cancel) };
@@ -82,9 +83,10 @@ public static class Treemap
             for (var i = at; i < end; i++)
             {
                 var length = i == end - 1 ? side - along : side * large[i].Size / inRow;
+                var isIncomplete = content.IsIncomplete(large[i].Index);
                 tiles.Add(width >= height
-                    ? new(large[i].Index, folder.Depth + 1, x, y + along, thickness, length, large[i].Size, 0, null)
-                    : new(large[i].Index, folder.Depth + 1, x + along, y, length, thickness, large[i].Size, 0, null));
+                    ? new(large[i].Index, folder.Depth + 1, x, y + along, thickness, length, large[i].Size, 0, null, isIncomplete)
+                    : new(large[i].Index, folder.Depth + 1, x + along, y, length, thickness, large[i].Size, 0, null, isIncomplete));
                 along += length;
             }
 
@@ -99,8 +101,10 @@ public static class Treemap
         if (entries.Count == at)
             return;
         var shown = large.Take(at).Select(entry => entry.Index).ToHashSet();
-        var category = content.MainCategory(entries.Select(entry => entry.Index).Where(index => !shown.Contains(index)), cancel);
-        tiles.Add(new(folder.Index, folder.Depth + 1, x, y, width, height, left, entries.Count - at, category));
+        var others = entries.Select(entry => entry.Index).Where(index => !shown.Contains(index));
+        tiles.Add(new(
+            folder.Index, folder.Depth + 1, x, y, width, height, left, entries.Count - at,
+            content.MainCategory(others, cancel), others.Any(content.IsIncomplete)));
     }
 
     /// <summary>Takes entries as long as the narrowest tile of the row gets wider by it.</summary>

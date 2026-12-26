@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
@@ -10,6 +11,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Sukod.Core;
+using Sukod.UI;
 using Sukod.UI.Controls;
 
 namespace Sukod.Tests;
@@ -45,11 +47,15 @@ public class ChartTests
     {
         var chart = (EntryChart)Activator.CreateInstance(kind)!;
         chart.Tree = tree;
+        chart.IsIncomplete = _ => false;
         return chart;
     }
 
     /// <summary>What the two entries without a size are called in a small tree.</summary>
     private static string Rest(EntryChart chart) => chart is PieChart ? "2 other items" : "2 small items";
+
+    private static string?[] Shown(EntryChart chart) =>
+        chart.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
 
     /// <summary>The line in words below the picture.</summary>
     private static string? Details(EntryChart chart) => chart.GetVisualChildren().OfType<TextBlock>().Single().Text;
@@ -89,7 +95,7 @@ public class ChartTests
     public async Task Pie_of_a_drive_can_be_read(bool dark, int width, int height)
     {
         var tree = await SampleDriveTree();
-        var chart = new PieChart { Tree = tree, Margin = new Thickness(16) };
+        var chart = new PieChart { Tree = tree, IsIncomplete = _ => false, Margin = new Thickness(16) };
         using var screen = new Screen(new Border { Classes = { "card" }, Padding = default, Margin = new Thickness(16), Child = chart }, width, height, dark);
         await Show(screen, chart);
         var name = $"pie-{width}{(dark ? "-dark" : "")}";
@@ -110,7 +116,7 @@ public class ChartTests
     public async Task Treemap_of_a_drive_can_be_read(bool dark, int width, int height)
     {
         var tree = await SampleDriveTree();
-        var chart = new TreemapView { Tree = tree, Margin = new Thickness(16) };
+        var chart = new TreemapView { Tree = tree, IsIncomplete = _ => false, Margin = new Thickness(16) };
         using var screen = new Screen(new Border { Classes = { "card" }, Padding = default, Margin = new Thickness(16), Child = chart }, width, height, dark);
         await Show(screen, chart);
         var name = $"treemap-{width}{(dark ? "-dark" : "")}";
@@ -299,7 +305,6 @@ public class ChartTests
     public async Task Screen_readers_get_every_entry_by_name(Type kind)
     {
         var tree = SmallTree();
-        tree.AddFlags(Find(tree, "music"), EntryFlags.Unreadable);
         var chart = Create(kind, tree);
         using var screen = new Screen(chart, 600, 500);
         await Show(screen, chart);
@@ -310,8 +315,8 @@ public class ChartTests
         var items = list.GetChildren().Where(peer => peer.GetAutomationControlType() == AutomationControlType.ListItem).ToArray();
         Assert.Equal(
             [
-                "films, folder with 2 files, 400 B, 40% of this folder",
-                "music, folder with 1 file, at least 300 B, 30% of this folder, not everything inside could be read",
+                "films, folder, 400 B in 2 files, 40% of this folder",
+                "music, folder, 300 B in 1 file, 30% of this folder",
                 "photo.jpg, Pictures, 200 B, 20% of this folder",
                 "notes.txt, Documents, 100 B, 10% of this folder",
                 $"{Rest(chart)}, 0 B, 0% of this folder",
@@ -355,18 +360,9 @@ public class ChartTests
         await Show(screen, chart);
         Assert.Empty(Items(chart));
         Assert.Equal("films is empty", Details(chart));
-        tree.AddFlags(chart.Folder, EntryFlags.Unreadable);
-        chart.Refresh();
-        await Show(screen, chart);
-        Assert.Equal("films could not be read", Details(chart));
-
-        // the total of a folder like this is not the whole truth
-        tree.AddFlags(Find(tree, "music"), EntryFlags.Unreadable);
-        chart.Folder = Find(tree, "music");
-        await Show(screen, chart);
-        Assert.Equal("music holds 300 B in 1 file. Not everything inside could be read", Details(chart));
 
         chart.Tree = SmallTree();
+        chart.IsIncomplete = _ => false;
         await Show(screen, chart);
         Assert.Equal((FileTree.Root, 5), (chart.Folder, Items(chart).Length));
 
@@ -375,9 +371,75 @@ public class ChartTests
         var empty = new FileTree(@"Y:\");
         empty.Complete();
         chart.Tree = empty;
+        chart.IsIncomplete = _ => false;
         Assert.Equal("notes.txt, Documents, 100 B, 10% of this folder", last.GetName());
         await Show(screen, chart);
         Assert.Equal(@"Y:\ is empty", Details(chart));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(typeof(TreemapView))]
+    [InlineData(typeof(PieChart))]
+    public async Task An_unknown_size_never_looks_complete(Type kind)
+    {
+        // like a cancelled scan: something deep inside was never reached, and one folder not at all
+        var tree = SmallTree();
+        var scan = new OpenScan(SavedScansTests.Result(tree), "Sample");
+        tree.AddFlags(Find(tree, "nothing"), EntryFlags.Unreadable);
+        var inside = Find(tree, "c.mp3");
+        var chart = Create(kind, tree);
+        chart.IsIncomplete = i => i == inside || i == Find(tree, "music") || scan.IsIncomplete(i);
+        using var screen = new Screen(chart, 600, 500);
+        await Show(screen, chart);
+
+        Assert.StartsWith(@"X:\ holds at least 1000 B in 6 files", AutomationProperties.GetName(chart));
+        Assert.Equal(
+            [
+                "films, folder, mostly videos, 400 B in 2 files, 40% of what was read",
+                "music, folder, mostly audio, at least 300 B in 1 file, 30% of what was read",
+                "photo.jpg, Pictures, 200 B, 20% of what was read", "notes.txt, Documents, 100 B, 10% of what was read",
+                $"{Rest(chart)}, unknown size",
+            ],
+            Items(chart).Select(item => item.Description.Contains("mostly") ? item.Description
+                : item.Description.Replace("films, folder,", "films, folder, mostly videos,").Replace("music, folder,", "music, folder, mostly audio,")));
+        Assert.Contains("at least 300 B", Shown(chart));
+        Assert.Contains("400 B", Shown(chart));
+        // the pie shows its total in the middle, and the treemap has no room for the last ones
+        if (chart is PieChart)
+            Assert.Superset(new HashSet<string?> { "at least", "unknown size" }, Shown(chart).ToHashSet());
+        else
+            Assert.EndsWith(". Too small to draw: 2 small items, unknown size", Details(chart));
+
+        chart.Folder = Find(tree, "nothing");
+        await Show(screen, chart);
+        Assert.Equal("The content of nothing is unknown", Details(chart));
+        chart.Folder = Find(tree, "films");
+        await Show(screen, chart);
+        Assert.StartsWith("films holds 400 B in 2 files", AutomationProperties.GetName(chart));
+        Assert.DoesNotContain("at least", Shown(chart));
+
+        // the list of a folder can end too early, although everything in it was read
+        chart.IsIncomplete = i => i == Find(tree, "films");
+        await Show(screen, chart);
+        Assert.StartsWith("films holds at least 400 B in 2 files", AutomationProperties.GetName(chart));
+        Assert.Equal("a.mp4, Videos, 300 B, 75% of what was read", Items(chart)[0].Description);
+        Assert.Equal(chart is PieChart, Shown(chart).Contains("at least"));
+        chart.IsIncomplete = i => i == Find(tree, "music");
+        chart.Filter = new EntryFilter { Text = "missing" };
+        chart.Folder = Find(tree, "music");
+        await Show(screen, chart);
+        Assert.Equal("Nothing that was read in music matches the filter", Details(chart));
+
+        // the answers for one scan say nothing about the next, so without new ones nothing counts as complete
+        chart.Filter = EntryFilter.Everything;
+        chart.IsIncomplete = _ => false;
+        chart.Tree = SmallTree();
+        await Show(screen, chart);
+        Assert.StartsWith(@"X:\ holds at least 1000 B in 6 files", AutomationProperties.GetName(chart));
+        Assert.All(Items(chart), item => Assert.Matches("at least|unknown size", item.Description));
+        chart.IsIncomplete = _ => false;
+        await Show(screen, chart);
+        Assert.StartsWith(@"X:\ holds 1000 B in 6 files", AutomationProperties.GetName(chart));
     }
 
     [AvaloniaTheory]
@@ -406,7 +468,7 @@ public class ChartTests
     public async Task Slices_are_what_their_lines_say(int width, int height)
     {
         var tree = SmallTree();
-        var chart = new PieChart { Tree = tree };
+        var chart = new PieChart { Tree = tree, IsIncomplete = _ => false };
         using var screen = new Screen(chart, width, height);
         await Show(screen, chart);
         var ring = chart.GetVisualChildren().OfType<Control>().Single(control => control.GetType().Name == "Ring");

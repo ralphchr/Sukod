@@ -1,13 +1,18 @@
 namespace Sukod.Core;
 
-/// <summary>What is directly inside a folder, with sizes that add up to the folder's own size.</summary>
-internal sealed class FolderContent(FileTree tree, EntryFilter filter)
+/// <summary>What a filter shows directly inside each folder, with sizes that add up to the folder's own size.</summary>
+/// <param name="isIncomplete">Whether the size of an entry is only the least it can be. Called on the thread that uses the content.</param>
+public sealed class FolderContent(FileTree tree, EntryFilter filter, Func<int, bool> isIncomplete)
 {
     private readonly long[]? _sizes = filter == EntryFilter.Everything ? null : TreeQueries.FilteredSizes(tree, filter);
     private readonly EntryMatcher _matcher = new(tree, filter);
 
+    internal FileTree Tree => tree;
+
+    internal bool IsIncomplete(int index) => isIncomplete(index);
+
     /// <summary>Every entry the filter shows, also those without a size.</summary>
-    public List<(int Index, long Size)> Of(int folder, CancellationToken cancel)
+    internal List<(int Index, long Size)> Of(int folder, CancellationToken cancel)
     {
         var (first, count) = tree.Children(folder);
         var entries = new List<(int, long)>();
@@ -28,7 +33,7 @@ internal sealed class FolderContent(FileTree tree, EntryFilter filter)
     }
 
     /// <summary>The category with the most bytes in these entries and everything inside them, or null when nothing has a size.</summary>
-    public FileCategory? MainCategory(IEnumerable<int> entries, CancellationToken cancel)
+    internal FileCategory? MainCategory(IEnumerable<int> entries, CancellationToken cancel)
     {
         var sizes = new long[Enum.GetValues<FileCategory>().Length];
         foreach (var entry in entries)

@@ -19,6 +19,7 @@ public class PieChart : EntryChart
     private const double Space = 24;
 
     private readonly Ring _ring;
+    private readonly TextBlock _least = new() { Text = "at least", Classes = { "small", "soft" }, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly SizeText _total = new() { Classes = { "figure" }, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly TextBlock _name = new() { Classes = { "small", "soft", "cut" }, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly StackPanel _middle;
@@ -27,16 +28,16 @@ public class PieChart : EntryChart
     public PieChart()
     {
         _ring = new Ring(this);
-        _middle = new StackPanel { Children = { _total, _name }, IsHitTestVisible = false };
+        _middle = new StackPanel { Children = { _least, _total, _name }, IsHitTestVisible = false };
         Children.Add(_ring);
         Children.Add(_middle);
     }
 
     protected override IReadOnlyList<ChartItem> Items => _rows;
 
-    protected override Action Prepare(FileTree tree, int folder, EntryFilter filter, Size area, CancellationToken cancel)
+    protected override Action Prepare(FileTree tree, FolderContent content, int folder, Size area, CancellationToken cancel)
     {
-        var shares = ChildShares.Of(tree, folder, Biggest, filter, cancel);
+        var shares = ChildShares.Of(content, folder, Biggest, cancel);
         var total = shares.Sum(share => share.Size);
         return () =>
         {
@@ -44,6 +45,7 @@ public class PieChart : EntryChart
             _rows = shares.Select((share, i) => new Row(this, tree, share, i + 1, Texts.Share(share.Size, total))).ToList();
             Children.AddRange(_rows);
             _total.Bytes = total;
+            _least.IsVisible = IsPartial;
             _name.Text = folder == FileTree.Root ? tree.RootPath : tree.Name(folder);
             _ring.IsVisible = _middle.IsVisible = _rows.Count > 0;
         };
@@ -206,7 +208,7 @@ public class PieChart : EntryChart
     private sealed class Row : ChartItem
     {
         public Row(EntryChart chart, FileTree tree, ChildShare share, int number, double part)
-            : base(chart, tree, share.Index, share.Size, share.Others, part, share.Category, LabelOf(tree, share))
+            : base(chart, tree, share.Index, share.Size, share.IsIncomplete, share.Others, part, share.Category, LabelOf(tree, share))
         {
             Number = number.ToString(CultureInfo.CurrentCulture);
             Padding = new Thickness(8, 0);
@@ -222,7 +224,7 @@ public class PieChart : EntryChart
             }
 
             var name = Lines(Label, Kind(tree, share));
-            var size = Lines(ByteSize.Format(Size), Texts.Percent(Share));
+            var size = Lines(SizeText, ShareText);
             size.Margin = new Thickness(16, 0, 0, 0);
             foreach (var line in size.Children)
                 line.HorizontalAlignment = HorizontalAlignment.Right;
@@ -254,9 +256,8 @@ public class PieChart : EntryChart
         {
             if (!share.IsOthers && !tree.IsFolder(share.Index))
                 return TreeQueries.CategoryOf(tree.Name(share.Index)).ToString();
-            var mostly = share.Category is { } category ? Mostly(category) : "no size";
-            return share.IsOthers ? char.ToUpperInvariant(mostly[0]) + mostly[1..]
-                : tree.Has(share.Index, EntryFlags.Unreadable) ? $"Folder, {mostly}, not fully read" : $"Folder, {mostly}";
+            var mostly = share.Category is { } category ? Mostly(category) : share.IsIncomplete ? "unknown content" : "no size";
+            return share.IsOthers ? char.ToUpperInvariant(mostly[0]) + mostly[1..] : $"Folder, {mostly}";
         }
     }
 }
