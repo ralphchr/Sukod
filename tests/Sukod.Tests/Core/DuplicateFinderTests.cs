@@ -127,6 +127,26 @@ public class DuplicateFinderTests
     }
 
     [Fact]
+    public async Task Files_without_a_known_size_are_reported()
+    {
+        var tree = new FileTree("/r");
+        tree.AddChildren(FileTree.Root,
+        [
+            new("a", 10, 10, 1, 0), new("b", 10, 10, 1, 0), new("no details", 0, 0, 0, 0), new("empty", 0, 0, 1, 0),
+            new("link", 0, 0, 0, EntryFlags.Link), new("gone", 0, 0, 0, 0),
+        ]);
+        tree.Complete();
+        tree.Remove(6);
+
+        var result = await Find(tree, Reader(_ => new MemoryStream(new byte[10])));
+
+        Assert.Equal(["a", "b"], Names(tree, Assert.Single(result.Groups)));
+        var issue = Assert.Single(result.Issues);
+        Assert.Equal(("/r/no details", IssueReason.ReadError), (issue.Path, issue.Reason));
+        Assert.Contains("size", issue.Detail);
+    }
+
+    [Fact]
     public async Task Streams_that_can_only_be_read_in_order_give_the_same_result()
     {
         var tree = Tree(("file", Big, 0), ("pipe", Big, 0), ("other pipe", Big, 0));

@@ -44,7 +44,8 @@ public class ScanExporterTests
             string.Join("\r\n",
                 "Path,Type,Size,Size on disk,Modified,Flags,Details",
                 @"C:\,Scan,1005,4104,2026-06-15T04:30:00Z,,Access: Full. Limited: no. Stopped early: yes. Unreadable items: 2.",
-                @"C:\Folder,Folder,5,8,,Hidden,",
+                // because of the last file in it
+                "C:\\Folder,Folder,5,8,,Hidden,\"At least, not everything inside could be read\"",
                 "\"C:\\a, \"\"b\"\"\",File,1000,4096,2023-11-14T22:13:20Z,\"Hidden, System\",",
                 "C:\\Folder\\half \uFFFD,File,5,8,,,",
                 @"C:\Folder\link,Link,0,0,,Link,",
@@ -82,6 +83,31 @@ public class ScanExporterTests
         Assert.False(entries["C:\\Folder\\half \uFFFD"].TryGetProperty("modified", out _));
         Assert.Equal((0, 0), (entries[@"C:\Folder\x;=HYPERLINK(1)"].GetProperty("size").GetInt64(), entries[@"C:\Folder\x;=HYPERLINK(1)"].GetProperty("sizeOnDisk").GetInt64()));
         Assert.Equal(["path", "type"], entries["C:\\Folder\\tab\t=1"].EnumerateObject().Select(property => property.Name));
+    }
+
+    [Fact]
+    public async Task Folders_with_something_unreadable_deep_inside_say_so()
+    {
+        var tree = new FileTree("/r");
+        var first = tree.AddChildren(FileTree.Root, [new("outer", 0, 0, 0, EntryFlags.Folder), new("fine", 0, 0, 0, EntryFlags.Folder)]);
+        var inner = tree.AddChildren(first, [new("inner", 0, 0, 0, EntryFlags.Folder), new("a", 7, 7, 1, 0)]);
+        tree.AddChildren(first + 1, [new("b", 7, 7, 1, 0)]);
+        tree.AddChildren(inner, [new("closed", 0, 0, 0, EntryFlags.Folder | EntryFlags.Unreadable)]);
+        tree.Complete();
+        var scan = SavedScansTests.Result(tree, new ScanIssue("/r/outer/inner/closed", IssueReason.AccessDenied, "no"));
+
+        var rows = Encoding.UTF8.GetString(await Export(ScanExporter.WriteCsvAsync, scan)).Split("\r\n");
+        Assert.Equal(
+            ["/r/outer", "/r/outer/inner", "/r/outer/inner/closed"],
+            rows.Where(row => row.EndsWith(",\"At least, not everything inside could be read\"")).Select(row => row[..row.IndexOf(',')]).Order());
+        Assert.Contains(rows, row => row.StartsWith("/r/fine,Folder,7,") && row.EndsWith(','));
+
+        using var json = JsonDocument.Parse(await Export(ScanExporter.WriteJsonAsync, scan));
+        Assert.Equal(
+            ["/r/outer", "/r/outer/inner", "/r/outer/inner/closed"],
+            json.RootElement.GetProperty("entries").EnumerateArray()
+                .Where(entry => entry.TryGetProperty("incomplete", out var incomplete) && incomplete.GetBoolean())
+                .Select(entry => entry.GetProperty("path").GetString()).Order());
     }
 
     [Fact]

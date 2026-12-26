@@ -81,6 +81,51 @@ public class FileTreeTests
     }
 
     [Fact]
+    public void Everything_around_an_unknown_size_is_incomplete()
+    {
+        var some = 0;
+        for (var seed = 0; seed < 20; seed++)
+        {
+            // has deleted entries and files without a date
+            var tree = TreeQueriesTests.RandomTree(seed);
+            var random = new Random(seed);
+            for (var i = 0; i < 4; i++)
+                tree.AddFlags(random.Next(tree.Count), EntryFlags.Unreadable);
+            bool IsKnown(int index) => !tree.Has(index, EntryFlags.Unreadable) && !tree.HasUnknownSize(index);
+
+            var incomplete = tree.FindIncomplete();
+
+            Assert.Equal(tree.Count, incomplete.Count);
+            for (var i = 0; i < tree.Count; i++)
+            {
+                var expected = !tree.Has(i, EntryFlags.Removed) && !(IsKnown(i) && tree.Descendants(i).All(IsKnown));
+                Assert.True(expected == incomplete[i], $"seed {seed}: {tree.FullPath(i)}");
+                some += incomplete[i] ? 1 : 0;
+            }
+        }
+
+        Assert.InRange(some, 100, 5000);
+
+        var unknown = new FileTree("/r");
+        var folder = unknown.AddChildren(FileTree.Root, [Folder("a"), Folder("b"), File("empty", 0)]);
+        unknown.AddChildren(folder, [new("no details", 0, 0, 0, 0)]);
+        unknown.Complete();
+        Assert.Equal([true, true, false, false, true], unknown.FindIncomplete().Cast<bool>());
+        // what is gone can't make anything uncertain
+        unknown.Remove(folder);
+        Assert.False(unknown.FindIncomplete().HasAnySet());
+    }
+
+    [Theory]
+    [InlineData(1601, 1)]
+    [InlineData(1969, 1)]
+    [InlineData(1970, 1)]
+    [InlineData(1971, 365 * 24 * 60 * 60)]
+    [InlineData(9999, uint.MaxValue)]
+    public void Every_date_that_could_be_read_stays_known(int year, uint seconds) =>
+        Assert.Equal(seconds, FileTree.ToSeconds(new DateTime(year, 1, 1, 0, 0, 0, DateTimeKind.Utc)));
+
+    [Fact]
     public void Entries_and_names_can_fill_more_than_one_block()
     {
         const int count = 70_000;
