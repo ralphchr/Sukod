@@ -35,12 +35,25 @@ public sealed class OldListingTests : IDisposable
     /// <summary>Names of one file. All but the one it changed through are listed as they were before.</summary>
     private void Names(string old, string changed, int before, int after, string? alsoOld = null)
     {
+        string[] olds = alsoOld is null ? [old] : [old, alsoOld];
+        // a virus scanner that opens an old name in between corrects its listing
+        for (var tries = 1; !TryNames(olds, changed, before, after); tries++)
+        {
+            Assert.True(tries < 5, "Something always corrects the listing at once.");
+            foreach (var name in olds.Append(changed))
+                File.Delete(_folder[name]);
+        }
+    }
+
+    private bool TryNames(string[] olds, string changed, int before, int after)
+    {
+        var old = olds[0];
         _folder.File(old, before);
         File.SetLastWriteTimeUtc(_folder[old], OldDate);
         _folder.Folder(changed[..changed.LastIndexOf('\\')]);
         _folder.HardLink(changed, _folder[old]);
-        if (alsoOld is not null)
-            _folder.HardLink(alsoOld, _folder[old]);
+        foreach (var name in olds.Skip(1))
+            _folder.HardLink(name, _folder[old]);
         using (var file = File.Open(_folder[changed], FileMode.Open, FileAccess.ReadWrite))
         {
             file.SetLength(after);
@@ -48,8 +61,8 @@ public sealed class OldListingTests : IDisposable
             file.WriteByte(1);
         }
 
-        Assert.All(new[] { old, alsoOld ?? old }, name => Assert.Equal(before, Listed(name).Size));
         Assert.Equal(after, Listed(changed).Size);
+        return olds.All(name => Listed(name).Size == before);
     }
 
     private NewEntry Listed(string name)
@@ -119,7 +132,7 @@ public sealed class OldListingTests : IDisposable
 
         var failed = (await Delete(tree, "a")).Failed;
 
-        Assert.Equal(goes ? [] : [$@"{_folder[@"a\first"]} changed since the scan."], failed.Select(issue => issue.Detail));
+        Assert.Equal(goes ? [] : [$@"{_folder[@"a\first"]} changed since the scan. Scan again first."], failed.Select(issue => issue.Detail));
         Assert.Equal(!goes, File.Exists(_folder[@"a\first"]));
         Assert.True(File.Exists(_folder[@"b\second"]));
     }
@@ -151,7 +164,7 @@ public sealed class OldListingTests : IDisposable
 
         var failed = Assert.Single((await Delete(scan.Tree, @"scanned\file")).Failed);
 
-        Assert.Contains("changed since the scan", failed.Detail);
+        Assert.EndsWith("changed since the scan. Scan again first.", failed.Detail);
         Assert.True(File.Exists(_folder[@"scanned\file"]));
         var next = await Scan(_folder["scanned"]);
         Assert.Equal(5000, next.Tree.Size(FileTree.Root));

@@ -156,7 +156,7 @@ internal sealed class DeletionRun(
             throw new FileNotFoundException($"{tree.FullPath(index)} is no longer there.");
 
         if (!IsAsScanned(index, now))
-            throw new IOException($"{tree.FullPath(index)} changed since the scan.");
+            throw new IOException($"{tree.FullPath(index)} changed since the scan. Scan again first.");
         return new NewEntry(
             tree.Name(index), tree.Size(index), tree.Allocated(index), Modified(index), tree.Flags(index), now.FileId);
     }
