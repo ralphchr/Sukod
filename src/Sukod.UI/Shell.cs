@@ -148,6 +148,9 @@ public sealed class Shell : Observable
             Open(new SettingsPage(this));
     }
 
+    /// <summary>The search in the scan on screen.</summary>
+    public SearchPage? Search => _search;
+
     /// <summary>Does nothing without a scan. What was searched before is still there.</summary>
     public void OpenSearch()
     {

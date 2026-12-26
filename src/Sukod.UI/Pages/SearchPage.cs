@@ -42,7 +42,7 @@ public sealed class SearchPage : Page
     {
         _scan = scan;
         (_kind, _size, _date, _mark, _order) = (Kinds[0], Sizes[0], Dates[0], Marks[0], Orders[0]);
-        _place = new SearchPlace("Everywhere", FileTree.Root);
+        _place = PlaceOf(FileTree.Root);
         Places = [_place];
         Files = new FileList(shell, scan);
         scan.Changed += () =>
@@ -172,7 +172,7 @@ public sealed class SearchPage : Page
     public override void Shown()
     {
         var places = new[] { FileTree.Root, _place.Folder, _scan.Folder }.Distinct().Where(folder => !_scan.Tree.Has(folder, EntryFlags.Removed))
-            .Select(folder => folder == FileTree.Root ? new SearchPlace("Everywhere", folder) : new SearchPlace($"In {_scan.Tree.Name(folder)}", folder)).ToList();
+            .Select(PlaceOf).ToList();
         if (!places.SequenceEqual(Places))
             Places = places;
         if (!places.Contains(_place))
@@ -181,6 +181,14 @@ public sealed class SearchPage : Page
             Load();
         else
             Changed("");
+    }
+
+    /// <summary>Starts over with the files of a folder that fit one choice.</summary>
+    public void Start(int folder, string text = "", SearchChoice? kind = null, SearchChoice? size = null, SearchChoice? date = null)
+    {
+        (_text, _place) = (text, PlaceOf(folder));
+        (_kind, _size, _date, _mark) = (kind ?? Kinds[1], size ?? Sizes[0], date ?? Dates[0], Marks[0]);
+        Load();
     }
 
     public void ClearText() => Text = "";
@@ -192,6 +200,9 @@ public sealed class SearchPage : Page
     }
 
     private static SearchChoice Only(string name, EntryFlags flag) => new(name, filter => filter with { Require = flag });
+
+    private SearchPlace PlaceOf(int folder) =>
+        new(folder == FileTree.Root ? "Everywhere" : $"In {_scan.Tree.Name(folder)}", folder);
 
     private void Use<T>(ref T field, T value)
     {
@@ -230,7 +241,7 @@ public sealed class SearchPage : Page
                 var found = TreeQueries.Search(tree, filter, order.Sort, order.Descending, cancel, folder);
                 if (keep.Length > 0)
                     found = Array.FindAll(found, index => Array.TrueForAll(keep, test => test(tree, index)));
-                return (Files.RowsFor(found), SummaryOf(found));
+                return (Files.RowsFor(found), SummaryOf(found, folder));
             }, cancel);
             // the text changed again just now
             if (cancel.IsCancellationRequested)
@@ -242,14 +253,23 @@ public sealed class SearchPage : Page
         catch (OperationCanceledException)
         {
         }
+        catch (Exception e)
+        {
+            // nothing else would notice it, and the page would search for ever
+            if (cancel.IsCancellationRequested)
+                return;
+            Files.Rows = [];
+            Summary = $"The search didn't work. {e.Message}";
+            Changed("");
+        }
     }
 
-    private string SummaryOf(int[] found)
+    private string SummaryOf(int[] found, int folder)
     {
         if (found.Length == 0)
             return "Nothing found";
         long folders = 0, size = 0;
-        var isIncomplete = false;
+        var hasUnknown = false;
         foreach (var index in found)
         {
             if (_scan.Tree.IsFolder(index))
@@ -257,12 +277,16 @@ public sealed class SearchPage : Page
             // another name of a file takes no more space
             else if (!_scan.Tree.Has(index, EntryFlags.HardLinkCopy))
                 size += _scan.Tree.Size(index);
-            isIncomplete |= _scan.Tree.HasUnknownSize(index);
+            hasUnknown |= _scan.Tree.HasUnknownSize(index);
         }
 
         var files = found.Length - folders;
         // sizes of folders are left out, because they can hold files that were found as well
-        return string.Join(", ", new[] { files > 0 ? $"{Texts.Files(files)} with {Texts.Size(size, isIncomplete)}" : "", folders > 0 ? Texts.Folders(folders) : "" }
-            .Where(part => part.Length > 0));
+        string[] parts =
+        [
+            files > 0 ? $"{Texts.Files(files)} with {(hasUnknown && size == 0 ? "unknown size" : ByteSize.Format(size))}" : "",
+            folders > 0 ? Texts.Folders(folders) : "",
+        ];
+        return (_scan.IsIncomplete(folder) ? "At least " : "") + string.Join(", ", parts.Where(part => part.Length > 0));
     }
 }

@@ -107,6 +107,7 @@ public sealed class OverviewPage : Page
 
     public string IssueText => HasIssues ? $"{Texts.Items(IssueCount)} couldn't be read"
         : IsCancelled ? "Nothing failed until the scan was cancelled. What comes after that is not known."
+        : IsIncomplete ? "Some sizes are unknown."
         : "Everything in this folder was read.";
 
     public bool IsCancelled => _scan.Result.Cancelled;

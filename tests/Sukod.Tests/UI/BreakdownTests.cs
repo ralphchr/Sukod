@@ -145,6 +145,7 @@ public sealed class BreakdownTests : IDisposable
         }, name));
         var overview = (OverviewPage)_shell.Tabs[1].Page;
         await overview.Loaded;
+        Assert.Equal("Some sizes are unknown.", overview.IssueText);
         using var screen = new Screen(new MainView(_shell), width, 800, dark);
         screen.Capture();
         screen.Window.GetVisualDescendants().OfType<ScrollViewer>().First().ScrollToEnd();

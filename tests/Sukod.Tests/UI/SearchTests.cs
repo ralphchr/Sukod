@@ -43,6 +43,36 @@ public sealed class SearchTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Groups_of_the_breakdown_page_open_their_files()
+    {
+        await ScanAsync();
+        var page = (BreakdownPage)_shell.Tabs[3].Page;
+        var archives = Enumerable.Range(1, Tree.Count - 1).Single(index => Tree.Name(index) == "Archives");
+        _shell.Scan!.LookAt(archives);
+        _shell.Show(page);
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        foreach (var view in page.Views.Where(view => view.Find is not null))
+        {
+            page.View = view;
+            await page.Loaded;
+            screen.Capture();
+            var list = screen.Window.GetVisualDescendants().OfType<ListBox>().Single(list => list is { Name: "GroupList" });
+            Assert.False(page.CanShowFiles);
+            list.SelectedItem = page.Rows.First(row => row.Size > 0);
+            var expected = $"{page.Group!.Details} with {page.Group.SizeText}";
+            screen.Settle();
+            list.ContainerFromItem(page.Group)!.Focus();
+            screen.Window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            var search = Assert.IsType<SearchPage>(_shell.Page);
+            await search.Loaded;
+            Assert.Equal((expected, "In Archives"), (search.Summary, search.Place.Name));
+            _shell.Back();
+            Assert.Same(page, _shell.Page);
+            screen.Settle();
+        }
+    }
+
+    [AvaloniaFact]
     public async Task Filters_add_up_and_are_named_in_the_result()
     {
         var search = await ScanAsync();
@@ -54,7 +84,7 @@ public sealed class SearchTests : IDisposable
         await search.Loaded;
         var expected = Enumerable.Range(1, Tree.Count - 1).Where(index => Tree.Name(index).EndsWith(".mp4") && Tree.Has(index, EntryFlags.CloudOnly)).ToList();
         Assert.Equal(expected.Order(), search.Files.Rows.Select(row => row.Index).Order());
-        Assert.Equal($"{Texts.Files(expected.Count)} with {ByteSize.Format(expected.Sum(Tree.Size))}", search.Summary);
+        Assert.Equal($"At least {Texts.Files(expected.Count)} with {ByteSize.Format(expected.Sum(Tree.Size))}", search.Summary);
         Assert.Equal("Not everything could be read, so there can be more.", search.Note);
         var sizes = search.Files.Rows.Select(row => Tree.Size(row.Index)).ToList();
         Assert.Equal(sizes.OrderDescending(), sizes);
@@ -66,7 +96,7 @@ public sealed class SearchTests : IDisposable
         search.Kind = SearchPage.Kinds[2];
         await search.Loaded;
         Assert.All(search.Files.Rows, row => Assert.True(Tree.IsFolder(row.Index)));
-        Assert.Equal(Texts.Folders(search.Files.Rows.Count), search.Summary);
+        Assert.Equal($"At least {Texts.Folders(search.Files.Rows.Count)}", search.Summary);
 
         search.Text = "nothing has this name";
         await search.Loaded;
@@ -88,7 +118,8 @@ public sealed class SearchTests : IDisposable
         await Task.WhenAll(all);
         Assert.NotEmpty(search.Files.Rows);
         Assert.All(search.Files.Rows, row => Assert.StartsWith("Archives 00", row.Name));
-        Assert.StartsWith(Texts.Files(search.Files.Rows.Count), search.Summary);
+        Assert.StartsWith($"At least {Texts.Files(search.Files.Rows.Count)}", search.Summary);
+
     }
 
     [AvaloniaFact]

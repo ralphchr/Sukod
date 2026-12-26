@@ -112,6 +112,9 @@ public class ScreenshotTests
         search.Size = SearchPage.Sizes[3];
         await search.Loaded;
         Capture("search-filters");
+        search.Text = "summer";
+        await search.Loaded;
+        Capture("search-nothing");
         var choices = view.GetVisualDescendants().OfType<ComboBox>().Single(box => search.Kind.Equals(box.SelectedItem));
         choices.IsDropDownOpen = true;
         screen.Capture("search-choices" + suffix);
