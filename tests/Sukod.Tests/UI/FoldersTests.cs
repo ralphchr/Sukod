@@ -305,6 +305,83 @@ public sealed class FoldersTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Hidden_list_never_moves_the_picture_and_forgets_its_marks()
+    {
+        var page = await ScanAsync();
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        screen.Settle();
+        var list = screen.Window.GetVisualDescendants().OfType<ListBox>().Single(list => list.IsEffectivelyVisible);
+        var (first, second) = (page.Rows[1], page.Rows[0]);
+        await page.OpenAsync(second);
+        screen.Settle();
+        var inside = page.Rows[1];
+        Assert.Equal(1, inside.Depth);
+        list.Selection.Select(page.Rows.IndexOf(first));
+        list.Selection.Select(1);
+        page.LookAt(inside);
+        Assert.Equal((second.Index, inside.Index), (_shell.Scan!.Folder, _shell.Scan.Selected));
+
+        page.View = FolderView.Map;
+        var map = await ChartAsync<TreemapView>(screen);
+        // part of the folder is gone, and with it a row that was marked in the list
+        page.Tree.Remove(inside.Index);
+        _shell.Scan.ReportChange();
+        await ChartAsync<TreemapView>(screen);
+        Assert.Equal((second.Index, second.Index, @"S:\" + second.Name, true), (map.Folder, _shell.Scan.Folder, page.Place, page.CanGoUp));
+
+        // at the top with nothing marked, so the list has no row to go to
+        Assert.True(_shell.Back());
+        page.LookAt(FileTree.Root);
+        await ChartAsync<TreemapView>(screen);
+        page.View = FolderView.List;
+        screen.Settle();
+        Assert.Equal((0, 0, "Delete"), (list.Selection.Count, page.SelectedCount, page.DeleteText));
+
+        page.View = FolderView.Map;
+        list.SelectedIndex = 0;
+        Assert.Equal((FileTree.Root, null), (_shell.Scan.Folder, _shell.Scan.Selected));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(FolderView.Map)]
+    [InlineData(FolderView.Ring)]
+    public async Task Button_to_the_folder_above_hands_the_focus_to_the_new_mark(FolderView view)
+    {
+        var page = await ScanAsync();
+        var videos = page.Rows[0].Index;
+        page.LookAt(videos);
+        page.View = view;
+        using var screen = new Screen(new MainView(_shell), 360, 700);
+        await ChartAsync<EntryChart>(screen);
+        screen.Window.GetVisualDescendants().OfType<Button>().Single(button => button is { Name: "Up" }).Focus();
+        screen.Window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        await ChartAsync<EntryChart>(screen);
+        Assert.Equal(videos, Assert.IsAssignableFrom<ChartItem>(screen.Window.FocusManager!.GetFocusedElement()).Index);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(360)]
+    [InlineData(1280)]
+    public async Task Size_of_the_mark_is_visible_next_to_any_name(int width)
+    {
+        var tree = new FileTree(@"S:\");
+        tree.AddChildren(FileTree.Root, [new(string.Concat(Enumerable.Repeat("Sample name ", 21)) + ".mp4", 5 << 20, 5 << 20, 1, EntryFlags.None), new("b.txt", 1 << 20, 1 << 20, 1, EntryFlags.None)]);
+        tree.Complete();
+        _shell.Use(SamplePlatform.Scan(tree));
+        var page = (FoldersPage)_shell.Tabs[2].Page;
+        page.View = FolderView.Map;
+        page.LookAt(FileTree.Root, 1);
+        _shell.Show(page);
+        using var screen = new Screen(new MainView(_shell), width, 700);
+        await ChartAsync<TreemapView>(screen);
+        screen.Capture($"folders-map-{width}-long");
+        var size = screen.Window.GetVisualDescendants().OfType<TextBlock>().Single(text => text is { Name: "MarkedSize" });
+        Assert.Equal("5.0 MB", size.Text);
+        var right = size.TranslatePoint(new Point(size.Bounds.Width, 0), screen.Window)!.Value.X;
+        Assert.True(size.Bounds.Width >= size.DesiredSize.Width && size.Bounds.Width > 30 && right <= width - 16, $"The size ends at {right}.");
+    }
+
+    [AvaloniaFact]
     public async Task Back_leaves_one_folder_of_a_picture_after_the_other()
     {
         var page = await ScanAsync();
@@ -367,11 +444,13 @@ public sealed class FoldersTests : IDisposable
     [InlineData(FolderView.Ring, 360, true)]
     [InlineData(FolderView.Ring, 1280, false)]
     [InlineData(FolderView.Ring, 1280, true)]
+    [InlineData(FolderView.Map, 760, false)]
+    [InlineData(FolderView.Ring, 760, false)]
     public async Task Pictures_fit_on_every_screen(FolderView view, int width, bool dark)
     {
         var page = await ScanAsync();
         page.View = view;
-        using var screen = new Screen(new MainView(_shell), width, width == 360 ? 700 : 820, dark);
+        using var screen = new Screen(new MainView(_shell), width, width switch { 360 => 700, 760 => 360, _ => 820 }, dark);
         await Check("");
         page.LookAt(page.Rows[0].Index);
         page.View = FolderView.List;
@@ -383,9 +462,16 @@ public sealed class FoldersTests : IDisposable
         page.View = FolderView.List;
         page.View = view;
         await Check("-inside");
-        Assert.StartsWith("Marked: Videos part 1, ", page.MarkedText);
-        Assert.Contains(screen.Window.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible && text.Text == page.MarkedText);
+        Assert.Equal(("Marked: Videos part 1", page.Scan.SizeText(page.Marked!.Value)), (page.MarkedText, page.MarkedSize));
+        Assert.All([page.MarkedText, page.MarkedSize], shown => Assert.Contains(screen.Window.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible && text.Text == shown));
         Assert.Equal(("Delete 1 item", "Delete 1"), (page.DeleteText, page.ShortDeleteText));
+        // an edge says that there is more below, and goes away at the end
+        var picture = screen.Window.GetVisualDescendants().OfType<ScrollViewer>().Single(scroll => scroll.Name == "Picture");
+        var more = screen.Window.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "More");
+        Assert.Equal(width != 1280, more.IsVisible);
+        picture.ScrollToEnd();
+        await Check("-end");
+        Assert.False(more.IsVisible);
 
         async Task Check(string place)
         {

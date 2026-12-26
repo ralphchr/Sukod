@@ -656,7 +656,7 @@ public sealed class DeleteFlowTests : IDisposable
 
         async Task Asks(string name)
         {
-            Assert.Equal((true, $"Marked: {name}, {page.Scan.SizeText(page.Marked!.Value)}"), (delete.IsEffectivelyEnabled, page.MarkedText));
+            Assert.Equal((true, $"Marked: {name}"), (delete.IsEffectivelyEnabled, page.MarkedText));
             Chart().Focus();
             Press(Key.Delete);
             var question = await QuestionAsync();
@@ -665,6 +665,35 @@ public sealed class DeleteFlowTests : IDisposable
             await Wait.UntilAsync(() => _shell.IsFree);
             screen.Settle();
         }
+    }
+
+    [AvaloniaFact]
+    public async Task Delete_is_reached_from_the_map_with_the_tab_key()
+    {
+        var page = await ScanAsync();
+        _shell.Show(page);
+        page.View = FolderView.Map;
+        using var screen = new Screen(new MainView(_shell), 360, 700);
+        for (var round = 0; round < 3; round++)
+        {
+            screen.Settle();
+            await screen.Window.GetVisualDescendants().OfType<EntryChart>().Single().Ready;
+        }
+
+        screen.Settle();
+        var photos = Row(page, "Photos").Index;
+        screen.Window.GetVisualDescendants().OfType<ChartItem>().Single(item => !item.IsGroup && item.Index == photos).Focus();
+        for (var i = 0; i < 20 && Focused() is not Button { Name: "Delete" }; i++)
+            screen.Window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+        Assert.Equal("Delete", Assert.IsType<Button>(Focused()).Name);
+        Assert.Equal(photos, page.Marked);
+        screen.Window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        var question = await QuestionAsync();
+        Assert.StartsWith("Photos, ", question.Text);
+        question.No();
+        await Wait.UntilAsync(() => _shell.IsFree);
+
+        object? Focused() => screen.Window.FocusManager!.GetFocusedElement();
     }
 
     [AvaloniaFact]
@@ -697,7 +726,7 @@ public sealed class DeleteFlowTests : IDisposable
         page.View = FolderView.Map;
         await Ready();
         chart = screen.Window.GetVisualDescendants().OfType<EntryChart>().Single();
-        var text = $"Marked: {page.Tree.Name(small)}, {page.Scan.SizeText(small)}";
+        var text = $"Marked: {page.Tree.Name(small)}";
         Assert.Equal((small, text), (page.Marked, page.MarkedText));
 
         // the picture's own line is about the pointer now, and the page still names the mark

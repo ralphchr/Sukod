@@ -50,11 +50,25 @@
           </Button>
           <StackPanel Grid.Column="1" VerticalAlignment="Center">
             <TextBlock Classes="strong" Text="{Binding Place}" TextTrimming="PathSegmentEllipsis" />
-            <TextBlock Classes="soft small cut" Text="{Binding MarkedText}" IsVisible="{Binding MarkedText.Length}" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" HorizontalAlignment="Left" IsVisible="{Binding MarkedText.Length}">
+              <TextBlock Classes="soft small cut name" Text="{Binding MarkedText}" />
+              <TextBlock Name="MarkedSize" Grid.Column="1" Classes="small" Text="{Binding MarkedSize}" VerticalAlignment="Bottom" />
+            </Grid>
           </StackPanel>
         </Grid>
         <!-- a small phone has too little height for either picture -->
-        <ScrollViewer Name="Picture" />
+        <Panel>
+          <ScrollViewer Name="Picture" />
+          <!-- the picture fades out while there is more of it below -->
+          <Border Name="More" Height="40" VerticalAlignment="Bottom" Background="{DynamicResource Card}" IsHitTestVisible="False" IsVisible="False">
+            <Border.OpacityMask>
+              <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                <GradientStop Offset="0" Color="Transparent" />
+                <GradientStop Offset="1" Color="Black" />
+              </LinearGradientBrush>
+            </Border.OpacityMask>
+          </Border>
+        </Panel>
       </DockPanel>
       <DockPanel IsVisible="{Binding IsList}">
         <Grid DockPanel.Dock="Top" Classes="big-screen" ColumnDefinitions="*,Auto,Auto,Auto,Auto" Margin="12,4,12,8">

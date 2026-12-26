@@ -73,6 +73,7 @@ public sealed class FoldersPage : Page
             if (!Set(ref _marked, value))
                 return;
             Changed(nameof(MarkedText));
+            Changed(nameof(MarkedSize));
             SelectionChanged();
         }
     }
@@ -81,7 +82,10 @@ public sealed class FoldersPage : Page
     /// Always says what the button would delete, because the picture's own line can be about the entry under the pointer
     /// or scrolled away.
     /// </summary>
-    public string MarkedText => _marked is { } index ? $"Marked: {Tree.Name(index)}, {_scan.SizeText(index)}" : "";
+    public string MarkedText => _marked is { } index ? $"Marked: {Tree.Name(index)}" : "";
+
+    /// <summary>On its own, so that no long name can push it off the screen.</summary>
+    public string MarkedSize => _marked is { } index ? _scan.SizeText(index) : "";
 
     public bool CanGoUp => _scan.Folder != FileTree.Root;
 

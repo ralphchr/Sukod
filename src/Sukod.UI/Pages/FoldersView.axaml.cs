@@ -26,7 +26,12 @@ public partial class FoldersView : UserControl
                 _ = row.Toggle();
         };
         Delete.Click += (_, _) => DeleteSelected();
-        Up.Click += (_, _) => Page.Back();
+        Up.Click += (_, _) =>
+        {
+            Page.Back();
+            // at the top the button is off, and the new mark is only read out with the focus
+            _chart?.Focus();
+        };
         Picture.KeyDown += (_, e) =>
         {
             if (e is not { Key: Key.Delete, KeyModifiers: KeyModifiers.None } || !Page.CanDelete)
@@ -35,6 +40,7 @@ public partial class FoldersView : UserControl
             e.Handled = true;
         };
         Picture.SizeChanged += (_, e) => SizeMap(e.NewSize.Height);
+        Picture.ScrollChanged += (_, _) => More.IsVisible = Picture.Offset.Y + Picture.Viewport.Height < Picture.Extent.Height - 1;
     }
 
     private FoldersPage Page => (FoldersPage)DataContext!;
@@ -83,6 +89,8 @@ public partial class FoldersView : UserControl
         page.Marked = null;
         if (chart is null)
             return;
+        // or old marks, maybe out of sight, would still be there when the list comes back
+        List.Selection.Clear();
         var scan = page.Scan;
         chart.Tree = scan.Tree;
         chart.IsIncomplete = scan.IsIncomplete;
@@ -110,7 +118,8 @@ public partial class FoldersView : UserControl
         if (DataContext is not FoldersPage page)
             return;
         page.SelectedCount = List.Selection.Count;
-        if (List.SelectedItem is TreeRow row)
+        // behind a picture the list still loses rows, but the place belongs to the picture
+        if (page.IsList && List.SelectedItem is TreeRow row)
             page.LookAt(row);
     }
 

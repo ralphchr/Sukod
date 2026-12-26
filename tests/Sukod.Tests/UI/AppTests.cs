@@ -27,6 +27,7 @@ public class AppTests
         window.Show();
         Assert.True(window.IsVisible);
         Assert.IsType<MainView>(window.Content);
+        Assert.NotNull(window.Icon);
     }
 
     [AvaloniaTheory]

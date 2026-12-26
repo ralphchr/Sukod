@@ -19,7 +19,7 @@
       <StackPanel Name="Heading">
         <TextBlock Classes="heading" Text="{Binding Title}" />
         <TextBlock Classes="soft wrap" Text="{Binding Summary}" IsVisible="{Binding Summary.Length}" />
-        <TextBlock Classes="soft small wrap" Text="Android gives only these totals. Without root it keeps the private files of apps closed, so a scan can't find them." />
+        <TextBlock Classes="soft small wrap" Text="These totals come from Android. Without root it keeps the private files of apps closed, so a scan can't find them." />
       </StackPanel>
     </DockPanel>
 
@@ -39,7 +39,7 @@
     </Border>
 
     <Border Classes="card" Padding="12" IsVisible="{Binding HasRows}">
-      <ListBox ItemsSource="{Binding Rows}" AutomationProperties.Name="Apps">
+      <ListBox Classes="rows" ItemsSource="{Binding Rows}" AutomationProperties.Name="Apps">
         <ListBox.ItemTemplate>
           <DataTemplate DataType="p:AppRow">
             <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" Margin="0,8">
@@ -52,6 +52,5 @@
         </ListBox.ItemTemplate>
       </ListBox>
     </Border>
-    <Panel />
   </DockPanel>
 </UserControl>
