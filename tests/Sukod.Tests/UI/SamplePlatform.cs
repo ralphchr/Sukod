@@ -83,7 +83,7 @@ public sealed class SamplePlatform : IPlatform, IDisposable
 
     public Task<AccessRequestResult> RequestAppUsageAsync() => throw new NotSupportedException();
 
-    public Task<IReadOnlyList<AppUsage>> GetAppUsageAsync(CancellationToken cancel) => throw new NotSupportedException();
+    public Task<AppUsageList> GetAppUsageAsync(CancellationToken cancel) => throw new NotSupportedException();
 
     /// <summary>A finished scan of a tree that a test made itself.</summary>
     public static OpenScan Scan(FileTree tree) => new(new ScanResult
