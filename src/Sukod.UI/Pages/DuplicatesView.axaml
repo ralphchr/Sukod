@@ -55,7 +55,7 @@
               <c:TickMeter Height="56" Margin="0,24,0,12" Value="{Binding ProgressShare}" />
               <TextBlock Classes="soft" Text="{Binding ProgressText}" />
             </StackPanel>
-            <WrapPanel ItemSpacing="8" LineSpacing="8" IsVisible="{Binding !IsSearching}">
+            <WrapPanel Classes="actions" ItemSpacing="8" LineSpacing="8" IsVisible="{Binding !IsSearching}">
               <Panel Classes="waits" IsVisible="{Binding CanSearch}">
                 <Button Classes="light" Content="{Binding SearchText}" Command="{Binding SearchAsync}" />
               </Panel>
