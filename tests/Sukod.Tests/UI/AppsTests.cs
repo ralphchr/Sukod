@@ -101,6 +101,25 @@ public sealed class AppsTests : IDisposable
         Assert.Equal((true, false), (page.NeedsAccess, page.HasRows));
     }
 
+    [AvaloniaFact]
+    public async Task List_that_arrives_after_access_was_turned_off_is_not_shown()
+    {
+        using var gate = new ManualResetEventSlim();
+        _platform.AppUsageState = AccessState.Granted;
+        _platform.Apps = () =>
+        {
+            gate.Wait(TimeSpan.FromSeconds(20));
+            return Sample();
+        };
+        var page = await OpenAsync();
+        var reading = page.Loaded;
+        _platform.AppUsageState = AccessState.NeedsApproval;
+        await _shell.ResumedAsync();
+        gate.Set();
+        await reading;
+        Assert.Equal((true, false, false, ""), (page.NeedsAccess, page.HasRows, page.HasMissing, page.Summary));
+    }
+
     [AvaloniaTheory]
     [InlineData(360, 640, false)]
     [InlineData(360, 640, true)]
