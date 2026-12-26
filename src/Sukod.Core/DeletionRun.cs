@@ -15,7 +15,6 @@ internal sealed class DeletionRun(
     private readonly Dictionary<int, ContentHash> _keptHashes = [];
     // for every duplicate in the current item, the copy that has to stay
     private readonly Dictionary<int, int> _keptCopies = [];
-    private readonly Dictionary<int, UInt128> _folderIds = [];
     private readonly List<int> _gone = [];
     private readonly List<ScanIssue> _failed = [];
     private Dictionary<(long, long, DateTime?), LinkedFile>? _linkedFiles;
@@ -150,8 +149,6 @@ internal sealed class DeletionRun(
         if ((tree.Flags(index) & Kind) != (now.Flags & Kind)
             || (!tree.IsFolder(index) && (tree.Size(index) != now.Size || modified != now.Modified)))
             throw new IOException($"{tree.FullPath(index)} changed since the scan.");
-        if (IsRealFolder(index))
-            _folderIds[index] = now.FileId;
         return new NewEntry(tree.Name(index), tree.Size(index), tree.Allocated(index), modified, tree.Flags(index), now.FileId);
     }
 
@@ -286,8 +283,9 @@ internal sealed class DeletionRun(
                 continue;
             try
             {
-                // its size is 0 on disk, whatever the scan added up
-                DeleteForGood(folder, new NewEntry(tree.Name(folder), 0, 0, 0, tree.Flags(folder), _folderIds[folder]));
+                // Its size is 0 on disk, whatever the scan added up. No file id, because FAT and exFAT number a folder
+                // anew once it leaves memory, and only an empty folder can be deleted here anyway.
+                DeleteForGood(folder, new NewEntry(tree.Name(folder), 0, 0, 0, tree.Flags(folder)));
             }
             catch (Exception ex) when (!IsCancel(ex))
             {
