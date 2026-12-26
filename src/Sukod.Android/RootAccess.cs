@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using Android.Content;
 using Android.OS;
 using IO.Github.Ralphchr.Sukod;
 using Sukod.Core;
@@ -10,7 +11,7 @@ using Process = System.Diagnostics.Process;
 namespace Sukod.Droid;
 
 /// <summary>Starts the listing program as root, with the su command that the phone's root app provides.</summary>
-internal sealed class RootAccess
+internal sealed class RootAccess(Context context)
 {
     /// <summary>
     /// Runs in the view of the system's first process. The su command can also start in the app's own view, in which
@@ -18,7 +19,7 @@ internal sealed class RootAccess
     /// </summary>
     private static readonly string Command =
         $"p='{ListerService.Program.Replace("'", @"'\''")}'\n"
-        + "nsenter -t 1 -m true 2>/dev/null && exec nsenter -t 1 -m /system/bin/sh -c \"$p\"\n"
+        + "nsenter -t 1 -m true 2>/dev/null && exec nsenter -t 1 -m -- /system/bin/sh -c \"$p\"\n"
         + "exec /system/bin/sh -c \"$p\"";
 
     // set once root has answered
@@ -41,19 +42,23 @@ internal sealed class RootAccess
             _ => "This phone doesn't seem to be rooted. If it is, allow Sukod in your root app first.",
         });
 
-    public Task<AccessRequestResult> RequestAsync() => Task.Run(() =>
+    public async Task<AccessRequestResult> RequestAsync()
     {
         try
         {
-            using var session = Open();
-            _mounts = new MountTable(session.ReadMounts());
+            using var session = await Task.Run(Open);
+            var mounts = Task.Run(session.ReadMounts);
+            await ReturnToApp.OrAsync(context, mounts);
+            if (!mounts.IsCompleted)
+                return AccessRequestResult.Declined;
+            _mounts = new MountTable(await mounts);
             return AccessRequestResult.Granted;
         }
         catch (IOException)
         {
             return AccessRequestResult.Declined;
         }
-    });
+    }
 
     public ShellSession Open()
     {

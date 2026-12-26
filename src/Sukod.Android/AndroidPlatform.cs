@@ -16,7 +16,7 @@ public sealed class AndroidPlatform(Context context) : IPlatform
     private const string WholeDevice = "/";
 
     private readonly ShizukuAccess _shizuku = new(context);
-    private readonly RootAccess _root = new();
+    private readonly RootAccess _root = new(context);
 
     public string? StartupScanPath => null;
 

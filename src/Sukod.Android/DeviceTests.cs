@@ -44,6 +44,10 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
             {
                 results.PutString("stopped", A_scan_survives_the_end_of_Shizuku(platform));
             }
+            else if (_mode is "root")
+            {
+                results.PutString("root", Root_shows_the_whole_device_once(platform));
+            }
             else if (_refused)
             {
                 Refused_permissions_are_explained(platform, _folder);
@@ -249,6 +253,46 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
         Check(!scan.IsComplete && scan.Issues.Count > 0, $"looks complete: {Totals(scan)}");
         Check(!platform.CreateLister(AccessMode.Standard).ReportsSizeOnDisk || List("/storage/emulated/0").Count > 0, "the app stopped working");
         return $"{Totals(scan)} state={platform.GetAccessModes()[1].State} first={scan.Issues[0].Reason}: {scan.Issues[0].Detail}";
+    }
+
+    /// <summary>Needs a su command, which the emulator only has when the "su" argument names one.</summary>
+    private static string Root_shows_the_whole_device_once(AndroidPlatform platform)
+    {
+        var before = platform.GetAccessModes()[2];
+        Check(before.State == AccessState.NeedsApproval && !platform.GetLocations(AccessMode.Root).Any(place => place.Path == "/"), $"before: {before}");
+        var answer = platform.RequestAccessAsync(AccessMode.Root, null).Result;
+        Check(answer == AccessRequestResult.Granted && platform.GetLocations(AccessMode.Root).Any(place => place.Path == "/"), $"root answered {answer}");
+
+        var name = $"once-{Guid.NewGuid():N}";
+        var file = $"/storage/emulated/0/SukodDeviceTest/{name}";
+        File.WriteAllBytes(file, new byte[5000]);
+        try
+        {
+            var scan = Scan(platform, AccessMode.Root, "/");
+            var tree = scan.Tree;
+            var all = Enumerable.Range(1, tree.Count - 1).ToList();
+            var found = all.Where(index => tree.Name(index).ToString() == name).Select(tree.FullPath).ToList();
+            Check(found.Count == 1, $"the new file was found {found.Count} times: {string.Join(", ", found)}");
+            Check(all.All(index => tree.Has(index, EntryFlags.ViewOnly)), "something can be deleted");
+            Check(Fails<UnauthorizedAccessException>(() => platform.CreateLister(AccessMode.Root).OpenRead(found[0])), "a file was opened");
+
+            using var cancel = new CancellationTokenSource();
+            var lister = new Slow(platform.CreateLister(AccessMode.Root), 200, cancel.Cancel);
+            var stopped = Scanner.ScanAsync(new ScanRequest("/", AccessMode.Root, lister), null, cancel.Token).Result;
+            var delay = Stopwatch.GetElapsedTime(lister.At).TotalMilliseconds;
+            Check(stopped.Cancelled && !stopped.IsComplete && stopped.Tree.Count < tree.Count, "the scan didn't stop");
+
+            File.WriteAllLines(
+                Application.Context.FilesDir!.Path + "/issues", scan.Issues.Select(issue => $"{issue.Reason}|{issue.Path}|{issue.Detail}"), System.Text.Encoding.UTF8);
+            File.WriteAllLines(
+                Application.Context.FilesDir!.Path + "/tops",
+                all.Where(index => tree.Parent(index) == 0).Select(index => $"{tree.FullPath(index)} {tree.Allocated(index)}"), System.Text.Encoding.UTF8);
+            return $"{Totals(scan)} usage={platform.GetUsage("/")} at={found[0].Replace(name, "")} cancel: entries={stopped.Tree.Count} ms={delay:0}";
+        }
+        finally
+        {
+            File.Delete(file);
+        }
     }
 
     /// <summary>Calls back after some folders.</summary>
