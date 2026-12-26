@@ -274,6 +274,9 @@ public sealed class CompareTests : IDisposable
 
     private async Task SaveAsync(FileTree tree, DateTimeOffset at, AccessMode mode = AccessMode.Full, bool cancelled = false, DriveUsage? usage = null)
     {
+        // two files saved within one tick of the clock have no newest one
+        foreach (var earlier in Directory.GetFiles(_platform.DataFolder, "*" + SavedScans.Extension, SearchOption.AllDirectories))
+            System.IO.File.SetLastWriteTimeUtc(earlier, DateTime.UtcNow.AddHours(-1));
         await _shell.SavedScans.SaveAsync(SamplePlatform.Scan(tree, at, mode, cancelled, usage), CancellationToken.None);
         await _shell.Start.RefreshAsync();
     }
