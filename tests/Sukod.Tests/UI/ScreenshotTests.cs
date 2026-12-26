@@ -16,7 +16,7 @@ public class ScreenshotTests
     [InlineData("desktop", 1280, 820, true)]
     [InlineData("phone", 412, 915, false)]
     [InlineData("phone", 412, 915, true)]
-    [InlineData("sideways", 760, 360, false)]
+    [InlineData("sideways", 640, 360, false)]
     public async Task All_screens_can_be_drawn(string device, int width, int height, bool dark)
     {
         var suffix = $"-{device}{(dark ? "-dark" : "")}";

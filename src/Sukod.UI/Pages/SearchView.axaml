@@ -9,6 +9,7 @@
     <Style Selector="ScrollViewer#Ask"><Setter Property="DockPanel.Dock" Value="Top" /><Setter Property="Margin" Value="-4" /></Style>
     <!-- beside the results, because there is no room above them -->
     <Style Selector=".low ScrollViewer#Ask"><Setter Property="DockPanel.Dock" Value="Left" /><Setter Property="Width" Value="312" /><Setter Property="Margin" Value="-4,-4,12,-4" /></Style>
+    <Style Selector=".low.narrow ScrollViewer#Ask"><Setter Property="Width" Value="236" /></Style>
   </UserControl.Styles>
   <DockPanel Classes="body">
     <ScrollViewer Name="Ask">
