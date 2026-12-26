@@ -17,13 +17,19 @@
 
     <!-- rows that several pages show -->
     <DataTemplate DataType="p:ShareRow">
-      <Grid ColumnDefinitions="*,Auto,52" RowDefinitions="Auto,Auto" RowSpacing="6">
-        <TextBlock Classes="cut" Margin="0,0,8,0">
-          <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  " /><Run Classes="soft" FontSize="13" Text="{Binding Details, Mode=OneWay}" />
-        </TextBlock>
-        <TextBlock Grid.Column="1" Classes="strong" Text="{Binding SizeText}" />
+      <Grid ColumnDefinitions="*,Auto,52" RowDefinitions="Auto,Auto,Auto">
+        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,8,0">
+          <TextBlock Text="{Binding Name}" />
+          <TextBlock Classes="big-screen soft small" Text="{Binding Details}" VerticalAlignment="Center" />
+        </StackPanel>
+        <TextBlock Grid.Column="1" Classes="big-screen strong" Text="{Binding SizeText}" />
+        <TextBlock Grid.Column="1" Classes="small-screen strong" Text="{Binding Number}" HorizontalAlignment="Right" />
         <TextBlock Grid.Column="2" Classes="soft" Text="{Binding ShareText}" TextAlignment="Right" />
-        <c:TickMeter Grid.Row="1" Grid.ColumnSpan="3" Height="10" Value="{Binding Share}" />
+        <TextBlock Grid.Row="1" Classes="small-screen soft small" Text="{Binding Details}" />
+        <Panel Grid.Row="1" Grid.Column="1" Classes="small-screen" HorizontalAlignment="Right">
+          <TextBlock Classes="soft small" Text="at least" IsVisible="{Binding IsIncomplete}" />
+        </Panel>
+        <c:TickMeter Grid.Row="2" Grid.ColumnSpan="3" Height="10" Margin="0,6,0,0" Value="{Binding Share}" />
       </Grid>
     </DataTemplate>
     <DataTemplate DataType="p:Badge">

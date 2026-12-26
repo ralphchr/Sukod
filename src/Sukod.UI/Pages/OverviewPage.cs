@@ -13,6 +13,9 @@ public sealed record ShareRow(string Name, string Details, long Size, double Sha
 
     public string SizeText => Texts.Size(Size, IsIncomplete);
 
+    /// <summary>For narrow screens, where "at least" is on the next line.</summary>
+    public string Number => ByteSize.Format(Size);
+
     /// <summary>What a screen reader says.</summary>
     public string Label => $"{Name}, {Details}, {SizeText}, {ShareText}";
 }
@@ -156,8 +159,11 @@ public sealed class OverviewPage : Page
 
         _hiddenSize = Total - plain.Sum(row => row.Size);
         _hiddenFiles = tree.FileCount(FileTree.Root) - plain.Sum(row => row.Files);
-        Attributes = attributes.Where(row => row.Files > 0).Select(row => Row(row.Label, Texts.Items(row.Files), row.Size)).ToList();
-        Types = types.Select(row => Row(row.Label, Texts.Files(row.Files), row.Size)).ToList();
+        // what couldn't be read can belong to any of these
+        var isIncomplete = _scan.IsIncomplete(FileTree.Root);
+        Attributes = attributes.Where(row => row.Files > 0)
+            .Select(row => Row(row.Label, Texts.Items(row.Files), row.Size) with { IsIncomplete = isIncomplete }).ToList();
+        Types = types.Select(row => Row(row.Label, Texts.Files(row.Files), row.Size) with { IsIncomplete = isIncomplete }).ToList();
         LargestFolders = folders.Select(index => Row(tree.Name(index), Texts.Files(tree.FileCount(index)), tree.Size(index)) with { IsIncomplete = _scan.IsIncomplete(index) }).ToList();
         _isLoaded = true;
         Changed("");

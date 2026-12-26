@@ -160,5 +160,11 @@ public class ScreenshotTests
         Assert.Equal((cancel, true), (shell.IsCancelled, shell.IsLimited));
         screen.Capture($"header-{width}{(cancel ? "-cancelled" : "")}");
         screen.CheckFits("bar", "actions");
+        foreach (var tab in shell.Tabs.Skip(1).ToArray())
+        {
+            shell.Show(tab.Page);
+            screen.Capture($"header-{width}{(cancel ? "-cancelled" : "")}-{tab.Name.ToLowerInvariant()}");
+            screen.CheckFits("bar", "actions");
+        }
     }
 }

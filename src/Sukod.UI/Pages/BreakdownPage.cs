@@ -17,7 +17,8 @@ public sealed class BreakdownPage : Page
 
     private readonly OpenScan _scan;
     private BreakdownView _view;
-    private (BreakdownView View, int Folder)? _shown;
+    private int _folder;
+    private bool _isStale = true;
     private int _loads;
 
     public BreakdownPage(Shell shell, OpenScan scan) : base(shell)
@@ -27,7 +28,7 @@ public sealed class BreakdownPage : Page
         Files = new FileList(shell, scan);
         scan.Changed += () =>
         {
-            _shown = null;
+            _isStale = true;
             // hidden pages catch up when they are opened
             if (Shell.Page == this)
                 Shown();
@@ -51,14 +52,15 @@ public sealed class BreakdownPage : Page
             // a list clears its selection while it is taken off the screen
             if (value is null || !Set(ref _view, value))
                 return;
-            Changed(nameof(ShowsFiles));
-            Changed(nameof(ShowsGroups));
-            Shown();
+            Load(clear: true);
         }
     }
 
     /// <summary>Completes when the numbers of the current view are ready.</summary>
     public Task Loaded { get; private set; } = Task.CompletedTask;
+
+    /// <summary>False while the numbers are added up. Nothing of the view or folder before is shown then.</summary>
+    public bool IsLoaded { get; private set; }
 
     public bool ShowsFiles => _view.Rows is null;
 
@@ -68,14 +70,16 @@ public sealed class BreakdownPage : Page
 
     public FileList Files { get; }
 
-    public override string Title => _scan.Folder == FileTree.Root ? _scan.Name : _scan.Tree.Name(_scan.Folder);
+    public override string Title => _folder == FileTree.Root ? _scan.Name : _scan.Tree.Name(_folder);
 
-    public string Path => _scan.Tree.FullPath(_scan.Folder);
+    public string Path => _scan.Tree.FullPath(_folder);
 
-    public string Summary =>
-        $"{(_scan.IsIncomplete(_scan.Folder) ? "At least " : "")}{ByteSize.Format(Total)} in {Texts.Files(_scan.Tree.FileCount(_scan.Folder))}";
+    /// <summary>What couldn't be read can belong to any group, so then none of the numbers is exact.</summary>
+    public bool IsIncomplete => _scan.IsIncomplete(_folder);
 
-    public bool IsInsideFolder => _scan.Folder != FileTree.Root;
+    public string Summary => $"{(IsIncomplete ? "At least " : "")}{ByteSize.Format(Total)} in {Texts.Files(_scan.Tree.FileCount(_folder))}";
+
+    public bool IsInsideFolder => _folder != FileTree.Root;
 
     public string? HighlightName { get; private set; }
 
@@ -85,20 +89,35 @@ public sealed class BreakdownPage : Page
 
     public string HighlightText { get; private set; } = "";
 
-    private long Total => _scan.Tree.Size(_scan.Folder);
+    private long Total => _scan.Tree.Size(_folder);
 
     public override void Shown()
     {
-        if (_shown == (_view, _scan.Folder))
+        var isOther = _folder != _scan.Folder;
+        if (!isOther && !_isStale)
             return;
-        _shown = (_view, _scan.Folder);
-        Loaded = LoadAsync(_view, _scan.Folder);
+        _folder = _scan.Folder;
+        Load(clear: isOther);
     }
 
     public void ShowEverything()
     {
         _scan.LookAt(FileTree.Root);
         Shown();
+    }
+
+    private void Load(bool clear)
+    {
+        _isStale = false;
+        if (clear)
+        {
+            IsLoaded = false;
+            Rows = [];
+            Files.Rows = [];
+        }
+
+        Changed("");
+        Loaded = LoadAsync(_view, _folder);
     }
 
     private async Task LoadAsync(BreakdownView view, int folder)
@@ -112,13 +131,14 @@ public sealed class BreakdownPage : Page
         if (load != _loads)
             return;
 
-        Rows = rows.Select(row => new ShareRow(row.Label, Texts.Files(row.Files), row.Size, Texts.Share(row.Size, total))).ToList();
+        Rows = rows.Select(row =>
+            new ShareRow(row.Label, Texts.Files(row.Files), row.Size, Texts.Share(row.Size, total)) { IsIncomplete = IsIncomplete }).ToList();
         Files.Rows = Files.RowsFor(files);
         var highlight = view.Highlight?.Invoke(rows);
         HighlightName = view.Rows is null ? $"{Texts.Files(files.Length)}" : highlight?.Label;
         HighlightSize = view.Rows is null ? files.Sum(tree.Size) : highlight?.Size ?? 0;
-        HighlightText = view.Rows is null ? $"{Texts.Percent(HighlightShare)} of everything here"
-            : $"{Texts.Files(highlight?.Files ?? 0)}, {Texts.Percent(HighlightShare)} of everything here";
+        HighlightText = (view.Rows is null ? "" : $"{Texts.Files(highlight?.Files ?? 0)}, ") + $"{Texts.Percent(HighlightShare)} of what was found here";
+        IsLoaded = true;
         Changed("");
     }
 }

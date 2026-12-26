@@ -11,7 +11,12 @@ public partial class FileListView : UserControl
         InitializeComponent();
         List.SelectionChanged += (_, _) => CountSelected();
         List.AddHandler(KeyDownEvent, KeyPressed, RoutingStrategies.Tunnel);
-        List.DoubleTapped += (_, _) => ShowSelected();
+        List.DoubleTapped += (_, e) =>
+        {
+            // the scroll bar is part of the list too
+            if (e.Source is Control { DataContext: FileRow })
+                ShowSelected();
+        };
         Show.Click += (_, _) => ShowSelected();
         Delete.Click += (_, _) => DeleteSelected();
     }
@@ -32,6 +37,8 @@ public partial class FileListView : UserControl
 
     private void KeyPressed(object? sender, KeyEventArgs e)
     {
+        if (e.KeyModifiers != KeyModifiers.None)
+            return;
         if (e.Key is Key.Enter)
             ShowSelected();
         else if (e.Key is Key.Delete)
