@@ -136,17 +136,25 @@ public class ScanComparisonTests
     }
 
     [Fact]
-    public async Task Unknown_folders_show_up_wherever_they_are()
+    public async Task Unknown_folders_and_files_show_up_wherever_they_are()
     {
-        var older = await Tree(disk => disk.File(@"old\deep\file"));
-        var newer = await Tree(disk => disk.File(@"new\deep\file"));
+        var older = await Tree(disk =>
+        {
+            disk.File(@"old\deep\file");
+            disk.File(@"old\denied", "", modified: 0);
+        });
+        var newer = await Tree(disk =>
+        {
+            disk.File(@"new\deep\file");
+            disk.File(@"new\denied", "", modified: 0);
+        });
         older.AddFlags(FakeDisk.Find(older, @"old\deep"), EntryFlags.Unreadable);
         newer.AddFlags(FakeDisk.Find(newer, @"new\deep"), EntryFlags.Unreadable);
-        Assert.Equal([@"new\deep", @"old\deep"], Compare(older, newer).NotCompared);
+        Assert.Equal([@"new\deep", @"new\denied", @"old\deep", @"old\denied"], Compare(older, newer).NotCompared);
 
         newer.AddFlags(FileTree.Root, EntryFlags.Unreadable);
         var result = Compare(older, newer);
-        Assert.Equal(["", @"new\deep", @"old\deep"], result.NotCompared);
+        Assert.Equal(["", @"new\deep", @"new\denied", @"old\deep", @"old\denied"], result.NotCompared);
         Assert.Empty(result.Changes);
     }
 
