@@ -24,7 +24,7 @@ public class TreemapTests
         Treemap.LayOut(Content(tree, filter, isIncomplete), FileTree.Root, width, height, Smallest, TestContext.Current.CancellationToken);
 
     private static FolderContent Content(FileTree tree, EntryFilter? filter = null, Func<int, bool>? isIncomplete = null) =>
-        new(tree, filter ?? EntryFilter.Everything, isIncomplete ?? (_ => false));
+        new(tree, filter ?? EntryFilter.Everything, isIncomplete ?? (_ => false), TestContext.Current.CancellationToken);
 
     private static bool IsInside(TreemapTile inner, TreemapTile outer) =>
         inner.X >= outer.X - 1e-6 && inner.Y >= outer.Y - 1e-6
@@ -37,7 +37,7 @@ public class TreemapTests
     /// <summary>Checks a layout against the tree itself, folder by folder.</summary>
     private static void Check(FileTree tree, IReadOnlyList<TreemapTile> tiles, double width, double height, EntryFilter filter)
     {
-        var sizes = TreeQueries.FilteredSizes(tree, filter);
+        var sizes = TreeQueries.FilteredSizes(tree, filter, cancel: TestContext.Current.CancellationToken);
         var frame = new TreemapTile(FileTree.Root, 0, 0, 0, width, height, sizes[FileTree.Root], 0, null);
         var folders = tiles.Where(tile => !tile.IsGroup).Append(frame).ToDictionary(tile => tile.Index);
         foreach (var inFolder in tiles.GroupBy(tile => tile.IsGroup ? tile.Index : tree.Parent(tile.Index)))
@@ -80,7 +80,7 @@ public class TreemapTests
             {
                 foreach (var (width, height) in new[] { (1000d, 600d), (320d, 900d), (90d, 45d) })
                 {
-                    if (TreeQueries.FilteredSizes(tree, filter)[FileTree.Root] == 0)
+                    if (TreeQueries.FilteredSizes(tree, filter, cancel: TestContext.Current.CancellationToken)[FileTree.Root] == 0)
                         continue;
                     var tiles = LayOut(tree, width, height, filter);
                     Check(tree, tiles, width, height, filter);
@@ -229,6 +229,15 @@ public class TreemapTests
             for (var i = 0; i < 100; i++)
                 Treemap.LayOut(Content(tree), FileTree.Root, 1000, 600, Smallest, cancel.Token);
         });
+    }
+
+    [Fact]
+    public void Adding_up_the_sizes_for_a_filter_can_be_cancelled()
+    {
+        var tree = Flat([.. Enumerable.Range(0, 10_000).Select(i => File($"{i}.jpg", 1))]);
+
+        Assert.Throws<OperationCanceledException>(
+            () => new FolderContent(tree, new EntryFilter { MinSize = 1 }, _ => false, new CancellationToken(true)));
     }
 
     [Fact]

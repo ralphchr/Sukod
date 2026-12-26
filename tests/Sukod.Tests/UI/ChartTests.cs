@@ -1,3 +1,4 @@
+using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
@@ -586,6 +587,41 @@ public class ChartTests
         Assert.All(places, place => Assert.True(new Rect(chart.Bounds.Size).Contains(place), $"{place} is outside"));
         Assert.Equal(chart.Bounds.Width, places.Max(place => place.Right), 1);
         Assert.StartsWith("photo.jpg", Details(chart));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(typeof(TreemapView))]
+    [InlineData(typeof(PieChart))]
+    public async Task Sizes_are_only_added_up_again_when_they_can_change(Type kind)
+    {
+        var tree = SmallTree();
+        var chart = Create(kind, tree);
+        chart.Filter = new EntryFilter { MinSize = 1 };
+        using var screen = new Screen(chart, 600, 500);
+        await Show(screen, chart);
+        var field = typeof(EntryChart).GetField("_content", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        async Task<bool> IsKept(Action change)
+        {
+            var before = field.GetValue(chart);
+            change();
+            Dispatcher.UIThread.RunJobs();
+            await Show(screen, chart);
+            return ReferenceEquals(before, field.GetValue(chart));
+        }
+
+        Assert.True(await IsKept(() => screen.Window.Width = 700));
+        Assert.True(await IsKept(() => (screen.Window.Width, screen.Window.Height) = (500, 400)));
+        Assert.True(await IsKept(() => chart.Folder = Find(tree, "films")));
+        Assert.False(await IsKept(() => chart.Filter = new EntryFilter { MinSize = 150 }));
+        Assert.Equal(["a.mp4"], Items(chart).Select(item => item.Label));
+        Assert.False(await IsKept(() => chart.IsIncomplete = _ => true));
+        Assert.False(await IsKept(() =>
+        {
+            tree.Remove(Find(tree, "a.mp4"));
+            chart.Refresh();
+        }));
+        Assert.Empty(Items(chart));
+        Assert.False(await IsKept(() => chart.Tree = SmallTree()));
     }
 
     [AvaloniaTheory]

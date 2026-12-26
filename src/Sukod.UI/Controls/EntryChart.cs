@@ -35,6 +35,9 @@ public abstract class EntryChart : Panel
 
     private readonly TextBlock _details = new() { Classes = { "small", "cut", "wrap" }, MaxLines = 2 };
     private CancellationTokenSource? _cancel;
+    // kept for as long as it is right, because with a filter it takes a pass through the whole tree
+    private Task<FolderContent>? _content;
+    private CancellationTokenSource? _cancelContent;
     private ChartItem? _pointed;
     private string _summary = "";
     // the summary has more to say than the total
@@ -138,6 +141,7 @@ public abstract class EntryChart : Panel
                 GoTo(folder, isMarkGone ? null : Selected);
         }
 
+        ForgetContent();
         ShowAgain();
     }
 
@@ -197,8 +201,12 @@ public abstract class EntryChart : Panel
             SetCurrentValue(IsIncompleteProperty, null);
         }
 
-        if (change.Property == TreeProperty || change.Property == FolderProperty || change.Property == FilterProperty
-            || change.Property == IsIncompleteProperty)
+        if (change.Property == TreeProperty || change.Property == FilterProperty || change.Property == IsIncompleteProperty)
+        {
+            ForgetContent();
+            ShowAgain();
+        }
+        else if (change.Property == FolderProperty)
         {
             ShowAgain();
         }
@@ -317,6 +325,12 @@ public abstract class EntryChart : Panel
 
     private void Update() => Ready = UpdateAsync();
 
+    private void ForgetContent()
+    {
+        _cancelContent?.Cancel();
+        _content = null;
+    }
+
     /// <summary>False for what is left of an older picture, whose numbers can mean something else by now, and for deleted entries.</summary>
     private bool IsCurrent(ChartItem item) => !_isStale && Items.Contains(item) && !Tree!.Has(item.Index, EntryFlags.Removed);
 
@@ -330,9 +344,16 @@ public abstract class EntryChart : Panel
         var (folder, filter, area, isIncomplete) = (Folder, Filter, Area.Size, IsIncomplete ?? (_ => true));
         // asked here first, so that whatever the answers need is ready before another thread asks
         var isPartial = isIncomplete(folder);
+        if (_content is null)
+        {
+            var stop = _cancelContent = new CancellationTokenSource();
+            _content = Task.Run(() => new FolderContent(tree, filter, isIncomplete, stop.Token), stop.Token);
+        }
+
+        var content = _content;
         try
         {
-            var show = await Task.Run(() => Prepare(tree, new FolderContent(tree, filter, isIncomplete), folder, area, cancel.Token), cancel.Token);
+            var show = await Task.Run(async () => Prepare(tree, await content, folder, area, cancel.Token), cancel.Token);
             if (cancel.IsCancellationRequested)
                 return;
             var hadFocus = IsKeyboardFocusWithin;

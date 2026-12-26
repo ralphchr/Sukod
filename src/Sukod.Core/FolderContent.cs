@@ -2,9 +2,10 @@ namespace Sukod.Core;
 
 /// <summary>What a filter shows directly inside each folder, with sizes that add up to the folder's own size.</summary>
 /// <param name="isIncomplete">Whether the size of an entry is only the least it can be. Called on the thread that uses the content.</param>
-public sealed class FolderContent(FileTree tree, EntryFilter filter, Func<int, bool> isIncomplete)
+/// <param name="cancel">Stops adding up the sizes for the filter, which goes through the whole tree once.</param>
+public sealed class FolderContent(FileTree tree, EntryFilter filter, Func<int, bool> isIncomplete, CancellationToken cancel)
 {
-    private readonly long[]? _sizes = filter == EntryFilter.Everything ? null : TreeQueries.FilteredSizes(tree, filter);
+    private readonly long[]? _sizes = filter == EntryFilter.Everything ? null : TreeQueries.FilteredSizes(tree, filter, cancel: cancel);
     private readonly EntryMatcher _matcher = new(tree, filter);
 
     internal FileTree Tree => tree;
