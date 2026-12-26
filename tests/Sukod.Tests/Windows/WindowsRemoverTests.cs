@@ -32,6 +32,22 @@ public sealed class WindowsRemoverTests : IDisposable
     }
 
     [Fact]
+    public async Task Files_dated_before_1970_are_deleted_too()
+    {
+        foreach (var name in (string[])["by the remover", "by the engine"])
+            File.SetLastWriteTimeUtc(_folder.File(name, 5), new DateTime(1965, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        _remover.DeletePermanently(_folder["by the remover"], Listed("by the remover"));
+        Assert.Equal(["by the engine"], Names());
+
+        var (lister, platform, cancel) = (new WindowsLister(), new DeleteOnlyIn(_folder.Path), TestContext.Current.CancellationToken);
+        var tree = (await Scanner.ScanAsync(new ScanRequest(_folder.Path, AccessMode.Standard, lister), null, cancel)).Tree;
+        var report = await Deletion.ExecuteAsync(tree, Deletion.Plan(tree, [1], platform), platform, lister, allowPermanent: true, null, cancel);
+        Assert.Empty(report.Failed);
+        Assert.Empty(Names());
+    }
+
+    [Fact]
     public void Only_the_exact_name_is_deleted()
     {
         foreach (var name in (string[])["file", "file.", "file "])

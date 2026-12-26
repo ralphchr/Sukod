@@ -189,6 +189,12 @@ public static class TreeQueries
         return BiggestFirst(totals);
     }
 
+    /// <summary>
+    /// The extension with its dot, as written in the name, or nothing. Files without one are the group "No extension" in
+    /// <see cref="ByExtension"/>.
+    /// </summary>
+    public static ReadOnlySpan<char> ExtensionOf(ReadOnlySpan<char> name) => FileCategories.Extension(name);
+
     /// <summary>Extensions in lower case with their dot, biggest first.</summary>
     public static IReadOnlyList<BreakdownRow> ByExtension(FileTree tree, EntryFilter filter, int folder = FileTree.Root)
     {
@@ -196,7 +202,7 @@ public static class TreeQueries
         var lookup = totals.GetAlternateLookup<ReadOnlySpan<char>>();
         CountFiles(tree, filter, folder, index =>
         {
-            var extension = FileCategories.Extension(tree.Name(index));
+            var extension = ExtensionOf(tree.Name(index));
             if (!lookup.TryGetValue(extension, out var total))
             {
                 total = new Total(extension.IsEmpty ? "No extension" : extension.ToString().ToLowerInvariant());

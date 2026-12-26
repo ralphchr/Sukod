@@ -53,6 +53,10 @@ public class ChartTests
         return chart;
     }
 
+    /// <summary>The sizes added up for the filter, which are large and must not be kept without a reason.</summary>
+    private static object? Content(EntryChart chart) =>
+        typeof(EntryChart).GetField("_content", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(chart);
+
     private static string?[] Shown(EntryChart chart) =>
         chart.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
 
@@ -704,6 +708,7 @@ public class ChartTests
         Assert.Equal("The files couldn't be added up. Out of memory.", Details(chart));
         Assert.Equal(Details(chart), AutomationProperties.GetName(chart));
         Assert.Empty(Items(chart));
+        Assert.Null(Content(chart));
         // nothing on screen is marked any more
         Assert.Equal((null, 1), (chart.Selected, changes));
 
@@ -744,6 +749,7 @@ public class ChartTests
         gate.Set();
         await chart.Ready;
         Assert.Equal(before, Items(chart));
+        Assert.Null(Content(chart));
 
         // nothing starts while nobody can see it
         var asked = 0;
@@ -855,14 +861,13 @@ public class ChartTests
         chart.Filter = new EntryFilter { MinSize = 1 };
         using var screen = new Screen(chart, 600, 500);
         await Show(screen, chart);
-        var field = typeof(EntryChart).GetField("_content", BindingFlags.NonPublic | BindingFlags.Instance)!;
         async Task<bool> IsKept(Action change)
         {
-            var before = field.GetValue(chart);
+            var before = Content(chart);
             change();
             Dispatcher.UIThread.RunJobs();
             await Show(screen, chart);
-            return ReferenceEquals(before, field.GetValue(chart));
+            return ReferenceEquals(before, Content(chart));
         }
 
         Assert.True(await IsKept(() => screen.Window.Width = 700));
