@@ -12,4 +12,7 @@ public abstract class Page(Shell shell) : Observable
     public virtual void Shown()
     {
     }
+
+    /// <summary>Goes one step back inside the page. False when there is none.</summary>
+    public virtual bool Back() => false;
 }

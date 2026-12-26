@@ -6,6 +6,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Sukod.UI.Controls;
 
 namespace Sukod.UI;
@@ -14,6 +15,15 @@ public partial class MainView : UserControl
 {
     /// <summary>Below this width the floating bar and page titles need two rows.</summary>
     public const double Narrow = 720;
+
+    /// <summary>Below this width not even the tabs at the bottom have room for a name and an icon in one.</summary>
+    private const double Tiny = 360;
+
+    /// <summary>Below this width a table leaves out some columns, so that names keep their room.</summary>
+    private const double Medium = 1000;
+
+    /// <summary>Below this height, on a phone held sideways, the header has to be small.</summary>
+    private const double Low = 500;
 
     private readonly Shell _shell;
     private IInputElement? _focusBefore;
@@ -44,7 +54,14 @@ public partial class MainView : UserControl
     {
         base.OnPropertyChanged(change);
         if (change.Property == BoundsProperty)
+        {
             Classes.Set("narrow", Bounds.Width < Narrow);
+            Classes.Set("tiny", Bounds.Width < Tiny);
+            Classes.Set("medium", Bounds.Width < Medium);
+            Classes.Set("low", Bounds.Height < Low);
+            Classes.Set("tight", Bounds.Width < Narrow || Bounds.Height < Low);
+            Bar.IsLow = Bounds.Height < Low;
+        }
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -88,7 +105,7 @@ public partial class MainView : UserControl
     private void KeyPressed(object? sender, KeyEventArgs e)
     {
         if (e.Key is Key.Escape)
-            e.Handled = _shell.Back();
+            e.Handled = Back();
         else if (e is { Key: Key.F, KeyModifiers: KeyModifiers.Control } && _shell is { Dialog: null, Search: { } search })
         {
             _shell.OpenSearch();
@@ -96,9 +113,19 @@ public partial class MainView : UserControl
         }
     }
 
-    private void BackRequested(object? sender, RoutedEventArgs e) => e.Handled = _shell.Back();
+    private void BackRequested(object? sender, RoutedEventArgs e) => e.Handled = Back();
 
-    private void Activated(object? sender, ActivatedEventArgs e) => _ = _shell.Start.ResumedAsync();
+    /// <summary>Marking rows by touch ends first.</summary>
+    private bool Back()
+    {
+        if (_shell.Dialog is not null
+            || this.GetVisualDescendants().OfType<RowList>().FirstOrDefault(list => list is { IsMarking: true, IsEffectivelyVisible: true }) is not { } list)
+            return _shell.Back();
+        list.Selection.Clear();
+        return true;
+    }
+
+    private void Activated(object? sender, ActivatedEventArgs e) => _ = _shell.ResumedAsync();
 
     private async void WindowClosing(object? sender, WindowClosingEventArgs e)
     {

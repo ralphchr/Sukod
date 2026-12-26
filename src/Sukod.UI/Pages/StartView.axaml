@@ -13,7 +13,7 @@
             <TextBlock Classes="soft" Text="{Binding Path}" />
           </StackPanel>
           <StackPanel IsVisible="{Binding HasUsage}">
-            <c:SizeText Classes="figure" FontSize="60" Bytes="{Binding Used}" />
+            <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><c:SizeText Classes="figure" FontSize="60" Bytes="{Binding Used}" /></Viewbox>
             <TextBlock Classes="soft" Text="{Binding OfTotal}" />
           </StackPanel>
           <c:TickMeter Height="48" Value="{Binding Share}" IsVisible="{Binding HasUsage}" />

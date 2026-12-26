@@ -50,8 +50,8 @@
             <StackPanel>
               <TextBlock Classes="title" Text="Total found" />
               <TextBlock Classes="soft" Text="at least" IsVisible="{Binding IsIncomplete}" />
-              <c:SizeText Classes="figure" FontSize="72" Bytes="{Binding Total}" />
-              <TextBlock Text="{Binding CountText}" />
+              <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><c:SizeText Classes="figure" FontSize="72" Bytes="{Binding Total}" /></Viewbox>
+              <TextBlock Classes="wrap" Text="{Binding CountText}" />
               <TextBlock Classes="soft" Text="{Binding OnDiskText}" IsVisible="{Binding HasSizeOnDisk}" />
             </StackPanel>
           </DockPanel>
@@ -63,7 +63,7 @@
               <TextBlock Classes="title" Text="Hidden and system" />
               <StackPanel IsVisible="{Binding IsLoaded}">
                 <TextBlock Classes="soft" Text="at least" IsVisible="{Binding IsIncomplete}" />
-                <c:SizeText Classes="figure" Bytes="{Binding HiddenSize}" />
+                <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><c:SizeText Classes="figure" Bytes="{Binding HiddenSize}" /></Viewbox>
                 <TextBlock Classes="soft wrap" Text="{Binding HiddenText}" />
               </StackPanel>
               <TextBlock Classes="soft wrap" Text="{Binding Status}" IsVisible="{Binding !IsLoaded}" />
@@ -103,6 +103,14 @@
             <TextBlock Classes="title" Text="Not readable" />
             <TextBlock Classes="wrap" Text="{Binding IssueText}" />
             <Button Content="Show the list" Command="{Binding ShowIssues}" IsVisible="{Binding HasIssues}" />
+          </StackPanel>
+        </Border>
+
+        <Border Classes="card" IsVisible="{Binding CanShowApps}">
+          <StackPanel Spacing="12">
+            <TextBlock Classes="title" Text="App sizes" />
+            <TextBlock Classes="soft wrap" Text="How much space each installed app uses, with its data and cache. A scan can't see most of this." />
+            <Button Name="ShowApps" Content="Show app sizes" Command="{Binding ShowApps}" />
           </StackPanel>
         </Border>
 

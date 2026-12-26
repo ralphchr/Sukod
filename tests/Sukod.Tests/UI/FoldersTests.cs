@@ -305,6 +305,112 @@ public sealed class FoldersTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Hidden_list_never_moves_the_picture_and_forgets_its_marks()
+    {
+        var page = await ScanAsync();
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        screen.Settle();
+        var list = screen.Window.GetVisualDescendants().OfType<ListBox>().Single(list => list.IsEffectivelyVisible);
+        var (first, second) = (page.Rows[1], page.Rows[0]);
+        await page.OpenAsync(second);
+        screen.Settle();
+        var inside = page.Rows[1];
+        Assert.Equal(1, inside.Depth);
+        list.Selection.Select(page.Rows.IndexOf(first));
+        list.Selection.Select(1);
+        page.LookAt(inside);
+        Assert.Equal((second.Index, inside.Index), (_shell.Scan!.Folder, _shell.Scan.Selected));
+
+        page.View = FolderView.Map;
+        var map = await ChartAsync<TreemapView>(screen);
+        // part of the folder is gone, and with it a row that was marked in the list
+        page.Tree.Remove(inside.Index);
+        _shell.Scan.ReportChange();
+        await ChartAsync<TreemapView>(screen);
+        Assert.Equal((second.Index, second.Index, @"S:\" + second.Name, true), (map.Folder, _shell.Scan.Folder, page.Place, page.CanGoUp));
+
+        // at the top with nothing marked, so the list has no row to go to
+        Assert.True(_shell.Back());
+        page.LookAt(FileTree.Root);
+        await ChartAsync<TreemapView>(screen);
+        page.View = FolderView.List;
+        screen.Settle();
+        Assert.Equal((0, 0, "Delete"), (list.Selection.Count, page.SelectedCount, page.DeleteText));
+
+        page.View = FolderView.Map;
+        list.SelectedIndex = 0;
+        Assert.Equal((FileTree.Root, null), (_shell.Scan.Folder, _shell.Scan.Selected));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(FolderView.Map)]
+    [InlineData(FolderView.Ring)]
+    public async Task Button_to_the_folder_above_hands_the_focus_to_the_new_mark(FolderView view)
+    {
+        var page = await ScanAsync();
+        var videos = page.Rows[0].Index;
+        page.LookAt(videos);
+        page.View = view;
+        using var screen = new Screen(new MainView(_shell), 360, 700);
+        await ChartAsync<EntryChart>(screen);
+        screen.Window.GetVisualDescendants().OfType<Button>().Single(button => button is { Name: "Up" }).Focus();
+        screen.Window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        await ChartAsync<EntryChart>(screen);
+        Assert.Equal(videos, Assert.IsAssignableFrom<ChartItem>(screen.Window.FocusManager!.GetFocusedElement()).Index);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(360)]
+    [InlineData(1280)]
+    public async Task Size_of_the_mark_is_visible_next_to_any_name(int width)
+    {
+        var tree = new FileTree(@"S:\");
+        tree.AddChildren(FileTree.Root, [new(string.Concat(Enumerable.Repeat("Sample name ", 21)) + ".mp4", 5 << 20, 5 << 20, 1, EntryFlags.None), new("b.txt", 1 << 20, 1 << 20, 1, EntryFlags.None)]);
+        tree.Complete();
+        _shell.Use(SamplePlatform.Scan(tree));
+        var page = (FoldersPage)_shell.Tabs[2].Page;
+        page.View = FolderView.Map;
+        page.LookAt(FileTree.Root, 1);
+        _shell.Show(page);
+        using var screen = new Screen(new MainView(_shell), width, 700);
+        await ChartAsync<TreemapView>(screen);
+        screen.Capture($"folders-map-{width}-long");
+        var size = screen.Window.GetVisualDescendants().OfType<TextBlock>().Single(text => text is { Name: "MarkedSize" });
+        Assert.Equal("5.0 MB", size.Text);
+        var right = size.TranslatePoint(new Point(size.Bounds.Width, 0), screen.Window)!.Value.X;
+        Assert.True(size.Bounds.Width >= size.DesiredSize.Width && size.Bounds.Width > 30 && right <= width - 16, $"The size ends at {right}.");
+    }
+
+    [AvaloniaFact]
+    public async Task Back_leaves_one_folder_of_a_picture_after_the_other()
+    {
+        var page = await ScanAsync();
+        var videos = page.Rows[0].Index;
+        var part = page.Tree.Children(videos).First + 40;
+        page.LookAt(part);
+        page.View = FolderView.Map;
+        using var screen = new Screen(new MainView(_shell), 412, 915);
+        var map = await ChartAsync<TreemapView>(screen);
+        Assert.Equal(part, map.Folder);
+
+        Assert.True(_shell.Back());
+        await ChartAsync<TreemapView>(screen);
+        Assert.Equal((videos, part, part), (map.Folder, map.Selected, page.Marked));
+        Assert.True(_shell.Back());
+        await ChartAsync<TreemapView>(screen);
+        Assert.Equal((FileTree.Root, videos, videos), (map.Folder, map.Selected, page.Marked));
+        Assert.True(_shell.Back());
+        Assert.Same(_shell.Start, _shell.Page);
+
+        // the list has no folder to leave
+        page.LookAt(videos);
+        page.View = FolderView.List;
+        _shell.Show(page);
+        Assert.True(_shell.Back());
+        Assert.Same(_shell.Start, _shell.Page);
+    }
+
+    [AvaloniaFact]
     public async Task Picture_leaves_a_deleted_folder_and_stays_when_the_phone_is_turned()
     {
         var page = await ScanAsync();
@@ -338,11 +444,13 @@ public sealed class FoldersTests : IDisposable
     [InlineData(FolderView.Ring, 360, true)]
     [InlineData(FolderView.Ring, 1280, false)]
     [InlineData(FolderView.Ring, 1280, true)]
+    [InlineData(FolderView.Map, 760, false)]
+    [InlineData(FolderView.Ring, 760, false)]
     public async Task Pictures_fit_on_every_screen(FolderView view, int width, bool dark)
     {
         var page = await ScanAsync();
         page.View = view;
-        using var screen = new Screen(new MainView(_shell), width, width == 360 ? 700 : 820, dark);
+        using var screen = new Screen(new MainView(_shell), width, width switch { 360 => 700, 760 => 360, _ => 820 }, dark);
         await Check("");
         page.LookAt(page.Rows[0].Index);
         page.View = FolderView.List;
@@ -354,9 +462,16 @@ public sealed class FoldersTests : IDisposable
         page.View = FolderView.List;
         page.View = view;
         await Check("-inside");
-        Assert.StartsWith("Marked: Videos part 1, ", page.MarkedText);
-        Assert.Contains(screen.Window.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible && text.Text == page.MarkedText);
+        Assert.Equal(("Marked: Videos part 1", page.Scan.SizeText(page.Marked!.Value)), (page.MarkedText, page.MarkedSize));
+        Assert.All([page.MarkedText, page.MarkedSize], shown => Assert.Contains(screen.Window.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible && text.Text == shown));
         Assert.Equal(("Delete 1 item", "Delete 1"), (page.DeleteText, page.ShortDeleteText));
+        // an edge says that there is more below, and goes away at the end
+        var picture = screen.Window.GetVisualDescendants().OfType<ScrollViewer>().Single(scroll => scroll.Name == "Picture");
+        var more = screen.Window.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "More");
+        Assert.Equal(width != 1280, more.IsVisible);
+        picture.ScrollToEnd();
+        await Check("-end");
+        Assert.False(more.IsVisible);
 
         async Task Check(string place)
         {
@@ -365,8 +480,271 @@ public sealed class FoldersTests : IDisposable
             screen.Capture(name);
             screen.CheckFits("bar", "actions");
             screen.CheckNames(name);
+            // text that is leaving the screen may be pale
+            var edge = screen.Window.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "More");
+            edge.Opacity = 0;
             screen.CheckText(name);
+            edge.Opacity = 1;
         }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Names_get_all_the_free_room_on_a_phone(bool dark)
+    {
+        string[] folders = ["Family videos", "Summer 2024", "Camera part 1", "Second week", "Raw files"];
+        var tree = new FileTree(@"S:\");
+        var parent = FileTree.Root;
+        for (var i = 0; i < folders.Length; i++)
+        {
+            var first = tree.AddChildren(parent, [new(folders[i], 0, 0, 1, EntryFlags.Folder),
+                new($"Holiday video part {i + 1} 012.mp4", (900L - i) << 20, (900L - i) << 20, 1, i == 2 ? EntryFlags.Hidden : 0), new("Notes.txt", 5000, 5000, 1, 0)]);
+            parent = first;
+        }
+
+        tree.AddChildren(parent, [new("Holiday video part 6 012.mp4", 1000L << 20, 1000L << 20, 1, 0),
+            new("Closed", 0, 0, 1, EntryFlags.Folder | EntryFlags.Unreadable)]);
+        tree.Complete();
+        _shell.Use(SamplePlatform.Scan(tree));
+        var page = (FoldersPage)_shell.Tabs[2].Page;
+        await page.Loaded;
+        foreach (var name in folders)
+            await page.OpenAsync(Row(page, name));
+        _shell.Show(page);
+        using var screen = new Screen(new MainView(_shell), 360, 800, dark);
+        screen.Capture("folders-deep-360" + (dark ? "-dark" : ""));
+        screen.CheckText("deep");
+
+        var rows = screen.Window.GetVisualDescendants().OfType<ListBoxItem>().Where(row => row.DataContext is TreeRow).ToList();
+        Assert.Contains(rows, row => ((TreeRow)row.DataContext!).Depth == 5);
+        foreach (var row in rows)
+        {
+            var texts = row.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible).ToList();
+            var (name, size) = (texts.Single(text => text.Classes.Contains("name")), texts.First(text => text.Classes.Contains("size")));
+            Assert.DoesNotContain(name.TextLayout.TextLines, line => line.HasCollapsed);
+            var room = ((Control)name.Parent!).TranslatePoint(new Point(((Control)name.Parent!).Bounds.Width, 0), screen.Window)!.Value.X;
+            var next = size.TranslatePoint(new Point(size.Bounds.Width - size.TextLayout.Width, 0), screen.Window)!.Value.X;
+            Assert.InRange(next - room, 8, 60);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Long_press_marks_several_rows_by_touch()
+    {
+        var page = await ScanAsync();
+        using var screen = new Screen(new MainView(_shell), 412, 915);
+        screen.Capture();
+        var list = screen.Window.GetVisualDescendants().OfType<RowList>().Single();
+
+        // a tap marks one row, as with a mouse
+        Tap(0);
+        Tap(1);
+        Assert.Equal((1, false), (page.SelectedCount, list.IsMarking));
+
+        await HoldAsync(3);
+        Assert.Equal([3], list.Selection.SelectedIndexes);
+        Tap(1);
+        Tap(5);
+        Tap(1);
+        Assert.Equal([3, 5], list.Selection.SelectedIndexes);
+        Assert.Equal(("Delete 2 items", "Delete 2"), (page.DeleteText, page.ShortDeleteText));
+        // holding a marked row leaves it marked
+        await HoldAsync(5);
+        Assert.Equal([3, 5], list.Selection.SelectedIndexes);
+
+        // two quick taps don't open a folder now
+        Tap(0);
+        Tap(0);
+        Assert.False(page.Rows[0].IsOpen);
+        Tap(3);
+        Tap(5);
+        Assert.Equal((0, false), (page.SelectedCount, list.IsMarking));
+
+        // going back ends it as well, and only then leaves the page
+        await HoldAsync(2);
+        Assert.True(list.IsMarking);
+        Press();
+        Assert.Equal((0, false, true), (page.SelectedCount, list.IsMarking, _shell.Page == page));
+        Press();
+        Assert.NotSame(page, _shell.Page);
+
+        void Press() => FoldersTests.Press(screen, PhysicalKey.Escape);
+
+        void Tap(int row) => FoldersTests.Tap(screen, list, row);
+
+        Task HoldAsync(int row) => FoldersTests.HoldAsync(screen, list, row);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Long_press_leaves_out_a_folder_that_was_only_opened(bool inPicture)
+    {
+        var page = await ScanAsync();
+        using var screen = new Screen(new MainView(_shell), 412, 915);
+        screen.Capture();
+        var list = screen.Window.GetVisualDescendants().OfType<RowList>().Single();
+        if (inPicture)
+        {
+            page.View = FolderView.Map;
+            await ChartAsync<TreemapView>(screen);
+            page.LookAt(page.Rows[0].Index);
+            page.View = FolderView.List;
+            screen.Settle();
+        }
+        else
+        {
+            Tap(screen, list, 0);
+            Tap(screen, list, 0);
+        }
+
+        Assert.True(page.Rows[0].IsOpen);
+        Assert.Equal([0], list.Selection.SelectedIndexes);
+        await HoldAsync(screen, list, 3);
+        Tap(screen, list, 4);
+        // the folder around them would take everything else in it along
+        Assert.Equal([3, 4], list.Selection.SelectedIndexes);
+        Assert.Equal("Delete 2 items", page.DeleteText);
+    }
+
+    [AvaloniaFact]
+    public async Task Row_that_shows_another_entry_since_the_press_is_not_marked()
+    {
+        var page = await ScanAsync();
+        using var screen = new Screen(new MainView(_shell), 412, 915);
+        screen.Capture();
+        var list = screen.Window.GetVisualDescendants().OfType<RowList>().Single();
+        var held = false;
+        list.AddHandler(InputElement.HoldingEvent, (_, e) => held |= e.HoldingState == HoldingState.Started, handledEventsToo: true);
+
+        var place = Place(screen, list, 3);
+        var finger = screen.Window.TouchBegin(place);
+        page.Rows[3] = page.Rows[5];
+        screen.Settle();
+        await Wait.UntilAsync(() => held);
+        screen.Window.TouchEnd(finger, place);
+        screen.Settle();
+        Assert.Equal((0, false), (page.SelectedCount, list.IsMarking));
+
+        // the next press counts again
+        Tap(screen, list, 3);
+        Assert.Equal([3], list.Selection.SelectedIndexes);
+    }
+
+    [AvaloniaFact]
+    public async Task Rows_are_marked_with_the_keyboard_after_a_long_press()
+    {
+        var page = await ScanAsync();
+        using var screen = new Screen(new MainView(_shell), 412, 915);
+        screen.Capture();
+        var list = screen.Window.GetVisualDescendants().OfType<RowList>().Single();
+        await HoldAsync(screen, list, 2);
+        list.ContainerFromIndex(2)!.Focus();
+        // the first key after the finger already counts
+        Press(screen, PhysicalKey.Space);
+        Assert.Equal((0, false), (page.SelectedCount, list.IsMarking));
+
+        await HoldAsync(screen, list, 2);
+        // the way to a row marks and unmarks nothing
+        Press(screen, PhysicalKey.ArrowDown);
+        Press(screen, PhysicalKey.ArrowDown);
+        Press(screen, PhysicalKey.ArrowDown);
+        Press(screen, PhysicalKey.ArrowUp);
+        Assert.Equal([2], list.Selection.SelectedIndexes);
+        Assert.True(list.ContainerFromIndex(4)!.IsFocused);
+        Assert.Contains(":focus-visible", list.ContainerFromIndex(4)!.Classes);
+        Assert.True(page.Rows[2].CanOpen && page.Rows[4].CanOpen);
+        Press(screen, PhysicalKey.Enter);
+        Assert.Equal([2, 4], list.Selection.SelectedIndexes);
+        Assert.False(page.Rows[2].IsOpen || page.Rows[4].IsOpen);
+        Press(screen, PhysicalKey.Space);
+        Assert.Equal([2], list.Selection.SelectedIndexes);
+        Press(screen, PhysicalKey.End);
+        Assert.True(list.ContainerFromIndex(page.Rows.Count - 1)!.IsFocused);
+        Assert.Equal([2], list.Selection.SelectedIndexes);
+
+        Press(screen, PhysicalKey.Escape);
+        Press(screen, PhysicalKey.ArrowUp);
+        Assert.Equal([page.Rows.Count - 2], list.Selection.SelectedIndexes);
+    }
+
+    [AvaloniaFact]
+    public async Task Found_files_are_marked_with_the_keyboard_after_a_long_press()
+    {
+        await ScanAsync();
+        _shell.OpenSearch();
+        var page = (SearchPage)_shell.Page;
+        page.Text = "part";
+        await page.Loaded;
+        using var screen = new Screen(new MainView(_shell), 412, 915);
+        screen.Capture();
+        var list = screen.Window.GetVisualDescendants().OfType<RowList>().Single();
+        await HoldAsync(screen, list, 1);
+        list.ContainerFromIndex(1)!.Focus();
+        Press(screen, PhysicalKey.ArrowDown);
+        Press(screen, PhysicalKey.Enter);
+        Assert.Same(page, _shell.Page);
+        Assert.Equal([1, 2], list.Selection.SelectedIndexes);
+    }
+
+    private static void Press(Screen screen, PhysicalKey key)
+    {
+        screen.Window.KeyPressQwerty(key, RawInputModifiers.None);
+        screen.Settle();
+    }
+
+    private static Point Place(Screen screen, RowList list, int row)
+    {
+        var item = list.ContainerFromIndex(row)!;
+        return item.TranslatePoint(new Point(item.Bounds.Width / 2, item.Bounds.Height / 2), screen.Window)!.Value;
+    }
+
+    private static void Tap(Screen screen, RowList list, int row)
+    {
+        var place = Place(screen, list, row);
+        screen.Window.TouchEnd(screen.Window.TouchBegin(place), place);
+        screen.Settle();
+    }
+
+    private static async Task HoldAsync(Screen screen, RowList list, int row)
+    {
+        var place = Place(screen, list, row);
+        var finger = screen.Window.TouchBegin(place);
+        await Wait.UntilAsync(() => list.IsMarking && list.Selection.IsSelected(row));
+        await Task.Delay(400);
+        screen.Window.TouchEnd(finger, place);
+        screen.Settle();
+    }
+
+    [AvaloniaTheory]
+    [InlineData(FolderView.Map, 360, 640)]
+    [InlineData(FolderView.Map, 640, 360)]
+    [InlineData(FolderView.Ring, 640, 360)]
+    public async Task Arrow_keys_never_stop_under_the_fade(FolderView view, int width, int height)
+    {
+        var page = await ScanAsync();
+        page.View = view;
+        using var screen = new Screen(new MainView(_shell), width, height);
+        screen.Capture();
+        var chart = await ChartAsync<EntryChart>(screen);
+        var picture = screen.Window.GetVisualDescendants().OfType<ScrollViewer>().Single(scroll => scroll.Name == "Picture");
+        var more = screen.Window.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "More");
+        chart.Focus();
+        var stops = 0;
+        foreach (var key in Enumerable.Repeat(PhysicalKey.ArrowDown, 12).Concat(Enumerable.Repeat(PhysicalKey.ArrowRight, 12)).Concat(Enumerable.Repeat(PhysicalKey.ArrowUp, 12)))
+        {
+            Press(screen, key);
+            var item = Assert.IsAssignableFrom<ChartItem>(screen.Window.FocusManager!.GetFocusedElement());
+            if (!more.IsVisible || Shape(item) is not { } shape || shape.Height > picture.Viewport.Height - more.Height)
+                continue;
+            stops++;
+            Assert.True(shape.Bottom <= picture.Viewport.Height - more.Height + 1, $"{item.Label} ends at {shape.Bottom} of {picture.Viewport.Height}");
+        }
+
+        Assert.NotEqual(0, stops);
+
+        Rect? Shape(ChartItem item) => item.TransformToVisual(picture) is { } way ? new Rect(item.Bounds.Size).TransformToAABB(way) : null;
     }
 
     /// <summary>The picture on screen, when it is ready.</summary>

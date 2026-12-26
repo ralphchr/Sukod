@@ -73,6 +73,7 @@ public sealed class FoldersPage : Page
             if (!Set(ref _marked, value))
                 return;
             Changed(nameof(MarkedText));
+            Changed(nameof(MarkedSize));
             SelectionChanged();
         }
     }
@@ -81,7 +82,10 @@ public sealed class FoldersPage : Page
     /// Always says what the button would delete, because the picture's own line can be about the entry under the pointer
     /// or scrolled away.
     /// </summary>
-    public string MarkedText => _marked is { } index ? $"Marked: {Tree.Name(index)}, {_scan.SizeText(index)}" : "";
+    public string MarkedText => _marked is { } index ? $"Marked: {Tree.Name(index)}" : "";
+
+    /// <summary>On its own, so that no long name can push it off the screen.</summary>
+    public string MarkedSize => _marked is { } index ? _scan.SizeText(index) : "";
 
     public bool CanGoUp => _scan.Folder != FileTree.Root;
 
@@ -152,6 +156,15 @@ public sealed class FoldersPage : Page
         _scan.LookAt(folder, selected);
         Changed(nameof(Place));
         Changed(nameof(CanGoUp));
+    }
+
+    /// <summary>In a picture, to the folder around this one, with the mark where the user came from.</summary>
+    public override bool Back()
+    {
+        if (IsList || !CanGoUp)
+            return false;
+        LookAt(Tree.Parent(_scan.Folder), _scan.Folder);
+        return true;
     }
 
     /// <summary>Opens the folders down to the place the user came from. Null when that is the top.</summary>
@@ -235,6 +248,8 @@ public sealed class TreeRow(FoldersPage page, int index, int depth) : Observable
 {
     private const double Step = 20;
     private const int DeepestStep = 12;
+    private const double SmallStep = 10;
+    private const int DeepestSmallStep = 6;
 
     private bool _isOpen;
 
@@ -259,6 +274,8 @@ public sealed class TreeRow(FoldersPage page, int index, int depth) : Observable
 
     /// <summary>Very deep folders stop moving to the right, so their names keep some room.</summary>
     public double Indent => Math.Min(Depth, DeepestStep) * Step;
+
+    public double SmallIndent => Math.Min(Depth, DeepestSmallStep) * SmallStep;
 
     public bool CanOpen => page.Tree.Children(Index).Count > 0;
 

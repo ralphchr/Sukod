@@ -163,6 +163,13 @@ public sealed class Shell : Observable
         Open(_search);
     }
 
+    /// <summary>The app is in front again, maybe after the user changed something in the settings of the phone.</summary>
+    public Task ResumedAsync()
+    {
+        (_page as AppsPage)?.Resumed();
+        return Start.ResumedAsync();
+    }
+
     /// <summary>Closes the topmost thing. False when there is nothing left to close.</summary>
     public bool Back()
     {
@@ -170,6 +177,8 @@ public sealed class Shell : Observable
             dialog.No();
         else if (_page is ScanningPage scanning)
             scanning.Cancel();
+        else if (_page.Back())
+            return true;
         else if (_history.TryPop(out var previous))
             SetPage(previous);
         else if (_page != Home)

@@ -1,6 +1,6 @@
 using System.ComponentModel;
+using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Selection;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -17,19 +17,22 @@ public partial class FoldersView : UserControl
     public FoldersView()
     {
         InitializeComponent();
-        // the default one is slow when thousands of rows are marked
-        List.Selection = new SelectionModel<TreeRow> { SingleSelect = false };
         List.SelectionChanged += (_, _) => Selected();
         // before the list handles the keys itself
         List.AddHandler(KeyDownEvent, KeyPressed, RoutingStrategies.Tunnel);
         List.DoubleTapped += (_, e) =>
         {
-            // the arrow already took both clicks
-            if (e.Source is Control { DataContext: TreeRow row } source && source.FindAncestorOfType<Button>(true) is null)
+            // the arrow already took both clicks, and two taps can mark and unmark a row
+            if (!List.IsMarking && e.Source is Control { DataContext: TreeRow row } source && source.FindAncestorOfType<Button>(true) is null)
                 _ = row.Toggle();
         };
         Delete.Click += (_, _) => DeleteSelected();
-        Up.Click += (_, _) => _chart?.Back();
+        Up.Click += (_, _) =>
+        {
+            Page.Back();
+            // at the top the button is off, and the new mark is only read out with the focus
+            _chart?.Focus();
+        };
         Picture.KeyDown += (_, e) =>
         {
             if (e is not { Key: Key.Delete, KeyModifiers: KeyModifiers.None } || !Page.CanDelete)
@@ -38,6 +41,7 @@ public partial class FoldersView : UserControl
             e.Handled = true;
         };
         Picture.SizeChanged += (_, e) => SizeMap(e.NewSize.Height);
+        Picture.ScrollChanged += (_, _) => More.IsVisible = Picture.Offset.Y + Picture.Viewport.Height < Picture.Extent.Height - 1;
     }
 
     private FoldersPage Page => (FoldersPage)DataContext!;
@@ -65,6 +69,8 @@ public partial class FoldersView : UserControl
             _ = ShowPlaceAsync(false);
         else if (e.PropertyName == "")
             _chart?.Refresh();
+        else if (e.PropertyName == nameof(FoldersPage.Place) && _chart is { } chart)
+            (chart.Folder, chart.Selected) = (_page!.Scan.Folder, _page.Scan.Selected);
     }
 
     /// <summary>Each view starts where the one before it was.</summary>
@@ -84,12 +90,20 @@ public partial class FoldersView : UserControl
         page.Marked = null;
         if (chart is null)
             return;
+        // or old marks, maybe out of sight, would still be there when the list comes back
+        List.Selection.Clear();
         var scan = page.Scan;
         chart.Tree = scan.Tree;
         chart.IsIncomplete = scan.IsIncomplete;
         chart.Folder = scan.Folder;
         chart.Selected = scan.Selected;
         chart.PlaceChanged += (_, _) => page.LookAt(chart.Folder, chart.Selected);
+        // or a small tile that the arrow keys reach could stay under the fade
+        chart.AddHandler(RequestBringIntoViewEvent, (_, e) =>
+        {
+            if (e.TargetObject is Control tile && tile.Classes.Contains(":focus-visible"))
+                e.TargetRect = e.TargetRect.Inflate(new Thickness(0, 0, 0, More.Height));
+        });
         chart.PropertyChanged += (_, e) =>
         {
             // the picture before this one also says that nothing is marked any more
@@ -102,7 +116,7 @@ public partial class FoldersView : UserControl
     private void SizeMap(double room)
     {
         if (_chart is TreemapView map)
-            map.Height = Math.Max(room, 440);
+            map.Height = Math.Max(room, Picture.Bounds.Width < 560 ? 440 : 240);
     }
 
     private void Selected()
@@ -111,13 +125,15 @@ public partial class FoldersView : UserControl
         if (DataContext is not FoldersPage page)
             return;
         page.SelectedCount = List.Selection.Count;
-        if (List.SelectedItem is TreeRow row)
+        // behind a picture the list still loses rows, but the place belongs to the picture
+        if (page.IsList && List.SelectedItem is TreeRow row)
             page.LookAt(row);
     }
 
     private void KeyPressed(object? sender, KeyEventArgs e)
     {
-        if (List.SelectedItem is not TreeRow row || e.KeyModifiers != KeyModifiers.None)
+        // while marking, the row with the focus is not always a marked one, and Enter marks it
+        if (List.SelectedItem is not TreeRow row || e.KeyModifiers != KeyModifiers.None || (List.IsMarking && e.Key != Key.Delete))
             return;
         e.Handled = true;
         switch (e.Key)

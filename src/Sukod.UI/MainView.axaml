@@ -16,6 +16,7 @@
     <DataTemplate DataType="p:BreakdownPage"><p:BreakdownPageView /></DataTemplate>
     <DataTemplate DataType="p:SearchPage"><p:SearchView /></DataTemplate>
     <DataTemplate DataType="p:ComparePage"><p:CompareView /></DataTemplate>
+    <DataTemplate DataType="p:AppsPage"><p:AppsView /></DataTemplate>
 
     <!-- rows that several pages show -->
     <DataTemplate DataType="p:ShareRow">
@@ -63,7 +64,7 @@
     <Style Selector="StackPanel.answers.danger"><Setter Property="HorizontalAlignment" Value="Left" /></Style>
     <Style Selector="c|FloatingBar TabStripItem" x:DataType="ui:Tab"><Setter Property="AutomationProperties.Name" Value="{Binding Name}" /></Style>
     <Style Selector="c|FloatingBar TabStripItem c|Icon"><Setter Property="IsVisible" Value="False" /></Style>
-    <Style Selector="ui|MainView.narrow">
+    <Style Selector="ui|MainView.tight">
       <!-- a phone has room for one name, the other tabs are icons -->
       <Style Selector="^ c|FloatingBar TabStripItem"><Setter Property="Padding" Value="12,0" /><Setter Property="MinWidth" Value="44" /></Style>
       <Style Selector="^ c|FloatingBar TabStripItem c|Icon"><Setter Property="IsVisible" Value="True" /></Style>
@@ -75,6 +76,11 @@
       <Style Selector="^ StackPanel#Tools"><Setter Property="Spacing" Value="4" /></Style>
       <Style Selector="^ StackPanel#Tools > Border.chip"><Setter Property="Padding" Value="10,4" /></Style>
     </Style>
+    <Style Selector="ui|MainView.low c|FloatingBar"><Setter Property="Margin" Value="12,8" /></Style>
+    <!-- what these screens have room for next to five tabs and the longest access name -->
+    <Style Selector="ui|MainView.tiny c|Glass#Logo, ui|MainView.narrow.low c|Glass#Logo"><Setter Property="IsVisible" Value="False" /></Style>
+    <Style Selector="ui|MainView.tiny c|FloatingBar"><Setter Property="Margin" Value="8" /></Style>
+    <Style Selector="ui|MainView.tiny c|FloatingBar TabStripItem:selected c|Icon"><Setter Property="IsVisible" Value="False" /></Style>
   </UserControl.Styles>
 
   <Panel>
