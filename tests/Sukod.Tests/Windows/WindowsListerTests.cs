@@ -184,6 +184,7 @@ public sealed class WindowsListerTests : IDisposable
         Assert.InRange(entries["compressed"].Allocated, 1, size / 2);
         Assert.InRange(entries["system-compressed"].Allocated, 1, size / 2);
         Assert.Equal(size / 2, entries["sparse"].Allocated);
+        Assert.All(entries, entry => Assert.Equal(entry.Value, Read(_folder.Path, entry.Key)));
     }
 
     [Fact]
@@ -268,6 +269,7 @@ public sealed class WindowsListerTests : IDisposable
         Assert.Throws<IOException>(() => List(path + @"\unfilled"));
         var error = Assert.Throws<IOException>(() => new WindowsLister().OpenRead(path + @"\online"));
         Assert.Contains("(395)", error.Message);
+        Assert.Equal(before["online"], Read(path, "online"));
         Assert.Equal(before["online"], List(path)["online"]);
     }
 
