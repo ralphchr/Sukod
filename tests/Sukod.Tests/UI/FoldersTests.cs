@@ -347,9 +347,15 @@ public sealed class FoldersTests : IDisposable
         page.LookAt(page.Rows[0].Index);
         page.View = FolderView.List;
         screen.Settle();
+        page.SelectedCount = 12_345;
+        screen.Capture($"folders-actions-{width}");
         screen.CheckFits("actions");
+        page.LookAt(page.Rows[0].Index, page.Rows[2].Index);
+        page.View = FolderView.List;
         page.View = view;
         await Check("-inside");
+        Assert.Equal(width == 360, screen.Window.GetVisualDescendants().OfType<TextBlock>().Any(text => text.IsEffectivelyVisible && text.Text == page.Marked));
+        Assert.StartsWith("Videos part 1, ", page.Marked);
 
         async Task Check(string place)
         {

@@ -30,6 +30,7 @@ public partial class FoldersView : UserControl
         };
         Delete.Click += (_, _) => DeleteSelected();
         Up.Click += (_, _) => _chart?.Back();
+        Picture.SizeChanged += (_, e) => SizeMap(e.NewSize.Height);
     }
 
     private FoldersPage Page => (FoldersPage)DataContext!;
@@ -70,8 +71,8 @@ public partial class FoldersView : UserControl
     private void ShowChart(EntryChart? chart)
     {
         _chart = chart;
-        // the lines below the ring need more height than a phone has
-        Picture.Content = chart is PieChart ? new ScrollViewer { Content = chart } : chart;
+        Picture.Content = chart;
+        SizeMap(Picture.Bounds.Height);
         if (chart is null)
             return;
         var scan = Page.Scan;
@@ -80,6 +81,13 @@ public partial class FoldersView : UserControl
         chart.Folder = scan.Folder;
         chart.Selected = scan.Selected;
         chart.PlaceChanged += (_, _) => Page.LookAt(chart.Folder, chart.Selected);
+    }
+
+    /// <summary>Fills the page, but never gets too low to read. The ring knows its height itself.</summary>
+    private void SizeMap(double room)
+    {
+        if (_chart is TreemapView map)
+            map.Height = Math.Max(room, 440);
     }
 
     private void Selected()

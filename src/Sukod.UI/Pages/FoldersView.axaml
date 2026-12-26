@@ -9,6 +9,10 @@
     <Style Selector="TextBlock.size"><Setter Property="Width" Value="136" /></Style>
     <Style Selector=".narrow TextBlock.size"><Setter Property="Width" Value="124" /></Style>
     <Style Selector="StackPanel.share"><Setter Property="Orientation" Value="Horizontal" /><Setter Property="Width" Value="190" /></Style>
+    <!-- the switch stays where it is while the button next to it comes, goes and grows -->
+    <Style Selector="Border.segments"><Setter Property="HorizontalAlignment" Value="Right" /></Style>
+    <Style Selector=".narrow Border.segments"><Setter Property="HorizontalAlignment" Value="Left" /></Style>
+    <Style Selector=".narrow Panel#DeletePlace"><Setter Property="DockPanel.Dock" Value="Right" /></Style>
     <Style Selector="ListBoxItem" x:DataType="p:TreeRow">
       <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
     </Style>
@@ -17,15 +21,16 @@
   <DockPanel Classes="body">
     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,24">
       <DockPanel Classes="actions" HorizontalSpacing="8">
-        <Panel Classes="waits">
-          <Button Name="Delete" IsVisible="{Binding CanDelete}" IsEnabled="{Binding HasSelection}">
+        <Panel Name="DeletePlace" Classes="waits">
+          <Button Name="Delete" IsVisible="{Binding CanDelete}" IsEnabled="{Binding HasSelection}" AutomationProperties.Name="{Binding DeleteText}">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <c:Icon Data="{StaticResource IconDelete}" />
-              <TextBlock Text="{Binding DeleteText}" VerticalAlignment="Center" />
+              <TextBlock Classes="big-screen" Text="{Binding DeleteText}" VerticalAlignment="Center" />
+              <TextBlock Classes="small-screen" Text="{Binding ShortDeleteText}" VerticalAlignment="Center" />
             </StackPanel>
           </Button>
         </Panel>
-        <Border Classes="segments" HorizontalAlignment="Right">
+        <Border Classes="segments">
           <c:PageTabs ItemsSource="{Binding Views}" SelectedItem="{Binding View}" AutomationProperties.Name="Show as" />
         </Border>
       </DockPanel>
@@ -42,9 +47,13 @@
           <Button Name="Up" Classes="round" IsEnabled="{Binding CanGoUp}" AutomationProperties.Name="To the folder above" ToolTip.Tip="To the folder above">
             <c:Icon Data="{StaticResource IconBack}" />
           </Button>
-          <TextBlock Grid.Column="1" Classes="strong" Text="{Binding Place}" TextTrimming="PathSegmentEllipsis" VerticalAlignment="Center" />
+          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+            <TextBlock Classes="strong" Text="{Binding Place}" TextTrimming="PathSegmentEllipsis" />
+            <Panel Classes="small-screen"><TextBlock Classes="soft small cut" Text="{Binding Marked}" IsVisible="{Binding Marked.Length}" /></Panel>
+          </StackPanel>
         </Grid>
-        <ContentControl Name="Picture" Focusable="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+        <!-- a small phone has too little height for either picture -->
+        <ScrollViewer Name="Picture" />
       </DockPanel>
       <DockPanel IsVisible="{Binding IsList}">
         <Grid DockPanel.Dock="Top" Classes="big-screen" ColumnDefinitions="*,Auto,Auto,Auto,Auto" Margin="12,4,12,8">

@@ -63,6 +63,9 @@ public sealed class FoldersPage : Page
     /// <summary>The folder in the picture.</summary>
     public string Place => Tree.FullPath(_scan.Folder);
 
+    /// <summary>The marked entry in the picture, because on a phone the picture's own line is often scrolled away.</summary>
+    public string Marked => _scan.Selected is { } index ? $"{Tree.Name(index)}, {_scan.SizeText(index)}" : "";
+
     public bool CanGoUp => _scan.Folder != FileTree.Root;
 
     public bool CanDelete => IsList && _scan.IsFromThisSystem;
@@ -76,12 +79,16 @@ public sealed class FoldersPage : Page
                 return;
             Changed(nameof(HasSelection));
             Changed(nameof(DeleteText));
+            Changed(nameof(ShortDeleteText));
         }
     }
 
     public bool HasSelection => _selected > 0;
 
     public string DeleteText => HasSelection ? $"Delete {Texts.Items(_selected)}" : "Delete";
+
+    /// <summary>For a phone, where the button shares its line with the switch.</summary>
+    public string ShortDeleteText => HasSelection ? $"Delete {Texts.Number(_selected)}" : "Delete";
 
     public Task ToggleAsync(TreeRow row)
     {
@@ -129,6 +136,7 @@ public sealed class FoldersPage : Page
     {
         _scan.LookAt(folder, selected);
         Changed(nameof(Place));
+        Changed(nameof(Marked));
         Changed(nameof(CanGoUp));
     }
 
