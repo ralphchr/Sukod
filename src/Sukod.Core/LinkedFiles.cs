@@ -30,10 +30,16 @@ internal sealed class LinkedFiles
                 alike.NamesLeft++;
         }
 
-        // files that were already gone before
         foreach (var alike in _all.Values)
-            alike.CountGone();
+        {
+            // the others were already gone before
+            alike.Files = Math.Min(alike.Files, alike.NamesLeft);
+            alike.Names = alike.NamesLeft;
+        }
     }
+
+    /// <summary>Files that lost a name but not the last one.</summary>
+    public int Staying => _all.Values.Sum(alike => alike.Staying);
 
     public static bool IsLinked(FileTree tree, int file) => tree.Has(file, Linked);
 
@@ -53,9 +59,12 @@ internal sealed class LinkedFiles
     private sealed class Alike
     {
         public int Files;
+        public int Names;
         public int NamesLeft;
         public bool Recycled;
         private int _counted;
+
+        public int Staying => Math.Min(Files, Names - NamesLeft) - _counted;
 
         /// <summary>Number of files that lost their last name since the previous call.</summary>
         public int CountGone()
