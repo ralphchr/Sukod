@@ -42,8 +42,7 @@ public class ScreenshotTests
         gate.Reset();
         var scan = shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);
         var scanning = Assert.IsType<ScanningPage>(shell.Page);
-        while (!scanning.HasShare || scanning.Found == 0)
-            await Task.Delay(20);
+        await Wait.UntilAsync(() => scanning.HasShare && scanning.Found > 0);
         Capture("scanning");
         gate.Set();
         await scan;
@@ -72,8 +71,7 @@ public class ScreenshotTests
         list.ScrollIntoView(folders.Rows.Count - 1);
         Capture("folders-end");
         var deleting = folders.DeleteAsync(folders.Rows.Where(row => row.Name is "Cloud files" or "Windows" or ".cache" or "pagefile.sys").ToArray());
-        while (shell.Dialog is null)
-            await Task.Delay(10);
+        await Wait.UntilAsync(() => shell.Dialog is not null);
         Capture("delete");
         shell.Back();
         await deleting;
@@ -110,11 +108,9 @@ public class ScreenshotTests
         gate.Reset();
         shell.Show(folders);
         deleting = folders.DeleteAsync([folders.Rows.Single(row => row.Name == "Music")]);
-        while (shell.Dialog is not { IsUnlocked: true })
-            await Task.Delay(10);
-        shell.Dialog.Yes();
-        while (shell.Work is not { Text: "Deleting 1 item" })
-            await Task.Delay(10);
+        await Wait.UntilAsync(() => shell.Dialog is { IsUnlocked: true });
+        shell.Dialog!.Yes();
+        await Wait.UntilAsync(() => shell.Work is { Text: "Deleting 1 item" });
         Capture("deleting");
         gate.Set();
         await deleting;

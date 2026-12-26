@@ -125,8 +125,7 @@ public sealed class DeleteFlowTests : IDisposable
         deleting = page.DeleteAsync([music]);
         await AgreeAsync();
         second = await QuestionAsync();
-        while (!second.IsUnlocked)
-            await Task.Delay(20);
+        await Wait.UntilAsync(() => second.IsUnlocked);
         screen.Settle();
         Click(AreaOf(danger).Center);
         await deleting;
@@ -156,8 +155,7 @@ public sealed class DeleteFlowTests : IDisposable
         _gate.Reset();
         var deleting = page.DeleteAsync([music]);
         await AgreeAsync();
-        while (_shell.Work is not { Text: "Deleting 1 item" })
-            await Task.Delay(10);
+        await Wait.UntilAsync(() => _shell.Work is { Text: "Deleting 1 item" });
 
         _shell.Notice = null;
         foreach (var start in new[] { () => page.DeleteAsync([games]), overview.ScanAgain, overview.Save, _shell.Start.Saved[0].Open })
@@ -197,10 +195,9 @@ public sealed class DeleteFlowTests : IDisposable
         _gate.Reset();
         var deleting = page.DeleteAsync([Row(page, "Music"), Row(page, "Games")]);
         await AgreeAsync();
-        while (_shell.Work is not { Text: "Deleting 2 items" })
-            await Task.Delay(10);
+        await Wait.UntilAsync(() => _shell.Work is { Text: "Deleting 2 items" });
 
-        _shell.Work.Stop();
+        _shell.Work!.Stop();
         await deleting;
 
         Assert.StartsWith("Stopped. 0 items deleted.", _shell.Notice!.Text);
@@ -219,8 +216,7 @@ public sealed class DeleteFlowTests : IDisposable
         screen.Window.Closed += (_, _) => closed = true;
         var deleting = page.DeleteAsync([Row(page, "Music"), Row(page, "Games")]);
         await AgreeAsync();
-        while (_shell.Work is not { Text: "Deleting 2 items" } || !_platform.Files.IsRecycling)
-            await Task.Delay(10);
+        await Wait.UntilAsync(() => _shell.Work is { Text: "Deleting 2 items" } && _platform.Files.IsRecycling);
 
         screen.Window.Close();
         screen.Window.Close();
@@ -230,8 +226,7 @@ public sealed class DeleteFlowTests : IDisposable
 
         recycling.Set();
         await deleting;
-        while (!closed)
-            await Task.Delay(10);
+        await Wait.UntilAsync(() => closed);
         // the item that was running is complete, the next one was never touched
         Assert.DoesNotContain(page.Rows, row => row.Name == "Music");
         Assert.Contains(page.Rows, row => row.Name == "Games");
@@ -250,8 +245,7 @@ public sealed class DeleteFlowTests : IDisposable
 
         screen.Window.Close();
         await deleting;
-        while (!closed)
-            await Task.Delay(10);
+        await Wait.UntilAsync(() => closed);
         Assert.Contains(page.Rows, row => row.Name == "Music");
     }
 
@@ -265,7 +259,7 @@ public sealed class DeleteFlowTests : IDisposable
 
         var deleting = page.DeleteAsync([music]);
         Assert.Equal("Checking 1 item", _shell.Work!.Text);
-        _shell.Work.Stop();
+        _shell.Work!.Stop();
         await deleting;
         Assert.True(_shell.IsFree);
         Assert.Null(_shell.Dialog);
@@ -282,8 +276,7 @@ public sealed class DeleteFlowTests : IDisposable
         var other = new Dialog("Remove this saved scan?", "", "Remove");
         var asking = _shell.AskAsync(other);
         checking.Set();
-        while (_shell.Work is not { Text: "Waiting for your answer" })
-            await Task.Delay(10);
+        await Wait.UntilAsync(() => _shell.Work is { Text: "Waiting for your answer" });
         Assert.Same(other, _shell.Dialog);
         other.Yes();
         Assert.True(await asking);
@@ -418,8 +411,7 @@ public sealed class DeleteFlowTests : IDisposable
         {
             var question = await QuestionAsync();
             Assert.Equal(name == "question-for-good", question.IsDangerous);
-            while (!question.IsUnlocked)
-                await Task.Delay(20);
+            await Wait.UntilAsync(() => question.IsUnlocked);
             screen.Capture($"{name}-{width}");
             screen.CheckFits("answers");
             var details = screen.Window.GetVisualDescendants().OfType<ScrollViewer>().Single(scroll => scroll.Name == "Details");
@@ -454,21 +446,14 @@ public sealed class DeleteFlowTests : IDisposable
     /// <summary>Waits for the next question that is still open.</summary>
     private async Task<Dialog> QuestionAsync()
     {
-        var clock = Stopwatch.StartNew();
-        while (_shell.Dialog is not { Answer.IsCompleted: false })
-        {
-            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), $"No question. {_shell.Notice?.Text}");
-            await Task.Delay(10);
-        }
-
-        return _shell.Dialog;
+        await Wait.UntilAsync(() => _shell.Dialog is { Answer.IsCompleted: false });
+        return _shell.Dialog!;
     }
 
     private async Task AgreeAsync()
     {
         var question = await QuestionAsync();
-        while (!question.IsUnlocked)
-            await Task.Delay(20);
+        await Wait.UntilAsync(() => question.IsUnlocked);
         question.Yes();
     }
 }
