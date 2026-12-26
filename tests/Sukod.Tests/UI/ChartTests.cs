@@ -19,9 +19,10 @@ namespace Sukod.Tests;
 
 public class ChartTests
 {
-    private static async Task<FileTree> SampleDriveTree() =>
-        (await Scanner.ScanAsync(
-            new ScanRequest(SamplePlatform.Drive, AccessMode.Standard, new SampleDrive()), null, TestContext.Current.CancellationToken)).Tree;
+    private static Task<ScanResult> SampleDriveScan() => Scanner.ScanAsync(
+        new ScanRequest(SamplePlatform.Drive, AccessMode.Standard, new SampleDrive()), null, TestContext.Current.CancellationToken);
+
+    private static async Task<FileTree> SampleDriveTree() => (await SampleDriveScan()).Tree;
 
     /// <summary>Two folders, two files, and two entries that are too small to see.</summary>
     private static FileTree SmallTree()
@@ -125,6 +126,31 @@ public class ChartTests
         screen.CheckText(name);
         Assert.All(chart.GetVisualDescendants().OfType<TextBlock>(), text => Assert.True(text.FontSize >= 13));
         Assert.Contains(chart.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Videos" && text.FindAncestorOfType<ChartItem>() is not null);
+    }
+
+    /// <summary>Not every folder of the sample drive can be read.</summary>
+    [AvaloniaTheory]
+    [InlineData(typeof(TreemapView), false, 960)]
+    [InlineData(typeof(TreemapView), true, 960)]
+    [InlineData(typeof(TreemapView), false, 380)]
+    [InlineData(typeof(PieChart), false, 960)]
+    [InlineData(typeof(PieChart), true, 960)]
+    [InlineData(typeof(PieChart), false, 380)]
+    public async Task An_incomplete_scan_can_be_read(Type kind, bool dark, int width)
+    {
+        var scan = new OpenScan(await SampleDriveScan(), "Sample");
+        var chart = Create(kind, scan.Tree);
+        (chart.IsIncomplete, chart.Margin) = (scan.IsIncomplete, new Thickness(16));
+        using var screen = new Screen(new Border { Classes = { "card" }, Padding = default, Margin = new Thickness(16), Child = chart }, width, 640, dark);
+        await Show(screen, chart);
+        var name = $"{(chart is PieChart ? "pie" : "treemap")}-incomplete-{width}{(dark ? "-dark" : "")}";
+        screen.Capture(name);
+
+        Assert.StartsWith($"{scan.Tree.RootPath} holds at least {ByteSize.Format(scan.Tree.Size(FileTree.Root))}", AutomationProperties.GetName(chart));
+        Assert.Contains(Shown(chart), text => text?.Contains("at least") == true);
+        Assert.Contains(Items(chart), item => item.IsIncomplete);
+        Assert.Contains(Items(chart), item => !item.IsIncomplete);
+        screen.CheckText(name);
     }
 
     [AvaloniaTheory]
