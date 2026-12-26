@@ -6,6 +6,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Sukod.UI.Controls;
 
 namespace Sukod.UI;
@@ -88,7 +89,7 @@ public partial class MainView : UserControl
     private void KeyPressed(object? sender, KeyEventArgs e)
     {
         if (e.Key is Key.Escape)
-            e.Handled = _shell.Back();
+            e.Handled = Back();
         else if (e is { Key: Key.F, KeyModifiers: KeyModifiers.Control } && _shell is { Dialog: null, Search: { } search })
         {
             _shell.OpenSearch();
@@ -96,7 +97,17 @@ public partial class MainView : UserControl
         }
     }
 
-    private void BackRequested(object? sender, RoutedEventArgs e) => e.Handled = _shell.Back();
+    private void BackRequested(object? sender, RoutedEventArgs e) => e.Handled = Back();
+
+    /// <summary>Marking rows by touch ends first.</summary>
+    private bool Back()
+    {
+        if (_shell.Dialog is not null
+            || this.GetVisualDescendants().OfType<RowList>().FirstOrDefault(list => list is { IsMarking: true, IsEffectivelyVisible: true }) is not { } list)
+            return _shell.Back();
+        list.Selection.Clear();
+        return true;
+    }
 
     private void Activated(object? sender, ActivatedEventArgs e) => _ = _shell.Start.ResumedAsync();
 

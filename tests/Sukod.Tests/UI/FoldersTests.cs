@@ -368,6 +368,114 @@ public sealed class FoldersTests : IDisposable
         }
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Names_get_all_the_free_room_on_a_phone(bool dark)
+    {
+        string[] folders = ["Family videos", "Summer 2024", "Camera part 1", "Second week", "Raw files"];
+        var tree = new FileTree(@"S:\");
+        var parent = FileTree.Root;
+        for (var i = 0; i < folders.Length; i++)
+        {
+            var first = tree.AddChildren(parent, [new(folders[i], 0, 0, 1, EntryFlags.Folder),
+                new($"Holiday video part {i + 1} 012.mp4", (900L - i) << 20, (900L - i) << 20, 1, i == 2 ? EntryFlags.Hidden : 0), new("Notes.txt", 5000, 5000, 1, 0)]);
+            parent = first;
+        }
+
+        tree.AddChildren(parent, [new("Holiday video part 6 012.mp4", 1000L << 20, 1000L << 20, 1, 0),
+            new("Closed", 0, 0, 1, EntryFlags.Folder | EntryFlags.Unreadable)]);
+        tree.Complete();
+        _shell.Use(SamplePlatform.Scan(tree));
+        var page = (FoldersPage)_shell.Tabs[2].Page;
+        await page.Loaded;
+        foreach (var name in folders)
+            await page.OpenAsync(Row(page, name));
+        _shell.Show(page);
+        using var screen = new Screen(new MainView(_shell), 360, 800, dark);
+        screen.Capture("folders-deep-360" + (dark ? "-dark" : ""));
+        screen.CheckText("deep");
+
+        var rows = screen.Window.GetVisualDescendants().OfType<ListBoxItem>().Where(row => row.DataContext is TreeRow).ToList();
+        Assert.Contains(rows, row => ((TreeRow)row.DataContext!).Depth == 5);
+        foreach (var row in rows)
+        {
+            var texts = row.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible).ToList();
+            var (name, size) = (texts.Single(text => text.Classes.Contains("name")), texts.First(text => text.Classes.Contains("size")));
+            Assert.DoesNotContain(name.TextLayout.TextLines, line => line.HasCollapsed);
+            var room = ((Control)name.Parent!).TranslatePoint(new Point(((Control)name.Parent!).Bounds.Width, 0), screen.Window)!.Value.X;
+            var next = size.TranslatePoint(new Point(size.Bounds.Width - size.TextLayout.Width, 0), screen.Window)!.Value.X;
+            Assert.InRange(next - room, 8, 60);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Long_press_marks_several_rows_by_touch()
+    {
+        var page = await ScanAsync();
+        using var screen = new Screen(new MainView(_shell), 412, 915);
+        screen.Capture();
+        var list = screen.Window.GetVisualDescendants().OfType<RowList>().Single();
+
+        // a tap marks one row, as with a mouse
+        Tap(0);
+        Tap(1);
+        Assert.Equal((1, false), (page.SelectedCount, list.IsMarking));
+
+        await HoldAsync(3);
+        Assert.Equal([1, 3], list.Selection.SelectedIndexes);
+        Tap(5);
+        Tap(1);
+        Assert.Equal([3, 5], list.Selection.SelectedIndexes);
+        Assert.Equal(("Delete 2 items", "Delete 2"), (page.DeleteText, page.ShortDeleteText));
+        // holding a marked row leaves it marked
+        await HoldAsync(5);
+        Assert.Equal([3, 5], list.Selection.SelectedIndexes);
+
+        // two quick taps don't open a folder now
+        Tap(0);
+        Tap(0);
+        Assert.False(page.Rows[0].IsOpen);
+        Tap(3);
+        Tap(5);
+        Assert.Equal((0, false), (page.SelectedCount, list.IsMarking));
+
+        // going back ends it as well, and only then leaves the page
+        await HoldAsync(2);
+        Assert.True(list.IsMarking);
+        Press();
+        Assert.Equal((0, false, true), (page.SelectedCount, list.IsMarking, _shell.Page == page));
+        Press();
+        Assert.NotSame(page, _shell.Page);
+
+        void Press()
+        {
+            screen.Window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            screen.Settle();
+        }
+
+        Point Place(int row)
+        {
+            var item = list.ContainerFromIndex(row)!;
+            return item.TranslatePoint(new Point(item.Bounds.Width / 2, item.Bounds.Height / 2), screen.Window)!.Value;
+        }
+
+        void Tap(int row)
+        {
+            screen.Window.TouchEnd(screen.Window.TouchBegin(Place(row)), Place(row));
+            screen.Settle();
+        }
+
+        async Task HoldAsync(int row)
+        {
+            var finger = screen.Window.TouchBegin(Place(row));
+            await Wait.UntilAsync(() => list.IsMarking && list.Selection.IsSelected(row));
+            await Task.Delay(400);
+            screen.Window.TouchEnd(finger, Place(row));
+            screen.Settle();
+        }
+    }
+
     /// <summary>The picture on screen, when it is ready.</summary>
     private static async Task<T> ChartAsync<T>(Screen screen) where T : EntryChart
     {

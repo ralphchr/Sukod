@@ -21,13 +21,13 @@
         </Button>
       </Panel>
     </WrapPanel>
-    <ListBox Name="List" Classes="rows" ItemsSource="{Binding Rows}" SelectionMode="Multiple" AutomationProperties.Name="Files">
-      <ListBox.ItemTemplate>
+    <c:RowList x:Name="List" Classes="rows" ItemsSource="{Binding Rows}" AutomationProperties.Name="Files">
+      <c:RowList.ItemTemplate>
         <DataTemplate DataType="p:FileRow">
           <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12">
             <c:Icon Data="{Binding Icon, Converter={x:Static c:Icon.FromKey}}" />
             <StackPanel Grid.Column="1" VerticalAlignment="Center">
-              <TextBlock Classes="cut" Text="{Binding Name}" />
+              <TextBlock Classes="cut name" Text="{Binding Name}" />
               <TextBlock Classes="big-screen soft small" Text="{Binding Folder}" TextTrimming="PathSegmentEllipsis" />
               <TextBlock Classes="small-screen soft small" Text="{Binding Details}" TextTrimming="PathSegmentEllipsis" />
             </StackPanel>
@@ -40,7 +40,7 @@
             </StackPanel>
           </Grid>
         </DataTemplate>
-      </ListBox.ItemTemplate>
-    </ListBox>
+      </c:RowList.ItemTemplate>
+    </c:RowList>
   </DockPanel>
 </UserControl>

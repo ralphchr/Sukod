@@ -207,6 +207,8 @@
   <Style Selector=":is(TextBlock).small"><Setter Property="FontSize" Value="{StaticResource TextSmall}" /></Style>
   <Style Selector=":is(TextBlock).wrap"><Setter Property="TextWrapping" Value="Wrap" /></Style>
   <Style Selector=":is(TextBlock).cut"><Setter Property="TextTrimming" Value="CharacterEllipsis" /></Style>
+  <!-- files with long names often differ only at the end -->
+  <Style Selector=".narrow :is(TextBlock).name"><Setter Property="TextWrapping" Value="Wrap" /><Setter Property="MaxLines" Value="2" /></Style>
   <Style Selector="c|SizeText"><Setter Property="UnitBrush" Value="{DynamicResource InkSoft}" /></Style>
 
   <!-- soft text on a colour field is a slightly see-through white -->
@@ -332,6 +334,7 @@
     </Setter>
     <Setter Property="Background" Value="Transparent" />
   </Style>
+  <Style Selector=".narrow ListBox.rows ListBoxItem"><Setter Property="MinHeight" Value="44" /></Style>
   <!-- the base theme paints a second layer here -->
   <Style Selector="ListBox.rows ListBoxItem /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
   <Style Selector="ListBox.rows ListBoxItem:pointerover"><Setter Property="Background" Value="{DynamicResource Hairline}" /></Style>

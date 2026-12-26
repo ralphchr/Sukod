@@ -211,6 +211,8 @@ public sealed class TreeRow(FoldersPage page, int index, int depth) : Observable
 {
     private const double Step = 20;
     private const int DeepestStep = 12;
+    private const double SmallStep = 10;
+    private const int DeepestSmallStep = 6;
 
     private bool _isOpen;
 
@@ -235,6 +237,8 @@ public sealed class TreeRow(FoldersPage page, int index, int depth) : Observable
 
     /// <summary>Very deep folders stop moving to the right, so their names keep some room.</summary>
     public double Indent => Math.Min(Depth, DeepestStep) * Step;
+
+    public double SmallIndent => Math.Min(Depth, DeepestSmallStep) * SmallStep;
 
     public bool CanOpen => page.Tree.Children(Index).Count > 0;
 

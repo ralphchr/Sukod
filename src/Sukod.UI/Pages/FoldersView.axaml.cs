@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using Avalonia.Controls;
-using Avalonia.Controls.Selection;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -17,15 +16,13 @@ public partial class FoldersView : UserControl
     public FoldersView()
     {
         InitializeComponent();
-        // the default one is slow when thousands of rows are marked
-        List.Selection = new SelectionModel<TreeRow> { SingleSelect = false };
         List.SelectionChanged += (_, _) => Selected();
         // before the list handles the keys itself
         List.AddHandler(KeyDownEvent, KeyPressed, RoutingStrategies.Tunnel);
         List.DoubleTapped += (_, e) =>
         {
-            // the arrow already took both clicks
-            if (e.Source is Control { DataContext: TreeRow row } source && source.FindAncestorOfType<Button>(true) is null)
+            // the arrow already took both clicks, and two taps can mark and unmark a row
+            if (!List.IsMarking && e.Source is Control { DataContext: TreeRow row } source && source.FindAncestorOfType<Button>(true) is null)
                 _ = row.Toggle();
         };
         Delete.Click += (_, _) => DeleteSelected();
