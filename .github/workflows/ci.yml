@@ -39,10 +39,5 @@ jobs:
       - run: dotnet workload install android
       # .NET 10 for Android supports up to JDK 21
       - run: dotnet build src/Sukod.Android -c Release -p:JavaSdkDirectory=$JAVA_HOME_21_X64
-      - name: check that the apk has no internet permission and no test code
-        run: |
-          apk=$(find src/Sukod.Android/bin/Release -name '*-Signed.apk' | head -1)
-          aapt2=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)aapt2
-          "$aapt2" dump xmltree --file AndroidManifest.xml "$apk" > manifest.txt
-          grep -q 'io.github.ralphchr.sukod' manifest.txt
-          if grep -iE 'android.permission.INTERNET|E: instrumentation|debuggable' manifest.txt; then exit 1; fi
+      - name: check that the apk asks for no internet, opens nothing to other apps and has no test code
+        run: sh tools/check-apk.sh "$(find src/Sukod.Android/bin/Release -name '*-Signed.apk' | head -1)"

@@ -10,6 +10,8 @@
     <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- the app shows .NET's error texts as reasons; a Release build would only keep their keys -->
+    <UseSystemResourceKeys>false</UseSystemResourceKeys>
     <!-- Shizuku's internal types get no C# class, and none is needed -->
     <NoWarn>$(NoWarn);BG8403;BG8605;BG8606</NoWarn>
   </PropertyGroup>
