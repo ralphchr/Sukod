@@ -16,6 +16,8 @@ public static class ChildShares
     /// <summary>The biggest entries, biggest first, and then the others when there are any.</summary>
     public static IReadOnlyList<ChildShare> Of(FolderContent content, int folder, int count, CancellationToken cancel)
     {
+        if (content.IsHidden(folder))
+            return [];
         var entries = content.Of(folder, cancel);
         // an entry without a size would only be an empty line in the legend
         var biggest = entries.Where(entry => entry.Size > 0)
