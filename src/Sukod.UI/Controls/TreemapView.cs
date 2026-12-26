@@ -165,7 +165,8 @@ public class TreemapView : EntryChart
                 return;
 
             var text = new StackPanel { Children = { new TextBlock { Text = Label, Classes = { "small", "strong", "cut" } } } };
-            if (room.Height >= lineHeight * 2 + 8)
+            // half a number would be a wrong one, and a character needs about 7 px
+            if (room.Height >= lineHeight * 2 + 8 && room.Width - (needsPlate ? 16 : 0) >= SizeText.Length * 7)
                 text.Children.Add(new TextBlock { Text = SizeText, Classes = { "small", "cut" } });
             foreach (var line in text.Children.OfType<TextBlock>())
                 ChartColours.SetText(line, needsPlate ? "Ink" : ChartColours.Text(Category));

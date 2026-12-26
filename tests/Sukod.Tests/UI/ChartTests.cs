@@ -612,6 +612,34 @@ public class ChartTests
         Assert.StartsWith("photo.jpg", Details(chart));
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_size_in_a_tile_is_never_cut_off(bool isIncomplete)
+    {
+        var chart = Create(typeof(TreemapView), await SampleDriveTree());
+        chart.IsIncomplete = _ => isIncomplete;
+        using var screen = new Screen(chart, 960, 600);
+        var sizes = 0;
+        for (var width = 960; width >= 320; width -= 40)
+        {
+            screen.Window.Width = width;
+            Dispatcher.UIThread.RunJobs();
+            await Show(screen, chart);
+            foreach (var item in Items(chart))
+            {
+                foreach (var text in item.GetVisualDescendants().OfType<TextBlock>().Where(text => text.Text == item.SizeText))
+                {
+                    sizes++;
+                    Assert.DoesNotContain(text.TextLayout.TextLines, line => line.HasCollapsed);
+                    Assert.True(text.Bounds.Width >= text.TextLayout.WidthIncludingTrailingWhitespace - 0.5, $"{item.SizeText} at {width}");
+                }
+            }
+        }
+
+        Assert.True(sizes > 50, $"only {sizes} sizes");
+    }
+
     [AvaloniaFact]
     public async Task Very_many_entries_share_a_tile_that_says_how_many_and_how_big()
     {
