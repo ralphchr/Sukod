@@ -111,6 +111,47 @@ public class MountTableTests
         Assert.Contains(new MountTable("1 0 8:1 / / rw - ext4 a rw\n" + mounts).Scanned, path => path.StartsWith("/x"));
 
     [Fact]
+    public void A_place_under_a_later_mount_on_its_parent_folder_does_not_count()
+    {
+        // partition 2 is mounted at /a/x and at /longer, and then something else is mounted at /a
+        var table = new MountTable("""
+            1 0 8:1 / / rw - ext4 a rw
+            2 1 8:2 / /a/x rw - ext4 b rw
+            3 1 8:2 / /longer rw - ext4 b rw
+            4 1 8:3 / /a rw - ext4 c rw
+            """);
+
+        Assert.Equal(["/", "/a", "/longer"], table.Scanned.Order(StringComparer.Ordinal));
+        Assert.Null(table.WhySkipped("/", "longer"));
+    }
+
+    [Fact]
+    public void Of_mounts_on_top_of_each_other_only_the_last_one_counts()
+    {
+        var table = new MountTable("""
+            1 0 8:1 / / rw - ext4 a rw
+            2 1 8:2 / /a rw - ext4 b rw
+            3 2 8:3 / /a rw - ext4 c rw
+            4 2 8:4 / /a/below rw - ext4 d rw
+            5 3 8:5 / /a/above rw - ext4 e rw
+            """);
+        Assert.Equal(["/", "/a", "/a/above"], table.Scanned.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void An_app_that_is_still_downloading_is_counted_where_its_blocks_are()
+    {
+        var table = new MountTable("""
+            1 0 8:1 / / rw - ext4 a rw
+            2 1 8:2 / /data rw - f2fs b rw
+            3 2 0:9 / /data/incremental/MT_1/mount rw - incremental-fs /data/incremental/MT_1/backing_store rw
+            4 2 0:9 /st_1 /data/app/some.app rw - incremental-fs /data/incremental/MT_1/backing_store rw
+            """);
+        Assert.Equal(["/", "/data"], table.Scanned.Order(StringComparer.Ordinal));
+        Assert.Equal("This is counted in /data/incremental/MT_1/backing_store.", table.WhySkipped("/data/app", "some.app"));
+    }
+
+    [Fact]
     public void Older_phones_name_the_real_place_of_shared_storage() => Assert.Equal(
         ["/"], new MountTable("1 0 8:1 / / rw - ext4 a rw\n2 1 0:9 / /mnt/runtime/default/emulated rw - sdcardfs /data/media rw").Scanned);
 
