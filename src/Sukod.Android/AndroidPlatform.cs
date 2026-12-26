@@ -87,7 +87,7 @@ public sealed class AndroidPlatform(Context context) : IPlatform
         var packages = context.PackageManager!;
         var stats = (StorageStatsManager)context.GetSystemService(Context.StorageStatsService)!;
         var apps = new List<AppUsage>();
-        var missing = 0;
+        var missing = new List<AppIssue>();
         foreach (var app in packages.GetInstalledApplications(PackageInfoFlags.MatchAll))
         {
             cancel.ThrowIfCancellationRequested();
@@ -102,10 +102,10 @@ public sealed class AndroidPlatform(Context context) : IPlatform
             {
                 // removed in the meantime
             }
-            catch (Exception)
+            catch (Exception e)
             {
                 // one app must not cost the user the whole list
-                missing++;
+                missing.Add(new AppIssue(app.PackageName!, e.Message));
             }
         }
 
