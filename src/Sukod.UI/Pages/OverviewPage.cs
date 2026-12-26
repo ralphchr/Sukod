@@ -6,18 +6,21 @@ namespace Sukod.UI.Pages;
 /// <summary>A row with a bar: a category or a folder.</summary>
 public sealed record ShareRow(string Name, string Details, long Size, double Share)
 {
-    public string ShareText => Texts.Percent(Share);
+    public string ShareText => IsUnknown ? "" : Texts.Percent(Share);
 
-    /// <summary>Something inside has an unknown size.</summary>
-    public bool IsIncomplete { get; init; }
+    /// <summary>Something inside has an unknown size, so this is the least it can be.</summary>
+    public bool IsAtLeast { get; init; }
 
-    public string SizeText => Texts.Size(Size, IsIncomplete);
+    /// <summary>Nothing of the size is known.</summary>
+    public bool IsUnknown { get; init; }
+
+    public string SizeText => IsAtLeast ? $"at least {Number}" : Number;
 
     /// <summary>For narrow screens, where "at least" is on the next line.</summary>
-    public string Number => ByteSize.Format(Size);
+    public string Number => IsUnknown ? "unknown" : ByteSize.Format(Size);
 
     /// <summary>What a screen reader says.</summary>
-    public string Label => $"{Name}, {Details}, {SizeText}, {ShareText}";
+    public string Label => string.Join(", ", new[] { Name, Details, SizeText, ShareText }.Where(part => part.Length > 0));
 }
 
 /// <summary>The totals of a scan.</summary>
@@ -162,9 +165,13 @@ public sealed class OverviewPage : Page
         // what couldn't be read can belong to any of these
         var isIncomplete = _scan.IsIncomplete(FileTree.Root);
         Attributes = attributes.Where(row => row.Files > 0)
-            .Select(row => Row(row.Label, Texts.Items(row.Files), row.Size) with { IsIncomplete = isIncomplete }).ToList();
-        Types = types.Select(row => Row(row.Label, Texts.Files(row.Files), row.Size) with { IsIncomplete = isIncomplete }).ToList();
-        LargestFolders = folders.Select(index => Row(tree.Name(index), Texts.Files(tree.FileCount(index)), tree.Size(index)) with { IsIncomplete = _scan.IsIncomplete(index) }).ToList();
+            .Select(row => Row(row.Label, Texts.Items(row.Files), row.Size) with { IsAtLeast = isIncomplete }).ToList();
+        Types = types.Select(row => Row(row.Label, Texts.Files(row.Files), row.Size) with { IsAtLeast = isIncomplete }).ToList();
+        LargestFolders = folders.Select(index => Row(tree.Name(index), Texts.Files(tree.FileCount(index)), tree.Size(index)) with
+        {
+            IsAtLeast = tree.Size(index) > 0 && _scan.IsIncomplete(index),
+            IsUnknown = tree.Size(index) == 0 && _scan.IsIncomplete(index),
+        }).ToList();
         _isLoaded = true;
         Changed("");
     }

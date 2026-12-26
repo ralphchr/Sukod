@@ -78,7 +78,7 @@ public sealed class FoldersTests : IDisposable
         // no size and no date: the details couldn't be read
         tree.AddChildren(top + 2, [new NewEntry("c.bin", 0, 0, 0, EntryFlags.None), File("empty.txt", 0)]);
         tree.Complete();
-        _shell.Use(Scan(tree));
+        _shell.Use(SamplePlatform.Scan(tree));
         var page = (FoldersPage)_shell.Tabs[2].Page;
         await page.Loaded;
         foreach (var name in new[] { "Outer", "Middle", "Phone" })
@@ -299,13 +299,7 @@ public sealed class FoldersTests : IDisposable
         tree.AddChildren(folder, Enumerable.Range(0, count)
             .Select(i => new NewEntry($"Sample {i:0000000}.bin", i * 100L, i * 100L, 1, EntryFlags.None)).ToArray());
         tree.Complete();
-        _shell.Use(Scan(tree));
+        _shell.Use(SamplePlatform.Scan(tree));
         return (FoldersPage)_shell.Tabs[2].Page;
     }
-
-    private static OpenScan Scan(FileTree tree) => new(new ScanResult
-    {
-        Tree = tree, Mode = AccessMode.Full, Issues = [], HasSizeOnDisk = true, FoundOnDisk = 0,
-        StartedAt = DateTimeOffset.Now, Duration = TimeSpan.Zero,
-    }, "Sample");
 }

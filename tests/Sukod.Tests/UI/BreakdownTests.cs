@@ -54,6 +54,52 @@ public sealed class BreakdownTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Unknown_sizes_never_look_like_empty_files()
+    {
+        var tree = new FileTree(@"S:\");
+        // no size and no date: the details couldn't be read
+        var first = tree.AddChildren(FileTree.Root,
+        [
+            new NewEntry("a.bin", 3 << 20, 3 << 20, 1, EntryFlags.None), new NewEntry("b.bin", 0, 0, 0, EntryFlags.None),
+            new NewEntry("link.bin", 0, 0, 0, EntryFlags.Link), new NewEntry("empty.bin", 0, 0, 1, EntryFlags.None),
+        ]);
+        tree.Complete();
+        _shell.Use(SamplePlatform.Scan(tree));
+        var page = (BreakdownPage)_shell.Tabs[3].Page;
+        _shell.Show(page);
+        page.View = page.Views[3];
+        await page.Loaded;
+
+        Assert.Equal(("Unknown size, 2 files, unknown", "Empty, 1 file, at least 0 B, 0%", "1 GB or more, 0 files, 0 B, 0%"),
+            (page.Rows[^1].Label, page.Rows[^2].Label, page.Rows[0].Label));
+        using var phone = new Screen(new MainView(_shell), 360, 800);
+        phone.Capture("breakdown-unknown-phone");
+        phone.CheckText("unknown sizes on a phone");
+
+        page.View = page.Views[^1];
+        await page.Loaded;
+        Assert.Equal(["a.bin: 3.0 MB", "b.bin: unknown size", "empty.bin: 0 B", "link.bin: unknown size"],
+            page.Files.Rows.Select(row => $"{row.Name}: {row.SizeText}").Order());
+        var folders = (FoldersPage)_shell.Tabs[2].Page;
+        await folders.Loaded;
+        Assert.Equal("unknown size", folders.Rows.Single(row => row.Name == "link.bin").SizeText);
+
+        Assert.Equal("b.bin, unknown size. Goes to the Recycle Bin.", await QuestionFor(first + 1));
+        Assert.Equal("2 items, at least 3.0 MB. Goes to the Recycle Bin.", await QuestionFor(first, first + 1));
+        Assert.Equal("empty.bin, 0 B. Goes to the Recycle Bin.", await QuestionFor(first + 3));
+
+        async Task<string> QuestionFor(params int[] items)
+        {
+            var deleting = DeleteFlow.RunAsync(_shell, _shell.Scan!, items);
+            await Wait.UntilAsync(() => _shell.Dialog is not null);
+            var text = _shell.Dialog!.Text;
+            _shell.Dialog.No();
+            await deleting;
+            return text;
+        }
+    }
+
+    [AvaloniaFact]
     public async Task Largest_files_are_sorted_and_stay_in_step_with_deletions()
     {
         var page = await ScanAsync();

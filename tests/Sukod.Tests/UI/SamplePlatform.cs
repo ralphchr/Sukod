@@ -1,5 +1,6 @@
 using Avalonia.Threading;
 using Sukod.Core;
+using Sukod.UI;
 
 namespace Sukod.Tests;
 
@@ -83,6 +84,13 @@ public sealed class SamplePlatform : IPlatform, IDisposable
     public Task<AccessRequestResult> RequestAppUsageAsync() => throw new NotSupportedException();
 
     public Task<IReadOnlyList<AppUsage>> GetAppUsageAsync(CancellationToken cancel) => throw new NotSupportedException();
+
+    /// <summary>A finished scan of a tree that a test made itself.</summary>
+    public static OpenScan Scan(FileTree tree) => new(new ScanResult
+    {
+        Tree = tree, Mode = AccessMode.Full, Issues = [], HasSizeOnDisk = true, FoundOnDisk = 0,
+        StartedAt = DateTimeOffset.Now, Duration = TimeSpan.Zero,
+    }, "Sample");
 
     public string DataFolder { get; } = Path.Combine(Path.GetTempPath(), "sukod-test-" + Guid.NewGuid().ToString("N"));
 

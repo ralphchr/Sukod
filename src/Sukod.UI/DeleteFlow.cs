@@ -73,9 +73,10 @@ public static class DeleteFlow
         if (plan.Blocked.Count > 0)
             notes.Add($"Left alone because they can't be deleted: {Texts.Number(plan.Blocked.Count)}.");
 
+        var size = Texts.Size(plan.TotalSize, plan.Items.Any(scan.IsIncomplete));
         return new Dialog(
             plan.FileCount > 0 ? $"Delete {Texts.Files(plan.FileCount)}?" : $"Delete {Texts.Items(plan.Items.Count)}?",
-            $"{(plan.Items.Count == 1 ? tree.Name(plan.Items[0]) : Texts.Items(plan.Items.Count))}, {ByteSize.Format(plan.TotalSize)} in total. {target}",
+            $"{(plan.Items.Count == 1 ? tree.Name(plan.Items[0]) : Texts.Items(plan.Items.Count))}, {size}. {target}",
             "Delete")
         {
             Notes = notes, Items = items,

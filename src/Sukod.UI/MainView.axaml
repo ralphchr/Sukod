@@ -27,7 +27,7 @@
         <TextBlock Grid.Column="2" Classes="soft" Text="{Binding ShareText}" TextAlignment="Right" />
         <TextBlock Grid.Row="1" Classes="small-screen soft small" Text="{Binding Details}" />
         <Panel Grid.Row="1" Grid.Column="1" Classes="small-screen" HorizontalAlignment="Right">
-          <TextBlock Classes="soft small" Text="at least" IsVisible="{Binding IsIncomplete}" />
+          <TextBlock Classes="soft small" Text="at least" IsVisible="{Binding IsAtLeast}" />
         </Panel>
         <c:TickMeter Grid.Row="2" Grid.ColumnSpan="3" Height="10" Margin="0,6,0,0" Value="{Binding Share}" />
       </Grid>

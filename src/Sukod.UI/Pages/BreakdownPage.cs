@@ -131,8 +131,11 @@ public sealed class BreakdownPage : Page
         if (load != _loads)
             return;
 
-        Rows = rows.Select(row =>
-            new ShareRow(row.Label, Texts.Files(row.Files), row.Size, Texts.Share(row.Size, total)) { IsIncomplete = IsIncomplete }).ToList();
+        Rows = rows.Select(row => new ShareRow(row.Label, Texts.Files(row.Files), row.Size, Texts.Share(row.Size, total))
+        {
+            IsUnknown = row is { Label: "Unknown size", Files: > 0 },
+            IsAtLeast = IsIncomplete && row is { Label: not "Unknown size", Files: > 0 },
+        }).ToList();
         Files.Rows = Files.RowsFor(files);
         var highlight = view.Highlight?.Invoke(rows);
         HighlightName = view.Rows is null ? $"{Texts.Files(files.Length)}" : highlight?.Label;
