@@ -17,7 +17,7 @@ internal sealed class DeletionRun(
     private readonly Dictionary<int, int> _keptCopies = [];
     private readonly List<int> _gone = [];
     private readonly List<ScanIssue> _failed = [];
-    private Dictionary<(long, long, DateTime?), LinkedFile>? _linkedFiles;
+    private LinkedFiles? _linkedFiles;
     private long _freed, _recycled;
 
     public DeletionReport Run()
@@ -374,16 +374,11 @@ internal sealed class DeletionRun(
         {
             if (tree.IsFolder(file))
                 continue;
-            var size = tree.Allocated(file);
-            var inBin = recycled;
-            if (tree.Has(file, EntryFlags.HardLinked | EntryFlags.HardLinkCopy))
+            var (size, inBin) = (tree.Allocated(file), recycled);
+            if (LinkedFiles.IsLinked(tree, file))
             {
-                _linkedFiles ??= FindLinkedFiles();
-                var linked = _linkedFiles[LinkKey(file)];
-                linked.NamesLeft--;
-                // a name in the Recycle Bin keeps the file alive
-                inBin = linked.Recycled |= recycled;
-                size *= linked.CountGone();
+                (var gone, inBin) = (_linkedFiles ??= new LinkedFiles(tree)).Lose(file, recycled);
+                size *= gone;
             }
 
             if (inBin)
@@ -394,50 +389,5 @@ internal sealed class DeletionRun(
 
         tree.Remove(index);
         _gone.Add(index);
-    }
-
-    /// <remarks>
-    /// The tree doesn't know which names belong together, but names of one file always share size and date.
-    /// Files that share both by chance are counted late rather than too early.
-    /// </remarks>
-    private Dictionary<(long, long, DateTime?), LinkedFile> FindLinkedFiles()
-    {
-        var all = new Dictionary<(long, long, DateTime?), LinkedFile>();
-        for (var i = 1; i < tree.Count; i++)
-        {
-            if (!tree.Has(i, EntryFlags.HardLinked | EntryFlags.HardLinkCopy))
-                continue;
-            if (!all.TryGetValue(LinkKey(i), out var linked))
-                all[LinkKey(i)] = linked = new LinkedFile();
-            if (tree.Has(i, EntryFlags.HardLinked))
-                linked.Files++;
-            if (!tree.Has(i, EntryFlags.Removed))
-                linked.NamesLeft++;
-        }
-
-        // files that were already gone before this deletion
-        foreach (var linked in all.Values)
-            linked.CountGone();
-        return all;
-    }
-
-    private (long, long, DateTime?) LinkKey(int file) => (tree.Size(file), tree.Allocated(file), tree.Modified(file));
-
-    private sealed class LinkedFile
-    {
-        public int Files;
-        public int NamesLeft;
-        public bool Recycled;
-        private int _counted;
-
-        /// <summary>Number of files that lost their last name since the previous call.</summary>
-        public int CountGone()
-        {
-            // with fewer names than files left, at least the difference must be gone
-            var gone = Math.Max(0, Files - NamesLeft);
-            var more = gone - _counted;
-            _counted = gone;
-            return more;
-        }
     }
 }

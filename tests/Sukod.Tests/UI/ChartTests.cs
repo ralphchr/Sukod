@@ -53,6 +53,10 @@ public class ChartTests
         return chart;
     }
 
+    /// <summary>The sizes added up for the filter, which are large and must not be kept without a reason.</summary>
+    private static object? Content(EntryChart chart) =>
+        typeof(EntryChart).GetField("_content", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(chart);
+
     private static string?[] Shown(EntryChart chart) =>
         chart.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
 
@@ -592,6 +596,184 @@ public class ChartTests
         Assert.Single(places);
     }
 
+    /// <summary>What is marked can be deleted, so nothing may stay marked that the picture doesn't show.</summary>
+    [AvaloniaTheory]
+    [InlineData(typeof(TreemapView))]
+    [InlineData(typeof(PieChart))]
+    public async Task The_mark_goes_when_its_entry_leaves_the_picture(Type kind)
+    {
+        var tree = SmallTree();
+        var (films, music, photo) = (Find(tree, "films"), Find(tree, "music"), Find(tree, "photo.jpg"));
+        var chart = Create(kind, tree);
+        using var screen = new Screen(chart, 600, 500);
+        await Show(screen, chart);
+        var places = new List<(int, int?)>();
+        chart.PlaceChanged += (_, _) => places.Add((chart.Folder, chart.Selected));
+
+        // filtered out
+        chart.Selected = photo;
+        chart.Filter = new EntryFilter { Text = "*.mp4" };
+        await Show(screen, chart);
+        Assert.Null(chart.Selected);
+        Assert.Equal([(FileTree.Root, null)], places);
+        Assert.StartsWith("400 B in", Details(chart));
+
+        // marked while it is filtered out
+        chart.Selected = photo;
+        await Show(screen, chart);
+        Assert.Null(chart.Selected);
+        Assert.Equal(2, places.Count);
+
+        // still there
+        chart.Selected = films;
+        chart.Filter = EntryFilter.Everything;
+        await Show(screen, chart);
+        Assert.Equal(films, chart.Selected);
+        Assert.StartsWith("films,", Details(chart));
+        Assert.Equal(2, places.Count);
+
+        // the page only opened another folder
+        chart.Folder = music;
+        await Show(screen, chart);
+        Assert.Null(chart.Selected);
+        Assert.Equal((music, null), places[^1]);
+        Assert.Equal(3, places.Count);
+
+        // and in both orders together with a mark
+        (chart.Folder, chart.Selected) = (films, Find(tree, "b.mp4"));
+        await Show(screen, chart);
+        Assert.StartsWith("b.mp4,", Details(chart));
+        (chart.Selected, chart.Folder) = (Find(tree, "c.mp3"), music);
+        await Show(screen, chart);
+        Assert.StartsWith("c.mp3,", Details(chart));
+        Assert.Equal(3, places.Count);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(typeof(TreemapView))]
+    [InlineData(typeof(PieChart))]
+    public async Task A_marked_entry_in_the_group_is_named(Type kind)
+    {
+        var tree = SmallTree();
+        tree.AddFlags(Find(tree, "nothing"), EntryFlags.Unreadable);
+        var chart = Create(kind, tree);
+        using var screen = new Screen(chart, 600, 500);
+        await Show(screen, chart);
+        var changes = 0;
+        chart.PlaceChanged += (_, _) => changes++;
+
+        chart.Selected = Find(tree, "tiny");
+        Assert.Equal("Marked: tiny, 0 B, in the group \"2 other items\"", Details(chart));
+        await Show(screen, chart);
+        Assert.Equal(Find(tree, "tiny"), chart.Selected);
+        chart.IsIncomplete = i => i == Find(tree, "nothing");
+        chart.Selected = Find(tree, "nothing");
+        await Show(screen, chart);
+        Assert.Equal("Marked: nothing, unknown size, in the group \"2 other items\"", Details(chart));
+
+        // the line comes back after something else was pointed at
+        screen.Window.MouseMove(Middle(screen, Item(chart, "films")));
+        Assert.StartsWith("films,", Details(chart));
+        screen.Window.MouseMove(new Point(-5, -5));
+        Assert.StartsWith("Marked: nothing,", Details(chart));
+
+        // a smaller window moves an entry into the group
+        chart.Selected = Find(tree, "photo.jpg");
+        await Show(screen, chart);
+        screen.Window.Height = 40;
+        Dispatcher.UIThread.RunJobs();
+        await Show(screen, chart);
+        Assert.Equal(Find(tree, "photo.jpg"), chart.Selected);
+        Assert.StartsWith(chart is TreemapView ? "Marked: photo.jpg, 200 B, in the group \"6 other items\"" : "photo.jpg, Pictures, 200 B", Details(chart));
+        Assert.Equal(0, changes);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(typeof(TreemapView))]
+    [InlineData(typeof(PieChart))]
+    public async Task An_error_is_said_and_the_next_try_starts_again(Type kind)
+    {
+        var tree = SmallTree();
+        var chart = Create(kind, tree);
+        using var screen = new Screen(chart, 600, 500);
+        await Show(screen, chart);
+        chart.Selected = Find(tree, "films");
+        var changes = 0;
+        chart.PlaceChanged += (_, _) => changes++;
+
+        var isBroken = true;
+        chart.IsIncomplete = _ => isBroken && !Dispatcher.UIThread.CheckAccess() ? throw new InvalidOperationException("Out of memory.") : false;
+        await Show(screen, chart);
+
+        Assert.Equal("The files couldn't be added up. Out of memory.", Details(chart));
+        Assert.Equal(Details(chart), AutomationProperties.GetName(chart));
+        Assert.Empty(Items(chart));
+        Assert.Null(Content(chart));
+        // nothing on screen is marked any more
+        Assert.Equal((null, 1), (chart.Selected, changes));
+
+        isBroken = false;
+        chart.Folder = Find(tree, "films");
+        await Show(screen, chart);
+        Assert.Equal(["a.mp4", "b.mp4"], Items(chart).Select(item => item.Label));
+
+        isBroken = true;
+        chart.Filter = new EntryFilter { MinSize = 1 };
+        await Show(screen, chart);
+        Assert.Empty(Items(chart));
+        // the keys still lead out of the folder
+        isBroken = false;
+        chart.Focus();
+        Press(screen, Key.Back);
+        await Show(screen, chart);
+        Assert.Equal((FileTree.Root, 4), (chart.Folder, Items(chart).Length));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(typeof(TreemapView))]
+    [InlineData(typeof(PieChart))]
+    public async Task Leaving_the_page_stops_the_work_and_coming_back_starts_it_again(Type kind)
+    {
+        var tree = SmallTree();
+        using var gate = new ManualResetEventSlim(true);
+        var chart = Create(kind, tree);
+        chart.IsIncomplete = Behind(gate);
+        var page = new ContentControl { Content = chart };
+        using var screen = new Screen(page, 600, 500);
+        await Show(screen, chart);
+        var before = Items(chart);
+
+        gate.Reset();
+        chart.Filter = new EntryFilter { MinSize = 250 };
+        page.Content = null;
+        gate.Set();
+        await chart.Ready;
+        Assert.Equal(before, Items(chart));
+        Assert.Null(Content(chart));
+
+        // nothing starts while nobody can see it
+        var asked = 0;
+        chart.IsIncomplete = _ =>
+        {
+            Interlocked.Increment(ref asked);
+            return false;
+        };
+        chart.Filter = new EntryFilter { MinSize = 150 };
+        chart.Refresh();
+        await chart.Ready;
+        Assert.Equal((0, before.Length), (asked, Items(chart).Length));
+
+        page.Content = chart;
+        await Show(screen, chart);
+        Assert.Equal(["films", "music", "photo.jpg"], Items(chart).Select(item => item.Label));
+        Assert.True(asked > 0);
+        page.Content = null;
+        page.Content = chart;
+        await Show(screen, chart);
+        Click(screen, Item(chart, "photo.jpg"));
+        Assert.Equal(Find(tree, "photo.jpg"), chart.Selected);
+    }
+
     [AvaloniaTheory]
     [InlineData(typeof(TreemapView))]
     [InlineData(typeof(PieChart))]
@@ -679,14 +861,13 @@ public class ChartTests
         chart.Filter = new EntryFilter { MinSize = 1 };
         using var screen = new Screen(chart, 600, 500);
         await Show(screen, chart);
-        var field = typeof(EntryChart).GetField("_content", BindingFlags.NonPublic | BindingFlags.Instance)!;
         async Task<bool> IsKept(Action change)
         {
-            var before = field.GetValue(chart);
+            var before = Content(chart);
             change();
             Dispatcher.UIThread.RunJobs();
             await Show(screen, chart);
-            return ReferenceEquals(before, field.GetValue(chart));
+            return ReferenceEquals(before, Content(chart));
         }
 
         Assert.True(await IsKept(() => screen.Window.Width = 700));

@@ -766,6 +766,35 @@ public class DeletionTests
         Assert.True(File.Exists(Path.Join(outside.Path, "target")));
     }
 
+    [Theory]
+    [InlineData(new[] { "one" }, 0)]
+    [InlineData(new[] { "one", "one again" }, 50)]
+    [InlineData(new[] { "folder" }, 5)]
+    [InlineData(new[] { "folder", "two again" }, 25)]
+    [InlineData(new[] { "folder", "one", "one again", "two again" }, 75)]
+    public async Task The_question_promises_no_more_than_the_deletion_frees(string[] names, long size)
+    {
+        var disk = new FakeDisk();
+        disk.NotRecyclable.UnionWith(names);
+        disk.File("one", new string('1', 50), id: 1);
+        disk.File("one again", new string('1', 50), id: 1);
+        disk.File(@"folder\two", new string('2', 20), id: 2);
+        disk.File(@"folder\plain", new string('3', 5), id: 3);
+        disk.File("two again", new string('2', 20), id: 2);
+        var tree = await disk.Scan();
+
+        var plan = Deletion.Plan(tree, names.Select(name => FakeDisk.Find(tree, name)), disk);
+        Assert.Equal(size, plan.TotalSize);
+        var report = await Deletion.ExecuteAsync(tree, plan, disk, disk, allowPermanent: true, null, TestContext.Current.CancellationToken);
+        Assert.Empty(report.Failed);
+        // this disk uses ten times the size
+        Assert.Equal(size * 10, report.FreedSize);
+
+        // the last name of a file whose other name went earlier
+        if (names is ["one"])
+            Assert.Equal(50, Deletion.Plan(tree, [FakeDisk.Find(tree, "one again")], disk).TotalSize);
+    }
+
     /// <summary>
     /// A generated folder with a\sub\file and b\file, and another folder outside with the same file. All look alike.
     /// </summary>

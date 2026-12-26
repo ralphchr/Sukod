@@ -1,0 +1,70 @@
+namespace Sukod.Core;
+
+/// <summary>
+/// Finds out when the last name of a hard-linked file goes, because only that frees its space. Knows the names inside
+/// the scan only.
+/// </summary>
+/// <remarks>
+/// The tree doesn't know which names belong together, but names of one file always share size and date.
+/// Files that share both by chance are counted late rather than too early.
+/// </remarks>
+internal sealed class LinkedFiles
+{
+    private const EntryFlags Linked = EntryFlags.HardLinked | EntryFlags.HardLinkCopy;
+
+    private readonly FileTree _tree;
+    private readonly Dictionary<(long, long, DateTime?), Alike> _all = [];
+
+    public LinkedFiles(FileTree tree)
+    {
+        _tree = tree;
+        for (var i = 1; i < tree.Count; i++)
+        {
+            if (!IsLinked(tree, i))
+                continue;
+            if (!_all.TryGetValue(KeyOf(i), out var alike))
+                _all[KeyOf(i)] = alike = new Alike();
+            if (tree.Has(i, EntryFlags.HardLinked))
+                alike.Files++;
+            if (!tree.Has(i, EntryFlags.Removed))
+                alike.NamesLeft++;
+        }
+
+        // files that were already gone before
+        foreach (var alike in _all.Values)
+            alike.CountGone();
+    }
+
+    public static bool IsLinked(FileTree tree, int file) => tree.Has(file, Linked);
+
+    /// <summary>Takes one name away.</summary>
+    /// <param name="recycled">The name goes to the Recycle Bin, which keeps the file alive.</param>
+    /// <returns>How many files lost their last name with it, and whether one of their names is in the Recycle Bin.</returns>
+    public (int Gone, bool InBin) Lose(int file, bool recycled)
+    {
+        var alike = _all[KeyOf(file)];
+        alike.NamesLeft--;
+        alike.Recycled |= recycled;
+        return (alike.CountGone(), alike.Recycled);
+    }
+
+    private (long, long, DateTime?) KeyOf(int file) => (_tree.Size(file), _tree.Allocated(file), _tree.Modified(file));
+
+    private sealed class Alike
+    {
+        public int Files;
+        public int NamesLeft;
+        public bool Recycled;
+        private int _counted;
+
+        /// <summary>Number of files that lost their last name since the previous call.</summary>
+        public int CountGone()
+        {
+            // with fewer names than files left, at least the difference must be gone
+            var gone = Math.Max(0, Files - NamesLeft);
+            var more = gone - _counted;
+            _counted = gone;
+            return more;
+        }
+    }
+}

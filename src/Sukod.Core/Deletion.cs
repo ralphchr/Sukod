@@ -22,6 +22,10 @@ public sealed record BlockedItem(int Index, DeletionBlock Reason);
 /// <summary>What a deletion would do, for the confirmation dialog. Nothing is deleted until it is executed.</summary>
 /// <param name="Items">Entries to delete. An entry inside another selected folder is left out, so nothing counts twice.</param>
 /// <param name="PermanentItems">The part of <paramref name="Items"/> that can't go to the Recycle Bin.</param>
+/// <param name="TotalSize">
+/// Logical size of the files that would be gone. A file with another name left counts as 0, because nothing is freed
+/// before its last name goes. Only names inside the scan are known.
+/// </param>
 /// <param name="HiddenOrSystemFiles">Files that need the extra warning.</param>
 /// <param name="CloudOnlyFiles">Files that are only stored online. Deleting them here also removes them there.</param>
 /// <param name="CloudOnlySize">Logical size of those files, as in <paramref name="TotalSize"/>.</param>
@@ -90,11 +94,18 @@ public static class Deletion
             blocked.Add(new BlockedItem(kept, DeletionBlock.LastCopy));
         }
 
-        var cloudOnly = items.SelectMany(item => tree.IsFolder(item) ? tree.Descendants(item) : [item])
-            .Where(index => !tree.IsFolder(index) && tree.Has(index, EntryFlags.CloudOnly)).ToList();
+        var (size, cloudOnly) = (0L, new List<int>());
+        LinkedFiles? linked = null;
+        foreach (var file in items.SelectMany(item => tree.IsFolder(item) ? tree.Descendants(item) : [item]).Where(index => !tree.IsFolder(index)))
+        {
+            size += LinkedFiles.IsLinked(tree, file) ? tree.Size(file) * (linked ??= new LinkedFiles(tree)).Lose(file, false).Gone : tree.Size(file);
+            if (tree.Has(file, EntryFlags.CloudOnly))
+                cloudOnly.Add(file);
+        }
+
         return new DeletionPlan(
             [.. items], blocked, [.. items.Where(item => !platform.Remover.CanRecycle(tree.FullPath(item)))],
-            items.Sum(tree.FileCount), items.Sum(tree.Size), items.Sum(item => HiddenOrSystemFiles(tree, item)),
+            items.Sum(tree.FileCount), size, items.Sum(item => HiddenOrSystemFiles(tree, item)),
             cloudOnly.Count, cloudOnly.Sum(tree.Size));
     }
 
