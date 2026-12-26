@@ -60,7 +60,7 @@
         <Panel>
           <ScrollViewer Name="Picture" />
           <!-- the picture fades out while there is more of it below -->
-          <Border Name="More" Height="40" VerticalAlignment="Bottom" Background="{DynamicResource Card}" IsHitTestVisible="False" IsVisible="False">
+          <Border Name="More" Height="28" VerticalAlignment="Bottom" Background="{DynamicResource Card}" IsHitTestVisible="False" IsVisible="False">
             <Border.OpacityMask>
               <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
                 <GradientStop Offset="0" Color="Transparent" />
