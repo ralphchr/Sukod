@@ -145,6 +145,12 @@ public sealed class FileTree
     /// <summary>Size on disk, totalled like <see cref="Size"/>.</summary>
     public long Allocated(int index) => IsFolder(index) ? FolderAt(index).Allocated : NodeAt(index).Allocated;
 
+    /// <summary>
+    /// True for a file or link whose details couldn't be read: it is listed without a size and a date, so its size of 0
+    /// says nothing. An empty file with an invalid date looks the same.
+    /// </summary>
+    public bool HasUnknownSize(int index) => !IsFolder(index) && Size(index) == 0 && Modified(index) is null;
+
     /// <summary>Last change in UTC, or null when unknown.</summary>
     public DateTime? Modified(int index)
     {
