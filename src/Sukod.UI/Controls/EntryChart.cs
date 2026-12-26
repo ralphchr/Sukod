@@ -65,7 +65,7 @@ public abstract class EntryChart : Panel
         });
     }
 
-    /// <summary>Raised after the user opened a folder, went back or marked an entry.</summary>
+    /// <summary>Raised after the user opened a folder, went back or marked an entry, and when what was shown or marked is gone.</summary>
     public event EventHandler? PlaceChanged;
 
     /// <summary>Setting it goes to its root, so set the folder after it.</summary>
@@ -126,7 +126,20 @@ public abstract class EntryChart : Panel
     }
 
     /// <summary>Call it after entries were deleted.</summary>
-    public void Refresh() => Ready = UpdateAsync();
+    public void Refresh()
+    {
+        if (Tree is { } tree)
+        {
+            var folder = Folder;
+            while (tree.Has(folder, EntryFlags.Removed))
+                folder = tree.Parent(folder);
+            var isMarkGone = Selected is { } selected && tree.Has(selected, EntryFlags.Removed);
+            if (folder != Folder || isMarkGone)
+                GoTo(folder, isMarkGone ? null : Selected);
+        }
+
+        ShowAgain();
+    }
 
     /// <summary>Runs in the background. The result puts everything on screen.</summary>
     protected abstract Action Prepare(FileTree tree, FolderContent content, int folder, Size area, CancellationToken cancel);
@@ -157,7 +170,7 @@ public abstract class EntryChart : Panel
 
     internal void Activate(ChartItem item)
     {
-        if (_isStale)
+        if (!IsCurrent(item))
             return;
         if (!item.IsGroup && Tree!.Children(item.Index).Count > 0)
             GoTo(item.Index, null);
@@ -187,8 +200,7 @@ public abstract class EntryChart : Panel
         if (change.Property == TreeProperty || change.Property == FolderProperty || change.Property == FilterProperty
             || change.Property == IsIncompleteProperty)
         {
-            _isStale = true;
-            Refresh();
+            ShowAgain();
         }
         else if (change.Property == SelectedProperty)
         {
@@ -199,7 +211,7 @@ public abstract class EntryChart : Panel
     protected override void OnGotFocus(FocusChangedEventArgs e)
     {
         base.OnGotFocus(e);
-        if (e.Source is not ChartItem item)
+        if (e.Source is not ChartItem item || !IsCurrent(item))
             return;
         int? selected = item.IsGroup ? null : item.Index;
         if (selected != Selected)
@@ -279,7 +291,7 @@ public abstract class EntryChart : Panel
         ArrangePicture(Area);
         // children can't change in the middle of a layout
         if (Area.Size != before && (DependsOnSize || IsEmpty(before)))
-            Dispatcher.UIThread.Post(Refresh);
+            Dispatcher.UIThread.Post(Update);
         return finalSize;
     }
 
@@ -297,6 +309,18 @@ public abstract class EntryChart : Panel
         SetCurrentValue(SelectedProperty, selected);
         PlaceChanged?.Invoke(this, EventArgs.Empty);
     }
+
+    /// <summary>Until the next picture is ready, the old one stays on screen, but nothing in it can be marked or opened.</summary>
+    private void ShowAgain()
+    {
+        _isStale = true;
+        Update();
+    }
+
+    private void Update() => Ready = UpdateAsync();
+
+    /// <summary>False for what is left of an older picture, whose numbers can mean something else by now, and for deleted entries.</summary>
+    private bool IsCurrent(ChartItem item) => !_isStale && Items.Contains(item) && !Tree!.Has(item.Index, EntryFlags.Removed);
 
     private async Task UpdateAsync()
     {

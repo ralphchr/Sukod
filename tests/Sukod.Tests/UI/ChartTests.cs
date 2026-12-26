@@ -442,6 +442,132 @@ public class ChartTests
         Assert.StartsWith(@"X:\ holds 1000 B in 6 files", AutomationProperties.GetName(chart));
     }
 
+    /// <summary>Holds the next picture back while the gate is closed, so that the old one stays on screen.</summary>
+    private static Func<int, bool> Behind(ManualResetEventSlim gate) => _ =>
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+            gate.Wait(TimeSpan.FromSeconds(20));
+        return false;
+    };
+
+    /// <summary>Whatever is marked can be deleted, so it must always be an entry of the folder that is shown.</summary>
+    [AvaloniaTheory]
+    [InlineData(typeof(TreemapView))]
+    [InlineData(typeof(PieChart))]
+    public async Task Old_entries_on_screen_do_nothing(Type kind)
+    {
+        var tree = SmallTree();
+        var (films, music) = (Find(tree, "films"), Find(tree, "music"));
+        using var gate = new ManualResetEventSlim(true);
+        var chart = Create(kind, tree);
+        chart.IsIncomplete = Behind(gate);
+        using var screen = new Screen(chart, 600, 500);
+        await Show(screen, chart);
+        var places = new List<(int, int?)>();
+        chart.PlaceChanged += (_, _) => places.Add((chart.Folder, chart.Selected));
+        void Try(string label)
+        {
+            var old = Item(chart, label);
+            old.Focus();
+            Click(screen, old);
+            Press(screen, Key.Enter);
+            Assert.IsAssignableFrom<IInvokeProvider>(ControlAutomationPeer.CreatePeerForElement(old)).Invoke();
+        }
+
+        // while another folder is prepared
+        gate.Reset();
+        chart.Folder = films;
+        Try("photo.jpg");
+        Try("music");
+        Assert.Equal((films, null), (chart.Folder, chart.Selected));
+        gate.Set();
+        await Show(screen, chart);
+        Assert.Equal((films, null), (chart.Folder, chart.Selected));
+
+        // a screen reader can keep an entry that is no longer there
+        chart.Back();
+        await Show(screen, chart);
+        var last = Assert.IsAssignableFrom<IInvokeProvider>(ControlAutomationPeer.CreatePeerForElement(Item(chart, "music")));
+        chart.Folder = films;
+        await Show(screen, chart);
+        chart.Selected = null;
+        last.Invoke();
+        Assert.Equal((films, null), (chart.Folder, chart.Selected));
+
+        // while a new scan is prepared, whose numbers mean something else
+        chart.Folder = FileTree.Root;
+        await Show(screen, chart);
+        places.Clear();
+        var other = new FileTree(@"Y:\");
+        other.AddChildren(FileTree.Root, [new("only", 5, 5, 0, 0)]);
+        other.Complete();
+        gate.Reset();
+        chart.Tree = other;
+        chart.IsIncomplete = Behind(gate);
+        Try("photo.jpg");
+        Try("music");
+        gate.Set();
+        await Show(screen, chart);
+        Assert.Equal((FileTree.Root, null), (chart.Folder, chart.Selected));
+        Assert.Empty(places);
+        Assert.Equal("only", Assert.Single(Items(chart)).Label);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(typeof(TreemapView))]
+    [InlineData(typeof(PieChart))]
+    public async Task Deleted_entries_are_never_shown_or_marked(Type kind)
+    {
+        var tree = SmallTree();
+        var (films, music, photo) = (Find(tree, "films"), Find(tree, "music"), Find(tree, "photo.jpg"));
+        using var gate = new ManualResetEventSlim(true);
+        var chart = Create(kind, tree);
+        chart.IsIncomplete = Behind(gate);
+        using var screen = new Screen(chart, 600, 500);
+        await Show(screen, chart);
+        var places = new List<(int, int?)>();
+        chart.PlaceChanged += (_, _) => places.Add((chart.Folder, chart.Selected));
+
+        // the old picture stays until the new one is ready, also before the chart hears about it
+        tree.Remove(music);
+        Click(screen, Item(chart, "music"));
+        Assert.Equal((FileTree.Root, null), (chart.Folder, chart.Selected));
+        gate.Reset();
+        chart.Refresh();
+        Click(screen, Item(chart, "music"));
+        Click(screen, Item(chart, "films"));
+        Assert.Equal((FileTree.Root, null), (chart.Folder, chart.Selected));
+        gate.Set();
+        await Show(screen, chart);
+        Assert.DoesNotContain(Items(chart), item => item.Label == "music");
+        Assert.Empty(places);
+
+        chart.Selected = photo;
+        tree.Remove(photo);
+        chart.Refresh();
+        Assert.Null(chart.Selected);
+        Assert.Equal([(FileTree.Root, null)], places);
+
+        // out of a folder that is gone, to the nearest one that isn't
+        chart.Folder = films;
+        chart.Selected = Find(tree, "a.mp4");
+        await Show(screen, chart);
+        places.Clear();
+        tree.Remove(films);
+        chart.Refresh();
+        Assert.Equal((FileTree.Root, null), (chart.Folder, chart.Selected));
+        Assert.Equal([(FileTree.Root, null)], places);
+        await Show(screen, chart);
+        Assert.Equal(["notes.txt", Rest(chart)], Items(chart).Select(item => item.Label));
+
+        // what is still there stays marked, and the page isn't told anything new
+        chart.Selected = Find(tree, "notes.txt");
+        chart.Refresh();
+        await Show(screen, chart);
+        Assert.Equal(Find(tree, "notes.txt"), chart.Selected);
+        Assert.Single(places);
+    }
+
     [AvaloniaTheory]
     [InlineData(typeof(TreemapView))]
     [InlineData(typeof(PieChart))]
