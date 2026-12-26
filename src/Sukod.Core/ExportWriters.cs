@@ -8,6 +8,7 @@ namespace Sukod.Core;
 internal static class ExportWriters
 {
     private const string DateFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'";
+    private const string Incomplete = "At least, not everything inside could be read";
 
     public static void WriteCsv(ScanResult scan, Stream output, CancellationToken cancel)
     {
@@ -16,17 +17,18 @@ internal static class ExportWriters
         Row("Path", "Type", "Size", "Size on disk", "Modified", "Flags", "Details");
 
         var tree = scan.Tree;
+        var incomplete = tree.FindIncomplete();
         Row(
             tree.RootPath, "Scan", Number(tree.Size(FileTree.Root)), OnDisk(FileTree.Root), Date(scan.StartedAt.UtcDateTime), "",
-            $"Access: {scan.Mode}. Limited: {YesNo(scan.IsLimited)}. Stopped early: {YesNo(scan.Cancelled)}. Unreadable items: {Number(scan.Issues.Count)}.");
-        var incomplete = tree.FindIncomplete();
+            $"Access: {scan.Mode}. Limited: {YesNo(scan.IsLimited)}. Stopped early: {YesNo(scan.Cancelled)}. Unreadable items: {Number(scan.Issues.Count)}."
+            + (incomplete[FileTree.Root] ? $" {Incomplete}." : ""));
         foreach (var (index, path) in Entries(tree, cancel))
         {
             var flags = tree.Flags(index) & ~EntryFlags.Folder;
             Row(
                 path, TypeOf(tree, index), tree.HasUnknownSize(index) ? "" : Number(tree.Size(index)), OnDisk(index), Date(tree.Modified(index)),
                 flags == EntryFlags.None ? "" : flags.ToString(),
-                tree.IsFolder(index) && incomplete[index] ? "At least, not everything inside could be read" : "");
+                tree.IsFolder(index) && incomplete[index] ? Incomplete : "");
         }
 
         foreach (var issue in scan.Issues)
@@ -51,6 +53,7 @@ internal static class ExportWriters
     {
         using var writer = new Utf8JsonWriter(output);
         var tree = scan.Tree;
+        var incomplete = tree.FindIncomplete();
         writer.WriteStartObject();
         writer.WriteString("root", ValidText(tree.RootPath));
         writer.WriteString("mode", scan.Mode.ToString());
@@ -64,6 +67,8 @@ internal static class ExportWriters
         writer.WriteNumber("size", tree.Size(FileTree.Root));
         if (scan.HasSizeOnDisk)
             writer.WriteNumber("sizeOnDisk", tree.Allocated(FileTree.Root));
+        // unlike "complete", this is only about the sizes, not about dates that couldn't be read
+        writer.WriteBoolean("incomplete", incomplete[FileTree.Root]);
         if (scan.Usage is { } usage)
         {
             writer.WriteStartObject("volume");
@@ -87,7 +92,6 @@ internal static class ExportWriters
         }
 
         writer.WriteEndArray();
-        var incomplete = tree.FindIncomplete();
         writer.WriteStartArray("entries");
         foreach (var (index, path) in Entries(tree, cancel))
         {
