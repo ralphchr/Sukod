@@ -1,0 +1,164 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:Sukod.UI.Controls"
+             xmlns:p="using:Sukod.UI.Pages"
+             x:Class="Sukod.UI.Pages.DuplicatesView" x:DataType="p:DuplicatesPage" Classes="page">
+  <UserControl.Styles>
+    <Style Selector="ListBoxItem" x:DataType="p:DuplicateRow">
+      <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
+      <Setter Property="Focusable" Value="{Binding IsFile}" />
+      <Setter Property="IsHitTestVisible" Value="{Binding IsFile}" />
+      <Setter Property="Padding" Value="0,0,12,0" />
+    </Style>
+    <Style Selector="CheckBox.mark">
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Panel Width="44" Height="48" Background="Transparent">
+            <Border Name="Box" Width="22" Height="22" CornerRadius="7" BorderThickness="1.6" BorderBrush="{DynamicResource InkSoft}" />
+            <c:Icon Name="Check" Width="16" Height="16" Data="{StaticResource IconCheck}" Foreground="{DynamicResource OnActive}" IsVisible="False" />
+          </Panel>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="CheckBox.mark:pointerover /template/ Border#Box"><Setter Property="BorderBrush" Value="{DynamicResource Ink}" /></Style>
+    <Style Selector="CheckBox.mark:checked /template/ Border#Box">
+      <Setter Property="Background" Value="{DynamicResource Active}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Active}" />
+    </Style>
+    <Style Selector="CheckBox.mark:checked /template/ c|Icon#Check"><Setter Property="IsVisible" Value="True" /></Style>
+    <Style Selector="CheckBox.mark:disabled"><Setter Property="Opacity" Value="0.35" /></Style>
+    <Style Selector="Border#Found"><Setter Property="Grid.Column" Value="1" /></Style>
+    <Style Selector=".narrow Border#Found"><Setter Property="Grid.Column" Value="0" /><Setter Property="Grid.ColumnSpan" Value="2" /></Style>
+    <Style Selector="Panel#Fill"><Setter Property="MinHeight" Value="740" /></Style>
+    <Style Selector=".narrow Panel#Fill"><Setter Property="MinHeight" Value="600" /></Style>
+    <!-- a phone has little room above the list -->
+    <Style Selector=".narrow WrapPanel.filters Button"><Setter Property="Padding" Value="12,0" /></Style>
+    <Style Selector="DockPanel#Heading"><Setter Property="Margin" Value="0,0,0,24" /></Style>
+    <Style Selector=".narrow DockPanel#Heading"><Setter Property="Margin" Value="0,0,0,12" /></Style>
+    <Style Selector="Border#Missing"><Setter Property="Margin" Value="0,0,0,16" /></Style>
+    <Style Selector=".narrow Border#Missing"><Setter Property="Margin" Value="0,0,0,12" /><Setter Property="Padding" Value="16,8,8,8" /></Style>
+  </UserControl.Styles>
+  <Panel>
+    <ScrollViewer IsVisible="{Binding !HasRows}">
+      <Panel Classes="body">
+        <c:ColourField Tone="Teal" MaxWidth="860" VerticalAlignment="Center">
+          <StackPanel Spacing="28">
+            <StackPanel Spacing="8">
+              <TextBlock Classes="title wrap" Text="{Binding Headline}" />
+              <TextBlock Classes="soft wrap" Text="{Binding Explanation}" IsVisible="{Binding Explanation.Length}" />
+              <TextBlock Classes="soft wrap" Text="{Binding Note}" IsVisible="{Binding Note.Length}" />
+            </StackPanel>
+            <StackPanel IsVisible="{Binding IsSearching}">
+              <c:SizeText Classes="figure" FontSize="72" Bytes="{Binding BytesRead}" />
+              <TextBlock Classes="soft" Text="read so far" />
+              <c:TickMeter Height="56" Margin="0,24,0,12" Value="{Binding ProgressShare}" />
+              <TextBlock Classes="soft" Text="{Binding ProgressText}" />
+            </StackPanel>
+            <WrapPanel Classes="actions" ItemSpacing="8" LineSpacing="8" IsVisible="{Binding !IsSearching}">
+              <Panel Classes="waits" IsVisible="{Binding CanSearch}">
+                <Button Classes="light" Content="{Binding SearchText}" Command="{Binding SearchAsync}" />
+              </Panel>
+              <Button Classes="light" Content="Show what is missing" Command="{Binding ShowNotCompared}" IsVisible="{Binding HasNotCompared}" />
+            </WrapPanel>
+          </StackPanel>
+        </c:ColourField>
+      </Panel>
+    </ScrollViewer>
+
+    <!-- fills the screen; without the height for a few rows, as on a phone on its side, the page scrolls too -->
+    <ScrollViewer Name="Results" IsVisible="{Binding HasRows}">
+      <Panel Name="Fill" Height="{Binding #Results.Viewport.Height}">
+        <DockPanel Name="Body" Classes="body">
+          <DockPanel Name="Heading" DockPanel.Dock="Top">
+            <Button DockPanel.Dock="Right" Classes="round waits" Margin="16,0,0,0" Command="{Binding SearchAsync}" AutomationProperties.Name="Search again" ToolTip.Tip="Search again">
+              <c:Icon Data="{StaticResource IconRefresh}" />
+            </Button>
+            <StackPanel>
+              <TextBlock Classes="heading cut" Text="{Binding Title}" />
+              <TextBlock Classes="soft wrap" Text="{Binding Summary}" />
+            </StackPanel>
+          </DockPanel>
+          <Border Name="Missing" DockPanel.Dock="Top" Classes="strip" Classes.warning="{Binding IsPartial}" IsVisible="{Binding Note.Length}">
+            <DockPanel>
+              <Panel DockPanel.Dock="Right" Margin="16,0,0,0" IsVisible="{Binding HasNotCompared}">
+                <Button Classes="big-screen" Content="Show the list" Command="{Binding ShowNotCompared}" />
+                <Button Classes="small-screen round plain" Command="{Binding ShowNotCompared}" AutomationProperties.Name="Show the list" ToolTip.Tip="Show the list">
+                  <c:Icon Data="{StaticResource IconNext}" Margin="0" />
+                </Button>
+              </Panel>
+              <c:Icon Data="{StaticResource IconWarning}" />
+              <TextBlock Classes="wrap" Text="{Binding Note}" VerticalAlignment="Center" />
+            </DockPanel>
+          </Border>
+          <Grid ColumnDefinitions="5*,7*" ColumnSpacing="16">
+            <c:ColourField Classes="big-screen" Tone="Teal" VerticalAlignment="Top" MinHeight="300">
+              <DockPanel>
+                <StackPanel DockPanel.Dock="Bottom" Spacing="12" Margin="0,24,0,0">
+                  <c:TickMeter Height="48" Value="{Binding MarkedShare}" />
+                  <TextBlock Classes="soft wrap" Text="{Binding MarkedText}" />
+                </StackPanel>
+                <StackPanel>
+                  <TextBlock Classes="title wrap" Text="Can be freed" />
+                  <TextBlock Classes="soft" Text="at least" IsVisible="{Binding IsPartial}" />
+                  <c:SizeText Classes="figure" FontSize="60" Bytes="{Binding CanFree}" />
+                  <TextBlock Classes="soft wrap" Text="One copy of each file always stays" />
+                </StackPanel>
+              </DockPanel>
+            </c:ColourField>
+            <Border Name="Found" Classes="card" Padding="12">
+              <DockPanel>
+                <WrapPanel DockPanel.Dock="Top" Classes="filters" ItemSpacing="8" LineSpacing="8">
+                  <Button Content="Keep newest" Command="{Binding KeepNewest}" ToolTip.Tip="Marks all other copies in every group" />
+                  <Button Content="Keep oldest" Command="{Binding KeepOldest}" ToolTip.Tip="Marks all other copies in every group" />
+                  <Button Content="Clear" Command="{Binding ClearMarks}" IsEnabled="{Binding HasMarks}" AutomationProperties.Name="Clear all marks" />
+                </WrapPanel>
+                <TextBlock DockPanel.Dock="Top" Classes="soft small wrap" Margin="12,8,12,4" Text="Apps can need their own copy of a file" />
+                <WrapPanel DockPanel.Dock="Bottom" Margin="0,12,0,0" ItemSpacing="8" LineSpacing="8">
+                  <Button Classes="big-screen" Content="Show in folders" Command="{Binding ShowInFolders}" IsEnabled="{Binding HasSelected}" />
+                  <Button Classes="small-screen round" Command="{Binding ShowInFolders}" IsEnabled="{Binding HasSelected}" AutomationProperties.Name="Show in folders" ToolTip.Tip="Show in folders">
+                    <c:Icon Data="{StaticResource IconFolder}" />
+                  </Button>
+                  <Panel Classes="waits">
+                    <Button Command="{Binding DeleteAsync}" IsEnabled="{Binding HasMarks}">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <c:Icon Data="{StaticResource IconDelete}" />
+                        <TextBlock Text="{Binding DeleteText}" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+                  </Panel>
+                </WrapPanel>
+                <ListBox Name="Copies" Classes="rows" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" AutomationProperties.Name="Duplicates">
+                  <ListBox.DataTemplates>
+                    <DataTemplate DataType="p:CopyGroup">
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="12,20,0,4">
+                        <TextBlock Classes="strong cut" Text="{Binding Name}" />
+                        <TextBlock Grid.Column="1" Classes="big-screen soft" Text="{Binding CanFreeText, StringFormat='{}{0} can be freed'}" />
+                        <TextBlock Grid.Column="1" Classes="small-screen soft" Text="{Binding CanFreeText}" />
+                      </Grid>
+                    </DataTemplate>
+                    <DataTemplate DataType="p:CopyRow">
+                      <Grid ColumnDefinitions="44,*,Auto,Auto" ColumnSpacing="8">
+                        <CheckBox Classes="mark" IsChecked="{Binding Mark}" IsEnabled="{Binding CanChange}" IsVisible="{Binding CanGo}" Focusable="False" />
+                        <c:Icon Data="{StaticResource IconLock}" IsVisible="{Binding !CanGo}" Height="48" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                          <TextBlock Classes="cut" Text="{Binding File.Name}" />
+                          <TextBlock Classes="big-screen soft small" Text="{Binding File.Folder}" TextTrimming="PathSegmentEllipsis" />
+                          <TextBlock Classes="small-screen soft small" Text="{Binding Details}" TextTrimming="PathSegmentEllipsis" />
+                        </StackPanel>
+                        <ItemsControl Grid.Column="2" Classes="big-screen" ItemsSource="{Binding Badges}" VerticalAlignment="Center">
+                          <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        </ItemsControl>
+                        <TextBlock Grid.Column="3" Classes="soft small" Text="{Binding File.DateText}" MinWidth="76" TextAlignment="Right" VerticalAlignment="Center" />
+                      </Grid>
+                    </DataTemplate>
+                  </ListBox.DataTemplates>
+                </ListBox>
+              </DockPanel>
+            </Border>
+          </Grid>
+        </DockPanel>
+      </Panel>
+    </ScrollViewer>
+  </Panel>
+</UserControl>

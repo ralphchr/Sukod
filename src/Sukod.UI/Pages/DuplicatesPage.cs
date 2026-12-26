@@ -1,0 +1,377 @@
+using Sukod.Core;
+
+namespace Sukod.UI.Pages;
+
+/// <summary>Finds files with the same content and deletes the copies that the user marks.</summary>
+public sealed class DuplicatesPage : Page
+{
+    private readonly OpenScan _scan;
+    private readonly FileList _files;
+    private IReadOnlyList<CopyGroup> _found = [];
+    private IReadOnlyList<CopyGroup> _listed = [];
+    private DuplicateProgress? _progress;
+    private DuplicateResult? _result;
+    private int[] _onlineOnly = [];
+    private CopyRow? _selected;
+
+    public DuplicatesPage(Shell shell, OpenScan scan) : base(shell)
+    {
+        _scan = scan;
+        _files = new FileList(shell, scan);
+        scan.Changed += TakeOutDeleted;
+    }
+
+    public override string Title => "Duplicates";
+
+    public bool CanSearch => _scan.IsFromThisSystem && !IsSearching;
+
+    public string SearchText => _result is null ? "Find duplicates" : "Search again";
+
+    public bool IsSearching => _progress is not null;
+
+    /// <summary>What the search is doing, what came out of it, or what it is for.</summary>
+    public string Headline =>
+        _progress is { } progress ? StageText(progress.Stage)
+        : _result is null ? "Find files with the same content"
+        : _found.Count == 0 ? "No duplicates found"
+        : LeftOut > 0 ? "No copy that can be deleted"
+        : "No duplicates left";
+
+    public string Explanation =>
+        _progress is { } progress ? $"Step {(int)progress.Stage + 1} of {Enum.GetValues<DuplicateStage>().Length}"
+        : !_scan.IsFromThisSystem ? "This scan comes from another device, so its files can't be read here."
+        : _result is null ? "Files of the same size are read and compared, so this can take a while. Nothing is changed, and files that are only stored online are not downloaded."
+        : _found.Count == 0 ? "No two of the files that were compared have the same content."
+        : "";
+
+    public long BytesRead => _progress?.BytesRead ?? 0;
+
+    public double ProgressShare => _progress is { } progress ? Texts.Share(progress.FilesDone, progress.FilesTotal) : 0;
+
+    public string ProgressText => _progress is not { } progress ? ""
+        : progress.Stage == DuplicateStage.Sizes ? Texts.Files(progress.FilesTotal)
+        : $"{Texts.Number(progress.FilesDone)} of {Texts.Files(progress.FilesTotal)}";
+
+    /// <summary>Groups with the most space to free first, each followed by its files.</summary>
+    public IReadOnlyList<DuplicateRow> Rows { get; private set; } = [];
+
+    public bool HasRows => Rows.Count > 0;
+
+    public CopyRow? Selected
+    {
+        get => _selected;
+        set
+        {
+            if (Set(ref _selected, value))
+                Changed(nameof(HasSelected));
+        }
+    }
+
+    public bool HasSelected => _selected is not null;
+
+    public long CanFree { get; private set; }
+
+    public string Summary =>
+        $"{(IsPartial ? "At least " : "")}{Texts.Files(_listed.Sum(group => (long)group.Copies.Count))} in {Groups(_listed.Count)}, {ByteSize.Format(CanFree)} can be freed";
+
+    public bool IsPartial => _result is not null && (_result.Cancelled || _scan.IsIncomplete(FileTree.Root));
+
+    /// <summary>Everything that can be missing from the list, and why.</summary>
+    public string Note
+    {
+        get
+        {
+            if (_result is null)
+                return "";
+            var parts = new List<string>();
+            if (IsPartial)
+                parts.Add($"{(_result.Cancelled ? "The search was stopped" : "The scan couldn't read everything")}, so there can be more duplicates.");
+            if (LeftOut > 0)
+                parts.Add($"Not listed: {Groups(LeftOut)} where no file can be deleted to free space, for example system files.");
+            if (HasNotCompared)
+                parts.Add(_onlineOnly.Length == 0 ? $"{Texts.Files(NotCompared)} couldn't be compared."
+                    : _onlineOnly.Length == NotCompared ? $"{Texts.Files(NotCompared)} not compared, only stored online."
+                    : $"{Texts.Files(NotCompared)} not compared, {Texts.Number(_onlineOnly.Length)} of them only stored online.");
+            return string.Join(" ", parts);
+        }
+    }
+
+    public int NotCompared => (_result?.Issues.Count ?? 0) + _onlineOnly.Length;
+
+    public bool HasNotCompared => NotCompared > 0;
+
+    public int MarkedCount { get; private set; }
+
+    public long MarkedSize { get; private set; }
+
+    public bool HasMarks => MarkedCount > 0;
+
+    public double MarkedShare => Texts.Share(MarkedSize, CanFree);
+
+    public string MarkedText => HasMarks ? $"{ByteSize.Format(MarkedSize)} marked for deletion" : "Nothing is marked yet";
+
+    public string DeleteText => HasMarks ? $"Delete {Texts.Files(MarkedCount)}, {ByteSize.Format(MarkedSize)}" : "Delete";
+
+    private int LeftOut => _found.Count(group => group is { Copies.Count: > 1, CanFree: 0 });
+
+    public Task SearchAsync()
+    {
+        if (!CanSearch)
+            return Task.CompletedTask;
+        var work = new Work(StageText(DuplicateStage.Sizes));
+        return Shell.RunAsync(work, () => SearchAsync(work), "The search for duplicates didn't work.");
+    }
+
+    public void KeepNewest() => MarkAllExcept(group => group.Copies[0]);
+
+    /// <summary>A copy with an unknown date is never taken for the oldest.</summary>
+    public void KeepOldest() => MarkAllExcept(group => group.Copies.Where(copy => copy.Modified is not null).MinBy(copy => copy.Modified) ?? group.Copies[0]);
+
+    public void ClearMarks() => MarkAllExcept(null);
+
+    public Task DeleteAsync() => DeleteFlow.RunAsync(Shell, _scan,
+        _listed.SelectMany(group => group.Copies).Where(copy => copy.IsMarked).Select(copy => copy.Index).ToArray(),
+        _found.Select(group => group.Source).ToArray());
+
+    public void ShowInFolders()
+    {
+        if (_selected is { } row)
+            _files.ShowInFolders(row.File);
+    }
+
+    /// <summary>Lists the files that weren't compared, each with its reason.</summary>
+    public async Task ShowNotCompared()
+    {
+        if (_result is not { } result)
+            return;
+        var rows = await Task.Run(() => (IReadOnlyList<IssueRow>)
+        [
+            .. result.Issues.Select(issue => new IssueRow(issue.Path, issue.Reason == IssueReason.ReadError ? issue.Detail : Texts.Reason(issue))),
+            .. _onlineOnly.Select(index => new IssueRow(_scan.Tree.FullPath(index), "Only stored online. Reading it would download it.")),
+        ]);
+        if (Shell.Page == this)
+            Shell.Open(new IssuesPage(Shell, $"{Texts.Files(rows.Count)} not compared", "Any of them can be a duplicate too.", rows));
+    }
+
+    internal void MarksChanged()
+    {
+        MarkedCount = _listed.Sum(group => group.Marked);
+        MarkedSize = _listed.Sum(group => group.Marked * group.Source.Size);
+        foreach (var name in new[] { nameof(MarkedCount), nameof(MarkedSize), nameof(HasMarks), nameof(MarkedShare), nameof(MarkedText), nameof(DeleteText) })
+            Changed(name);
+    }
+
+    private static string Groups(int count) => count == 1 ? "1 group" : $"{Texts.Number(count)} groups";
+
+    private static string StageText(DuplicateStage stage) => stage switch
+    {
+        DuplicateStage.Sizes => "Looking for files of the same size",
+        DuplicateStage.PartialHash => "Comparing the start and end of files",
+        _ => "Comparing whole files",
+    };
+
+    private async Task SearchAsync(Work work)
+    {
+        (_result, _found, _onlineOnly) = (null, [], []);
+        _progress = new DuplicateProgress(DuplicateStage.Sizes, 0, _scan.Tree.FileCount(FileTree.Root), 0);
+        List();
+        try
+        {
+            var platform = Shell.Platform;
+            var reader = platform.CreateLister(Shell.Start.GrantedLike(_scan.Result.Mode));
+            var result = await DuplicateFinder.FindAsync(_scan.Tree, reader, new Progress<DuplicateProgress>(Report), work.Token);
+            (_found, _onlineOnly) = await Task.Run(() => (GroupsOf(result, platform.ProtectedPaths), OnlineOnly(result)));
+            _result = result;
+        }
+        finally
+        {
+            _progress = null;
+            List();
+        }
+
+        void Report(DuplicateProgress progress)
+        {
+            // the last reports can arrive after the end
+            if (!IsSearching)
+                return;
+            if (!work.IsStopping)
+                work.Text = StageText(progress.Stage);
+            _progress = progress;
+            Changed("");
+        }
+    }
+
+    private CopyGroup[] GroupsOf(DuplicateResult result, ProtectedPaths rules)
+    {
+        var check = Deletion.Checker(_scan.Tree, rules);
+        var groups = new CopyGroup[result.Groups.Count];
+        // checking hundreds of thousands of paths one after another takes seconds, also after a cancel
+        Parallel.For(0, groups.Length, i => groups[i] = new CopyGroup(this, _scan, result.Groups[i], check));
+        return [.. groups.OrderByDescending(group => group.CanFree)];
+    }
+
+    /// <summary>The files that the search counted as <see cref="DuplicateResult.CloudOnlySkipped"/>.</summary>
+    private int[] OnlineOnly(DuplicateResult result) => result.CloudOnlySkipped == 0 ? [] : Array.FindAll(
+        TreeQueries.Search(_scan.Tree, new EntryFilter { Require = EntryFlags.CloudOnly, MinSize = 1 }, SortBy.Size, true, CancellationToken.None),
+        index => !_scan.Tree.Has(index, EntryFlags.Folder | EntryFlags.Link | EntryFlags.HardLinkCopy));
+
+    private void MarkAllExcept(Func<CopyGroup, CopyRow>? keep)
+    {
+        foreach (var group in _listed)
+            group.MarkAllExcept(keep?.Invoke(group));
+        MarksChanged();
+    }
+
+    private void TakeOutDeleted()
+    {
+        foreach (var group in _found)
+            group.TakeOutDeleted();
+        List();
+    }
+
+    private void List()
+    {
+        _listed = _found.Where(group => group.CanFree > 0).ToArray();
+        CanFree = _listed.Sum(group => group.CanFree);
+        var rows = new List<DuplicateRow>();
+        foreach (var group in _listed)
+        {
+            rows.Add(group);
+            rows.AddRange(group.Copies);
+        }
+
+        Rows = rows;
+        _selected = null;
+        MarksChanged();
+        Changed("");
+    }
+}
+
+/// <summary>A row of the list: a group of identical files or one of the files.</summary>
+public abstract class DuplicateRow : Observable
+{
+    public bool IsFile => this is CopyRow;
+
+    /// <summary>What a screen reader says.</summary>
+    public abstract string Label { get; }
+}
+
+/// <summary>Files with the same content. At least one of them always stays.</summary>
+public sealed class CopyGroup : DuplicateRow
+{
+    private readonly DuplicatesPage _page;
+
+    public CopyGroup(DuplicatesPage page, OpenScan scan, DuplicateGroup source, Func<int, DeletionBlock> check)
+    {
+        (_page, Scan, Source) = (page, scan, source);
+        var copies = new CopyRow[source.Files.Count];
+        for (var i = 0; i < copies.Length; i++)
+            copies[i] = new CopyRow(this, source.Files[i], check(source.Files[i]));
+        // of equally old files, one that stays anyway is the best one to keep
+        Array.Sort(copies, (a, b) => (b.Modified ?? default, a.CanGo, a.Index).CompareTo((a.Modified ?? default, b.CanGo, b.Index)));
+        Copies = copies;
+        CanFree = SpaceToFree();
+    }
+
+    public OpenScan Scan { get; }
+
+    public DuplicateGroup Source { get; }
+
+    /// <summary>The newest first, unknown dates last.</summary>
+    public IReadOnlyList<CopyRow> Copies { get; private set; }
+
+    public int Marked { get; private set; }
+
+    public bool CanMarkMore => Marked < Copies.Count - 1;
+
+    /// <summary>Space that is free again when as few copies as possible are left.</summary>
+    public long CanFree { get; private set; }
+
+    public string Name => $"{Texts.Number(Copies.Count)} copies of {ByteSize.Format(Source.Size)}";
+
+    public string CanFreeText => ByteSize.Format(CanFree);
+
+    public override string Label => $"{Name}, {CanFreeText} can be freed";
+
+    public void Mark(CopyRow copy, bool mark)
+    {
+        if (copy.IsMarked == mark || !copy.CanChange)
+            return;
+        copy.Set(mark);
+        Update();
+        _page.MarksChanged();
+    }
+
+    /// <param name="keep">The copy to keep, or null to mark nothing.</param>
+    public void MarkAllExcept(CopyRow? keep)
+    {
+        foreach (var copy in Copies)
+            copy.Set(keep is not null && copy.CanGo && copy != keep);
+        Update();
+    }
+
+    public void TakeOutDeleted()
+    {
+        if (!Copies.Any(IsGone))
+            return;
+        Copies = Copies.Where(copy => !IsGone(copy)).ToArray();
+        CanFree = SpaceToFree();
+        // the only copy without a mark can be gone too, when it was deleted on another page
+        if (Copies.Count > 0 && Copies.All(copy => copy.IsMarked))
+            Copies[0].Set(false);
+        Update();
+
+        bool IsGone(CopyRow copy) => Scan.Tree.Has(copy.Index, EntryFlags.Removed);
+    }
+
+    private long SpaceToFree() => Source.Size * Math.Min(Copies.Count(copy => copy.CanGo), Copies.Count - 1);
+
+    private void Update()
+    {
+        Marked = Copies.Count(copy => copy.IsMarked);
+        // the last copy can't be marked, so one mark can change the other rows
+        foreach (var copy in Copies)
+            copy.Refresh();
+    }
+}
+
+/// <summary>One of several identical files. Texts are made when the row is drawn.</summary>
+public sealed class CopyRow(CopyGroup group, int index, DeletionBlock block) : DuplicateRow
+{
+    public int Index { get; } = index;
+
+    public FileRow File => new(group.Scan, Index);
+
+    public DateTime? Modified => group.Scan.Tree.Modified(Index);
+
+    /// <summary>False when it must stay, or when deleting it would free nothing.</summary>
+    public bool CanGo => block == DeletionBlock.None && !HasOtherName;
+
+    public bool IsMarked { get; private set; }
+
+    public bool CanChange => CanGo && (IsMarked || group.CanMarkMore);
+
+    /// <summary>The mark, for the box in the row.</summary>
+    public bool Mark
+    {
+        get => IsMarked;
+        set => group.Mark(this, value);
+    }
+
+    public IReadOnlyList<Badge> Badges => StaysBecause is { } reason ? [new Badge("Stays", reason), .. File.Badges] : File.Badges;
+
+    /// <summary>Second line on narrow screens.</summary>
+    public string Details => string.Join(", ", Badges.Select(badge => badge.Text).Append(File.Folder));
+
+    public override string Label => $"{(IsMarked ? "Marked for deletion" : StaysBecause is { } reason ? $"Stays. {reason}" : "Not marked")}, {group.Name}, {File.Label}";
+
+    private bool HasOtherName => group.Scan.Tree.Has(Index, EntryFlags.HardLinked);
+
+    private string? StaysBecause => block != DeletionBlock.None ? Texts.Block(block)
+        : HasOtherName ? "The same file has another name too, so deleting this one frees no space."
+        : CanChange ? null : "It is the last copy.";
+
+    internal void Set(bool mark) => IsMarked = mark;
+
+    internal void Refresh() => Changed("");
+}

@@ -296,6 +296,7 @@ public sealed class Shell : Observable
         Tabs.Add(new Tab("Overview", "IconOverview", overview));
         Tabs.Add(new Tab("Folders", "IconFolders", new FoldersPage(this, scan)));
         Tabs.Add(new Tab("Breakdown", "IconBreakdown", new BreakdownPage(this, scan)));
+        Tabs.Add(new Tab("Duplicates", "IconCopies", new DuplicatesPage(this, scan)));
         Show(overview);
         Changed(nameof(Scan));
     }
