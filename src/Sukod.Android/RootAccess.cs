@@ -49,7 +49,7 @@ internal sealed class RootAccess(Context context)
             _mounts = new MountTable(await mounts);
             return AccessRequestResult.Granted;
         }
-        catch (Exception e) when (e is IOException or TimeoutException or OperationCanceledException)
+        catch (Exception e) when (e is IOException or TimeoutException or System.OperationCanceledException)
         {
             return AccessRequestResult.Declined;
         }
