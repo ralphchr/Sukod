@@ -291,6 +291,46 @@ public sealed class FoldersTests : IDisposable
         Assert.True(opened < TimeSpan.FromSeconds(10) && slowest < TimeSpan.FromSeconds(1), $"open {opened}, slowest step {slowest}");
     }
 
+    /// <summary>The default selection of a list compares every marked row with every other one, which would take minutes.</summary>
+    [AvaloniaFact]
+    public async Task Hundred_thousand_marked_rows_are_let_go_at_once()
+    {
+        const int Count = 100_000;
+        var page = ShowMany(Count);
+        await page.Loaded;
+        _shell.Show(page);
+        await page.OpenAsync(page.Rows[0]);
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        screen.Capture();
+        var list = screen.Window.GetVisualDescendants().OfType<ListBox>().Single();
+
+        var times = new List<string>();
+        Time("mark", list.SelectAll);
+        Assert.Equal(Count + 1, page.SelectedCount);
+        Time("mark one", () => list.SelectedIndex = 5);
+        Assert.Equal(1, page.SelectedCount);
+        list.SelectAll();
+        Time("close", () => page.Close(page.Rows[0]));
+        Assert.Equal(1, page.SelectedCount);
+        await page.OpenAsync(page.Rows[0]);
+        list.SelectAll();
+        for (var i = 1; i <= Count; i += 1000)
+            page.Tree.Remove(page.Rows[i].Index);
+        Time("delete", _shell.Scan!.ReportChange);
+        Assert.Equal(Count + 1 - Count / 1000, page.SelectedCount);
+        if (Environment.GetEnvironmentVariable("SUKOD_SHOTS") is { } shots)
+            File.WriteAllLines(Path.Combine(shots, "marked-folders.txt"), times);
+
+        void Time(string name, Action action)
+        {
+            var clock = Stopwatch.StartNew();
+            action();
+            screen.Settle();
+            times.Add($"{name} {clock.ElapsedMilliseconds} ms");
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), times[^1]);
+        }
+    }
+
     /// <summary>One folder with many generated files.</summary>
     private FoldersPage ShowMany(int count)
     {
