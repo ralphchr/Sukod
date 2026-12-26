@@ -294,9 +294,15 @@ public sealed class ShellTests : IDisposable
     [AvaloniaFact]
     public async Task Damaged_saved_scan_gives_a_plain_message()
     {
-        await Start.OpenAsync(() => Task.FromResult<Stream>(new MemoryStream([1, 2, 3])), "Old scan", null);
+        await _shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);
+        var page = _shell.Page;
+        using var saved = new MemoryStream();
+        await SavedScans.SaveAsync(_shell.Scan!.Result, saved, CancellationToken.None);
+        var bytes = saved.ToArray();
+        bytes[bytes.Length / 2] ^= 0xFF;
+        await Start.OpenAsync(() => Task.FromResult<Stream>(new MemoryStream(bytes)), "Old scan", null);
 
-        Assert.Same(Start, _shell.Page);
+        Assert.Same(page, _shell.Page);
         Assert.Equal("Old scan couldn't be opened. The saved scan is damaged.", _shell.Notice!.Text);
     }
 

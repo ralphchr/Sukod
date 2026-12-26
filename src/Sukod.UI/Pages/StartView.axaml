@@ -44,7 +44,7 @@
     </DataTemplate>
   </UserControl.DataTemplates>
 
-  <ScrollViewer>
+  <c:PageScroller>
     <StackPanel Classes="body" Spacing="24">
       <DockPanel>
         <StackPanel Classes="actions" IsVisible="{Binding CanScan}">
@@ -135,5 +135,5 @@
         </StackPanel>
       </c:TilePanel>
     </StackPanel>
-  </ScrollViewer>
+  </c:PageScroller>
 </UserControl>

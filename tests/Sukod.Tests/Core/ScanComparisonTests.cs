@@ -59,6 +59,23 @@ public class ScanComparisonTests
     }
 
     [Fact]
+    public void A_date_that_is_stored_differently_now_is_no_change()
+    {
+        // scans saved by an older version have 0 for files from before 1970
+        static FileTree With(uint date)
+        {
+            var tree = new FileTree(@"X:\data");
+            var folder = tree.AddChildren(FileTree.Root, [new("folder", 0, 0, date, EntryFlags.Folder)]);
+            tree.AddChildren(folder, [new("empty", 0, 0, date, 0), new("file", 5, 5, date, 0)]);
+            tree.Complete();
+            return tree;
+        }
+
+        Assert.Empty(Compare(With(0), With(1)).Changes);
+        Assert.Empty(Compare(With(1), With(0)).Changes);
+    }
+
+    [Fact]
     public async Task Deleted_entries_count_as_missing()
     {
         var older = await Tree(disk => disk.File(@"a\file", Size(5)));
@@ -162,6 +179,31 @@ public class ScanComparisonTests
         var result = Compare(older, newer);
         Assert.Equal(["", @"new\deep", @"new\denied", @"old\deep", @"old\denied"], result.NotCompared);
         Assert.Empty(result.Changes);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Something_unreadable_may_be_of_any_kind(bool isOlderUnknown)
+    {
+        // Android sometimes gives neither the type nor the details of an entry
+        var unknown = await Tree(disk =>
+        {
+            disk.File("a", Size(1));
+            disk.Folder("thing");
+        });
+        unknown.AddFlags(FakeDisk.Find(unknown, "thing"), EntryFlags.Unreadable);
+        var known = await Tree(disk =>
+        {
+            disk.File("a", Size(1));
+            disk.File("thing", Size(5));
+        });
+
+        var result = isOlderUnknown ? Compare(unknown, known) : Compare(known, unknown);
+
+        Assert.Empty(result.Changes);
+        Assert.Equal(["thing"], result.NotCompared);
+        Assert.False(result.IsTotalKnown);
     }
 
     [Fact]

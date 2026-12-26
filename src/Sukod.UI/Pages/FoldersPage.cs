@@ -17,6 +17,7 @@ public sealed class FoldersPage : Page
 {
     private readonly OpenScan _scan;
     private int _selected;
+    private int? _marked;
     private FolderView _view;
 
     public FoldersPage(Shell shell, OpenScan scan) : base(shell)
@@ -54,7 +55,7 @@ public sealed class FoldersPage : Page
             if (!Set(ref _view, value))
                 return;
             Changed(nameof(IsList));
-            Changed(nameof(CanDelete));
+            SelectionChanged();
         }
     }
 
@@ -63,32 +64,46 @@ public sealed class FoldersPage : Page
     /// <summary>The folder in the picture.</summary>
     public string Place => Tree.FullPath(_scan.Folder);
 
-    /// <summary>The marked entry in the picture, because on a phone the picture's own line is often scrolled away.</summary>
-    public string Marked => _scan.Selected is { } index ? $"{Tree.Name(index)}, {_scan.SizeText(index)}" : "";
-
-    public bool CanGoUp => _scan.Folder != FileTree.Root;
-
-    public bool CanDelete => IsList && _scan.IsFromThisSystem;
-
-    public int SelectedCount
+    /// <summary>The entry that the picture on screen shows as marked. Only this one can be deleted there.</summary>
+    public int? Marked
     {
-        get => _selected;
+        get => _marked;
         set
         {
-            if (!Set(ref _selected, value))
+            if (!Set(ref _marked, value))
                 return;
-            Changed(nameof(HasSelection));
-            Changed(nameof(DeleteText));
-            Changed(nameof(ShortDeleteText));
+            Changed(nameof(MarkedText));
+            SelectionChanged();
         }
     }
 
-    public bool HasSelection => _selected > 0;
+    /// <summary>
+    /// Always says what the button would delete, because the picture's own line can be about the entry under the pointer
+    /// or scrolled away.
+    /// </summary>
+    public string MarkedText => _marked is { } index ? $"Marked: {Tree.Name(index)}, {_scan.SizeText(index)}" : "";
 
-    public string DeleteText => HasSelection ? $"Delete {Texts.Items(_selected)}" : "Delete";
+    public bool CanGoUp => _scan.Folder != FileTree.Root;
+
+    public bool CanDelete => _scan.IsFromThisSystem;
+
+    /// <summary>Marked rows of the list, or what is marked in the picture.</summary>
+    public int SelectedCount
+    {
+        get => IsList ? _selected : _marked is null ? 0 : 1;
+        set
+        {
+            if (Set(ref _selected, value))
+                SelectionChanged();
+        }
+    }
+
+    public bool HasSelection => SelectedCount > 0;
+
+    public string DeleteText => HasSelection ? $"Delete {Texts.Items(SelectedCount)}" : "Delete";
 
     /// <summary>For a phone, where the button shares its line with the switch.</summary>
-    public string ShortDeleteText => HasSelection ? $"Delete {Texts.Number(_selected)}" : "Delete";
+    public string ShortDeleteText => HasSelection ? $"Delete {Texts.Number(SelectedCount)}" : "Delete";
 
     public Task ToggleAsync(TreeRow row)
     {
@@ -136,7 +151,6 @@ public sealed class FoldersPage : Page
     {
         _scan.LookAt(folder, selected);
         Changed(nameof(Place));
-        Changed(nameof(Marked));
         Changed(nameof(CanGoUp));
     }
 
@@ -175,6 +189,16 @@ public sealed class FoldersPage : Page
 
     public Task DeleteAsync(IEnumerable<TreeRow> rows) =>
         DeleteFlow.RunAsync(Shell, _scan, rows.Select(row => row.Index).ToArray());
+
+    public Task DeleteMarkedAsync() => _marked is { } index ? DeleteFlow.RunAsync(Shell, _scan, [index]) : Task.CompletedTask;
+
+    private void SelectionChanged()
+    {
+        Changed(nameof(SelectedCount));
+        Changed(nameof(HasSelection));
+        Changed(nameof(DeleteText));
+        Changed(nameof(ShortDeleteText));
+    }
 
     private async Task LoadAsync() => Rows.AddRange(await ChildrenAsync(FileTree.Root, 0));
 

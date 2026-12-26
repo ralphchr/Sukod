@@ -50,7 +50,7 @@
           </Button>
           <StackPanel Grid.Column="1" VerticalAlignment="Center">
             <TextBlock Classes="strong" Text="{Binding Place}" TextTrimming="PathSegmentEllipsis" />
-            <Panel Classes="small-screen"><TextBlock Classes="soft small cut" Text="{Binding Marked}" IsVisible="{Binding Marked.Length}" /></Panel>
+            <TextBlock Classes="soft small cut" Text="{Binding MarkedText}" IsVisible="{Binding MarkedText.Length}" />
           </StackPanel>
         </Grid>
         <!-- a small phone has too little height for either picture -->

@@ -56,10 +56,15 @@ public sealed class SearchPage : Page
         };
     }
 
+    /// <summary>Called like its group on the breakdown page.</summary>
+    public static SearchChoice NoExtension { get; } =
+        new("No extension", Keep: (scan, index) => !scan.Tree.IsFolder(index) && TreeQueries.ExtensionOf(scan.Tree.Name(index)).IsEmpty);
+
     public static IReadOnlyList<SearchChoice> Kinds { get; } =
     [
         new("Any type"), new("Files", Keep: (scan, index) => !scan.Tree.IsFolder(index)), new("Folders", Keep: (scan, index) => scan.Tree.IsFolder(index)),
         .. Enum.GetValues<FileCategory>().Select(category => new SearchChoice(category.ToString(), filter => filter with { Category = category })),
+        NoExtension,
     ];
 
     /// <summary>The same groups as on the breakdown page.</summary>

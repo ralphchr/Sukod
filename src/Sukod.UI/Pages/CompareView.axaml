@@ -12,7 +12,7 @@
     <Style Selector=".narrow Button#NotCompared"><Setter Property="DockPanel.Dock" Value="Bottom" /><Setter Property="Margin" Value="0,12,0,0" /></Style>
   </UserControl.Styles>
   <!-- everything scrolls together, because the texts alone can fill a small screen -->
-  <ScrollViewer>
+  <c:PageScroller>
     <StackPanel Classes="body" Spacing="16">
       <DockPanel Margin="0,0,0,8">
         <Button Classes="round" Margin="0,0,16,0" Command="{Binding Shell.Back}" AutomationProperties.Name="Back" ToolTip.Tip="Back">
@@ -68,5 +68,5 @@
         </ListBox>
       </Border>
     </StackPanel>
-  </ScrollViewer>
+  </c:PageScroller>
 </UserControl>
