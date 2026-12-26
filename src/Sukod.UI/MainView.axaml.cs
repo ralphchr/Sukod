@@ -18,6 +18,7 @@ public partial class MainView : UserControl
     private readonly Shell _shell;
     private IInputElement? _focusBefore;
     private bool _started;
+    private TopLevel? _top;
     private long? _closeAsked;
 
     public MainView() : this(new Shell(App.Platform))
@@ -29,6 +30,12 @@ public partial class MainView : UserControl
         _shell = shell;
         DataContext = shell;
         InitializeComponent();
+        Pages.SelectionChanged += (_, _) =>
+        {
+            // a new list marks its first tab for a moment, which must not close the page that is open
+            if (Pages is { IsLoaded: true, SelectedItem: Tab tab })
+                _shell.CurrentTab = tab;
+        };
         // reachable with Tab only when there is something to scroll
         Details.ScrollChanged += (_, _) => Details.Focusable = Details.Extent.Height > Details.Viewport.Height;
     }
@@ -49,7 +56,7 @@ public partial class MainView : UserControl
         _shell.CloseRequested += CloseWindow;
         if (Application.Current?.TryGetFeature<IActivatableLifetime>() is { } lifetime)
             lifetime.Activated += Activated;
-        var top = TopLevel.GetTopLevel(this)!;
+        var top = _top = TopLevel.GetTopLevel(this)!;
         top.BackRequested += BackRequested;
         // on the window, because without a focused control no key ever reaches this view
         top.KeyDown += KeyPressed;
@@ -71,14 +78,10 @@ public partial class MainView : UserControl
         _shell.CloseRequested -= CloseWindow;
         if (Application.Current?.TryGetFeature<IActivatableLifetime>() is { } lifetime)
             lifetime.Activated -= Activated;
-        if (e.RootVisual is TopLevel top)
-        {
-            top.BackRequested -= BackRequested;
-            top.KeyDown -= KeyPressed;
-            if (top is Window window)
-                window.Closing -= WindowClosing;
-        }
-
+        _top!.BackRequested -= BackRequested;
+        _top.KeyDown -= KeyPressed;
+        if (_top is Window window)
+            window.Closing -= WindowClosing;
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -86,6 +89,11 @@ public partial class MainView : UserControl
     {
         if (e.Key is Key.Escape)
             e.Handled = _shell.Back();
+        else if (e is { Key: Key.F, KeyModifiers: KeyModifiers.Control } && _shell is { Dialog: null, Search: { } search })
+        {
+            _shell.OpenSearch();
+            search.WantsText = true;
+        }
     }
 
     private void BackRequested(object? sender, RoutedEventArgs e) => e.Handled = _shell.Back();

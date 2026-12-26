@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -178,9 +179,16 @@ public sealed class DeleteFlowTests : IDisposable
                 control => Assert.False(control.IsEffectivelyEnabled));
         }
 
+        // removing a saved scan asks a question, which would never open now
+        _shell.Show(_shell.Start);
+        screen.Settle();
+        var remove = screen.Window.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button)?.StartsWith("Remove ") == true);
+        Assert.False(remove.IsEffectivelyEnabled);
+
         _gate.Set();
         await deleting;
         screen.Settle();
+        Assert.True(remove.IsEffectivelyEnabled);
         Assert.True(_shell.IsFree);
         Assert.Equal(left, tree.Size(FileTree.Root));
         Assert.Contains(games, page.Rows);

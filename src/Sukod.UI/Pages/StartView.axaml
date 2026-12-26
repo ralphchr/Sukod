@@ -112,7 +112,7 @@
                 <ItemsControl.ItemTemplate>
                   <DataTemplate DataType="p:SavedScanItem">
                     <DockPanel>
-                      <Button DockPanel.Dock="Right" Classes="round plain" Command="{Binding Remove}"
+                      <Button DockPanel.Dock="Right" Classes="round plain waits" Command="{Binding Remove}"
                               AutomationProperties.Name="{Binding RemoveLabel}" ToolTip.Tip="Remove">
                         <c:Icon Data="{StaticResource IconDelete}" />
                       </Button>

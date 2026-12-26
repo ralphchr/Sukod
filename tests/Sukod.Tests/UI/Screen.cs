@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
@@ -99,8 +100,9 @@ internal sealed class Screen : IDisposable
             .Where(text => text is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true, Bounds.Width: > 0 })
             .SelectMany(text => text.TextLayout.HitTestTextRange(0, int.MaxValue).Select(line => (Text: text, Line: line)))
             .Select(line => (line.Text, Area: line.Line.TransformToAABB(line.Text.TransformToVisual(_window)!.Value)))
-            // whole lines only, and nothing that lies below a floating panel
+            // whole lines only, and nothing that is scrolled away or lies below a floating panel
             .Where(line => new Rect(_window.ClientSize).Contains(line.Area)
+                && line.Text.GetVisualAncestors().OfType<ScrollContentPresenter>().All(view => AreaOf(view).Contains(line.Area))
                 && !panels.Exists(panel => panel.Area.Intersects(line.Area) && !panel.Glass.IsVisualAncestorOf(line.Text)))
             .ToList();
         Assert.NotEmpty(texts);

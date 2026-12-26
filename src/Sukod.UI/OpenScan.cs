@@ -53,7 +53,7 @@ public sealed class OpenScan(ScanResult result, string name, DateTimeOffset? sav
         var all = new HashSet<int>();
         for (var i = 0; i < Tree.Count; i++)
         {
-            if (Tree.Has(i, EntryFlags.Removed) || !(Tree.Has(i, EntryFlags.Unreadable) || IsUnknownFile(i)))
+            if (Tree.Has(i, EntryFlags.Removed) || !(Tree.Has(i, EntryFlags.Unreadable) || Tree.HasUnknownSize(i)))
                 continue;
             for (var at = i; at >= 0 && all.Add(at); at = Tree.Parent(at))
             {
@@ -62,8 +62,4 @@ public sealed class OpenScan(ScanResult result, string name, DateTimeOffset? sav
 
         return all;
     }
-
-    /// <summary>A file whose details couldn't be read is listed without a size and a date.</summary>
-    private bool IsUnknownFile(int index) =>
-        !Tree.Has(index, EntryFlags.Folder | EntryFlags.Link) && Tree.Size(index) == 0 && Tree.Modified(index) is null;
 }
