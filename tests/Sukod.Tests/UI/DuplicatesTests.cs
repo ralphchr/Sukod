@@ -381,10 +381,55 @@ public sealed class DuplicatesTests : IDisposable
     }
 
     [AvaloniaTheory]
+    [InlineData(360, 640)]
+    [InlineData(800, 360)]
+    [InlineData(900, 600)]
+    public async Task Focus_is_never_behind_the_floating_bar(int width, int height)
+    {
+        for (var i = 0; i < 10; i++)
+            Copies($"photo {i}", 3, 1000 + i);
+        var page = await SearchAsync();
+        page.KeepNewest();
+        using var screen = new Screen(new MainView(_shell), width, height);
+        screen.Capture();
+        var results = screen.Window.GetVisualDescendants().OfType<ScrollViewer>().Single(scroll => scroll.Name == "Results");
+        var seen = new HashSet<Control>();
+        var rows = new HashSet<object?>();
+        while (Focused() is not ListBoxItem)
+            Press(Key.Tab);
+        for (var i = 0; i < 25; i++)
+            Press(Key.Down);
+        for (var i = 0; i < 25; i++)
+            Press(Key.Up);
+        for (var i = 0; i < 30; i++)
+            Press(Key.Tab, i < 15 ? RawInputModifiers.None : RawInputModifiers.Shift);
+
+        Assert.True(rows.Count > 20, $"{rows.Count} rows");
+        Assert.Contains(seen, control => control is Button { Content: "Keep oldest" });
+        Assert.Contains(seen, control => control is Button { Command: not null, Content: StackPanel });
+
+        Control? Focused() => screen.Window.FocusManager.GetFocusedElement() as Control;
+
+        void Press(Key key, RawInputModifiers modifiers = RawInputModifiers.None)
+        {
+            screen.Window.KeyPress(key, modifiers, PhysicalKey.None, null);
+            screen.Settle();
+            if (Focused() is not { } focused || !results.IsVisualAncestorOf(focused))
+                return;
+            screen.CheckIsClear(focused);
+            seen.Add(focused);
+            rows.Add((focused as ListBoxItem)?.DataContext);
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData(1280, 820, false)]
     [InlineData(1280, 820, true)]
     [InlineData(360, 760, false)]
     [InlineData(360, 760, true)]
+    [InlineData(360, 640, false)]
+    [InlineData(915, 412, false)]
+    [InlineData(900, 600, true)]
     public async Task Every_state_can_be_read(int width, int height, bool dark)
     {
         string[] folders = [@"Photos\Summer at the lake", @"Backup\2024\Photos", "Downloads", @"Desktop\To sort"];
@@ -419,9 +464,14 @@ public sealed class DuplicatesTests : IDisposable
         await searching;
         Capture("found");
         page.KeepNewest();
-        view.GetVisualDescendants().OfType<ListBox>().Single(list => list.IsEffectivelyVisible).SelectedIndex = 2;
+        var list = view.GetVisualDescendants().OfType<ListBox>().Single(list => list.IsEffectivelyVisible);
+        list.SelectedIndex = 2;
         Capture("marked");
         screen.CheckFits("bar", "filters");
+        // a group's title and at least one file
+        Assert.True(list.Bounds.Height > 100, $"The list is only {list.Bounds.Height} high.");
+        var scroll = view.GetVisualDescendants().OfType<ScrollViewer>().Single(scroll => scroll.Name == "Results");
+        Assert.Equal(height < (width < 720 ? 600 : 740), scroll.Extent.Height > scroll.Viewport.Height);
 
         _disk.AfterOpen = null;
         foreach (var name in _disk.Names.Where(name => !name.Contains("Lake at dawn") && !name.StartsWith("Cloud")).ToArray())
@@ -432,7 +482,7 @@ public sealed class DuplicatesTests : IDisposable
 
         void Capture(string name)
         {
-            name = $"duplicates-{name}-{width}{(dark ? "-dark" : "")}";
+            name = $"duplicates-{name}-{width}x{height}{(dark ? "-dark" : "")}";
             Glass.SetLevel(view, GlassLevel.Blur);
             screen.Capture(name);
             screen.CheckNames(name);
