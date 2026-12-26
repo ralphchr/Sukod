@@ -46,7 +46,10 @@ public sealed record ScanChange(string Path, bool IsFolder, ChangeKind Kind, lon
 /// Folders and files whose content or details are unknown in at least one scan, so anything can have changed there.
 /// An empty path is the root.
 /// </param>
-public sealed record ComparisonResult(IReadOnlyList<ScanChange> Changes, IReadOnlyList<string> NotCompared);
+/// <param name="IsTotalKnown">
+/// False when the scans know different amounts about the same place, so the difference of their totals says nothing.
+/// </param>
+public sealed record ComparisonResult(IReadOnlyList<ScanChange> Changes, IReadOnlyList<string> NotCompared, bool IsTotalKnown);
 
 public static class ScanComparison
 {
@@ -121,7 +124,7 @@ public static class ScanComparison
             return bySize != 0 ? bySize : string.CompareOrdinal(a.Path, b.Path);
         });
         var notCompared = Unknown(older, cancel).Union(Unknown(newer, cancel)).Order(StringComparer.Ordinal);
-        return new ComparisonResult(changes, [.. notCompared]);
+        return new ComparisonResult(changes, [.. notCompared], !unknown.Contains(0));
 
         void AddIfResized(int before, int now)
         {
