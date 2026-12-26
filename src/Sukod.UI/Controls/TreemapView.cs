@@ -27,7 +27,7 @@ public class TreemapView : EntryChart
 
     protected override Action Prepare(FileTree tree, FolderContent content, int folder, Size area, CancellationToken cancel)
     {
-        var layout = Treemap.LayOut(content, folder, area.Width, area.Height - LegendRoom, Smallest, cancel);
+        var layout = Treemap.LayOut(content, folder, area.Width, PictureHeight(area.Height), Smallest, cancel);
         var total = layout.TakeWhile(tile => tile.Depth == 1).Sum(tile => tile.Size);
         var pieces = Piece.From(tree, layout);
         return () =>
@@ -37,7 +37,7 @@ public class TreemapView : EntryChart
             _tiles = layout.TakeWhile(tile => tile.Depth == 1).Select(tile => new Tile(this, tree, tile, Texts.Share(tile.Size, total))).ToList();
             Children.AddRange(_tiles);
             // keeps its place, because the tiles were made for the room it leaves
-            _legend.Opacity = _tiles.Count > 0 ? 1 : 0;
+            _legend.Opacity = _tiles.Count > 0 && HasLegend(area.Height) ? 1 : 0;
             _mosaic.Pieces = pieces;
             _mosaic.InvalidateVisual();
         };
@@ -75,12 +75,17 @@ public class TreemapView : EntryChart
     protected override void ArrangePicture(Rect area)
     {
         _legend.Arrange(new Rect(0, area.Bottom - _legend.DesiredSize.Height, area.Width, _legend.DesiredSize.Height));
-        _mosaic.Arrange(new Rect(0, 0, area.Width, Math.Max(area.Height - LegendRoom, 0)));
+        _mosaic.Arrange(new Rect(0, 0, area.Width, PictureHeight(area.Height)));
         foreach (var tile in _tiles)
             tile.Arrange(tile.Place);
     }
 
     private double LegendRoom => _legend.DesiredSize.Height + 12;
+
+    // the picture is worth more than the names of its colours
+    private bool HasLegend(double height) => height - LegendRoom >= 100;
+
+    private double PictureHeight(double height) => HasLegend(height) ? height - LegendRoom : height;
 
     /// <summary>A tile without anything inside it, ready to draw.</summary>
     private readonly record struct Piece(Rect Place, int Depth, FileCategory? Category, bool IsSeveral, Rect Around)

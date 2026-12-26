@@ -589,6 +589,30 @@ public class ChartTests
     }
 
     [AvaloniaTheory]
+    [InlineData(typeof(TreemapView))]
+    [InlineData(typeof(PieChart))]
+    public async Task A_folder_without_room_for_its_picture_is_not_called_empty(Type kind)
+    {
+        var chart = Create(kind, SmallTree());
+        using var screen = new Screen(chart, 600, 500);
+        foreach (var height in new[] { 200, 110, 90, 60, 40, 20, 500 })
+        {
+            screen.Window.Height = height;
+            Dispatcher.UIThread.RunJobs();
+            await Show(screen, chart);
+            Assert.StartsWith(@"X:\ holds 1000 B in 6 files", AutomationProperties.GetName(chart));
+            Assert.Equal(6, Items(chart).Sum(item => item.IsGroup ? int.Parse(item.Label.Split(' ')[0]) : 1));
+            // the names of the colours leave before the picture does, and nothing is on top of anything else
+            if (chart is not TreemapView)
+                continue;
+            var legend = chart.GetVisualChildren().OfType<ChartLegend>().Single();
+            var lowest = Items(chart).Max(item => item.Bounds.Bottom);
+            Assert.True(legend.Opacity == 0 || (lowest >= 100 && lowest <= legend.Bounds.Top), $"{height}: {lowest} and {legend.Bounds}");
+            Assert.Equal(height >= 200, legend.Opacity == 1);
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData(600, 500)]
     [InlineData(380, 640)]
     public async Task Slices_are_what_their_lines_say(int width, int height)

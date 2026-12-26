@@ -285,19 +285,17 @@ public abstract class EntryChart : Panel
     {
         var line = DetailsHeight(finalSize.Width);
         // an empty folder has only this text
-        _details.Arrange(new Rect(0, Items.Count == 0 ? 0 : finalSize.Height - line, finalSize.Width, line));
+        _details.Arrange(new Rect(0, Items.Count == 0 ? 0 : Math.Max(finalSize.Height - line, 0), finalSize.Width, line));
         var before = Area.Size;
         Area = new Rect(0, 0, finalSize.Width, Math.Max(finalSize.Height - line - Gap, 0));
         ArrangePicture(Area);
         // children can't change in the middle of a layout
-        if (Area.Size != before && (DependsOnSize || IsEmpty(before)))
+        if (Area.Size != before && (DependsOnSize || before.Width == 0))
             Dispatcher.UIThread.Post(Update);
         return finalSize;
     }
 
     protected abstract void ArrangePicture(Rect area);
-
-    private static bool IsEmpty(Size size) => size.Width <= 0 || size.Height <= 0;
 
     private static double DetailsHeight(double width) => width < 900 ? 36 : 18;
 
@@ -326,7 +324,7 @@ public abstract class EntryChart : Panel
     {
         _cancel?.Cancel();
         // the first layout asks again
-        if (Tree is not { } tree || IsEmpty(Area.Size))
+        if (Tree is not { } tree || Area.Width == 0)
             return;
         var cancel = _cancel = new CancellationTokenSource();
         var (folder, filter, area, isIncomplete) = (Folder, Filter, Area.Size, IsIncomplete ?? (_ => true));

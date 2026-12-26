@@ -23,17 +23,18 @@ public static class Treemap
     /// <summary>
     /// The content of a folder and of every folder inside it that is large enough to show. A folder comes before its
     /// content, and its content covers it exactly. Tiles in one folder are next to each other: biggest first, then the group.
+    /// Without any room, everything is in the group.
     /// </summary>
-    /// <param name="smallest">The side of the smallest useful tile. Entries with less area share one tile per folder.</param>
+    /// <param name="smallest">
+    /// The side of the smallest useful tile. Entries with less area share one tile per folder, and also those that would
+    /// be thinner than half of it.
+    /// </param>
     public static IReadOnlyList<TreemapTile> LayOut(
         FolderContent content, int folder, double width, double height, double smallest, CancellationToken cancel)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(smallest);
         var tiles = new List<TreemapTile>();
-        if (!(width > 0 && height > 0))
-            return tiles;
-
-        var folders = new Stack<TreemapTile>([new TreemapTile(folder, 0, 0, 0, width, height, 0, 0, null)]);
+        var folders = new Stack<TreemapTile>([new TreemapTile(folder, 0, 0, 0, Math.Max(width, 0), Math.Max(height, 0), 0, 0, null)]);
         while (folders.TryPop(out var next))
         {
             cancel.ThrowIfCancellationRequested();
@@ -74,7 +75,7 @@ public static class Treemap
             if (side < smallest / 2)
                 break;
             perByte = width * height / left;
-            var (end, inRow) = Row(large, at, side, perByte);
+            var (end, inRow) = Row(large, at, side, perByte, smallest / 2);
             var thickness = inRow == left ? Math.Max(width, height) : inRow * perByte / side;
             if (thickness < smallest / 2)
                 break;
@@ -107,8 +108,8 @@ public static class Treemap
             content.MainCategory(others, cancel), others.Any(content.IsIncomplete)));
     }
 
-    /// <summary>Takes entries as long as the narrowest tile of the row gets wider by it.</summary>
-    private static (int End, long Size) Row(List<(int Index, long Size)> entries, int start, double side, double perByte)
+    /// <summary>Takes entries as long as the narrowest tile of the row gets wider by it, and no tile gets too thin.</summary>
+    private static (int End, long Size) Row(List<(int Index, long Size)> entries, int start, double side, double perByte, double thinnest)
     {
         var (end, size, worst) = (start, 0L, double.PositiveInfinity);
         for (; end < entries.Count; end++)
@@ -116,7 +117,7 @@ public static class Treemap
             var thickness = (size + entries[end].Size) * perByte / side;
             var (longest, shortest) = (entries[start].Size * perByte / thickness, entries[end].Size * perByte / thickness);
             var ratio = Math.Max(longest / thickness, thickness / shortest);
-            if (ratio > worst)
+            if (ratio > worst || shortest < thinnest)
                 break;
             worst = ratio;
             size += entries[end].Size;

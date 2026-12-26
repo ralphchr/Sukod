@@ -106,7 +106,6 @@ public class TreemapTests
     public void Folders_without_content_have_no_tiles()
     {
         Assert.Empty(LayOut(Flat()));
-        Assert.Empty(LayOut(Flat(File("file", 5)), 0, 600));
         Assert.Empty(LayOut(Flat(File("file", 5)), filter: new EntryFilter { Text = "other" }));
     }
 
@@ -130,6 +129,42 @@ public class TreemapTests
         var tree = Flat([.. Enumerable.Range(0, 5).Select(i => File($"{i}", 1))]);
 
         Assert.Equal(new TreemapTile(FileTree.Root, 1, 0, 0, width, height, 5, 5, FileCategory.Other), Assert.Single(LayOut(tree, width, height)));
+    }
+
+    [Theory]
+    [InlineData(0, 600)]
+    [InlineData(600, 0)]
+    [InlineData(600, -20)]
+    public void Without_any_room_everything_is_still_counted(double width, double height)
+    {
+        var tile = Assert.Single(LayOut(Flat(File("a", 5), File("b", 2)), width, height));
+
+        Assert.Equal((2, 7L, 0d), (tile.Grouped, tile.Size, tile.Width * tile.Height));
+    }
+
+    [Fact]
+    public void No_tile_of_its_own_is_too_thin_to_hit()
+    {
+        // one file of 4%, a few that are just large enough, and very many that aren't
+        var tree = Flat(
+            [File("large", 170_000), .. Enumerable.Range(0, 12).Select(i => File($"{i}", 1500)), .. Enumerable.Range(0, 100_000).Select(i => File($"tiny {i}", 40))]);
+        var tiles = LayOut(tree, 928, 460);
+        Assert.Equal(100_013, tiles.Sum(tile => Math.Max(tile.Grouped, 1)));
+        Assert.All(tiles, tile => Assert.True(tile.IsGroup || Math.Min(tile.Width, tile.Height) >= Smallest / 2, $"{tile}"));
+
+        var random = new Random(5);
+        var single = 0;
+        for (var round = 0; round < 300; round++)
+        {
+            // from equal sizes to a few that hold nearly everything
+            var steep = random.NextDouble() * 6;
+            tree = Flat([.. Enumerable.Range(0, random.Next(1, 400)).Select(i => File($"{i}", (long)(1e6 * Math.Pow(random.NextDouble(), steep))))]);
+            tiles = LayOut(tree, random.Next(20, 1500), random.Next(20, 1500));
+            single += tiles.Count(tile => !tile.IsGroup);
+            Assert.All(tiles, tile => Assert.True(tile.IsGroup || Math.Min(tile.Width, tile.Height) >= Smallest / 2, $"round {round}: {tile}"));
+        }
+
+        Assert.True(single > 20_000, $"only {single} tiles");
     }
 
     [Fact]
