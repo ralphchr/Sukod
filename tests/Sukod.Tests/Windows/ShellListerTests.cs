@@ -157,7 +157,7 @@ public class ShellListerTests
         List(lister, "/storage/emulated/0/Android/data/app");
         Assert.Equal((1, EntryFlags.ViewOnly), (_started, _entries[1].Flags));
         Assert.Throws<UnauthorizedAccessException>(() => lister.Read("/storage/emulated/0/Android/data", "a", cancel));
-        Assert.Throws<UnauthorizedAccessException>(() => lister.OpenRead("/data/x/a"));
+        Assert.Contains("never into files", Assert.Throws<IOException>(() => lister.OpenRead("/data/x/a")).Message);
     }
 
     private sealed class Own : IFileLister

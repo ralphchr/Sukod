@@ -233,7 +233,7 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
         Check(scan.IsComplete, $"{scan.Issues.FirstOrDefault()}");
         var file = paths[true].First(index => !tree.IsFolder(index));
         Check(Deletion.Check(tree, file, platform.ProtectedPaths) != DeletionBlock.None, "a private file can be deleted");
-        Check(Fails<UnauthorizedAccessException>(
+        Check(Fails<IOException>(
             () => platform.CreateLister(AccessMode.Shizuku).OpenRead(tree.FullPath(file))), "a private file was opened");
 
         using var cancel = new CancellationTokenSource();
@@ -274,7 +274,7 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
             var found = all.Where(index => tree.Name(index).ToString() == name).Select(tree.FullPath).ToList();
             Check(found.Count == 1, $"the new file was found {found.Count} times: {string.Join(", ", found)}");
             Check(all.All(index => tree.Has(index, EntryFlags.ViewOnly)), "something can be deleted");
-            Check(Fails<UnauthorizedAccessException>(() => platform.CreateLister(AccessMode.Root).OpenRead(found[0])), "a file was opened");
+            Check(Fails<IOException>(() => platform.CreateLister(AccessMode.Root).OpenRead(found[0])), "a file was opened");
 
             using var cancel = new CancellationTokenSource();
             var lister = new Slow(platform.CreateLister(AccessMode.Root), 200, cancel.Cancel);

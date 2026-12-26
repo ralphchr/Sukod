@@ -3,42 +3,49 @@ using System.Text.RegularExpressions;
 namespace Sukod.Droid.Shell;
 
 /// <summary>
-/// Decides what a scan of the whole device leaves out, so that no file is counted twice and nothing that only exists in
-/// memory is counted at all. Android shows the same files in many places: /data/media/0 is also /storage/emulated/0,
-/// and /data/data is also /data/user/0.
+/// Decides what a scan of the whole device leaves out: what only exists in memory, and what is counted elsewhere in the
+/// same scan. Android shows the same files in many places: /data/media/0 is also /storage/emulated/0, and /data/data is
+/// also /data/user/0. Everything that isn't known to be one of these is scanned.
 /// </summary>
 internal sealed partial class MountTable
 {
-    /// <summary>Every mount point, with the reason why it is left out or null.</summary>
-    private readonly Dictionary<string, string?> _mounts = [];
+    private readonly Dictionary<string, Mount> _mounts = [];
 
-    /// <param name="table">The content of /proc/self/mountinfo.</param>
+    /// <summary>What a block device shows: "dm-36" is on "loop47", and "loop47" is the file "/data/apex/some.apex".</summary>
+    private readonly Dictionary<string, string> _below = [];
+
+    /// <summary>For every mount point, why it is left out or null, and if its content is counted.</summary>
+    private readonly Dictionary<string, (string? Reason, bool IsCounted)> _decisions = [];
+
+    /// <param name="table">
+    /// The content of /proc/self/mountinfo, in root mode after "/sys/block/loop0/loop/backing_file:path" for loop
+    /// devices and "/sys/block/dm-0/slaves/loop0" for devices on top of them.
+    /// </param>
     public MountTable(string table)
     {
-        // a later mount hides an earlier one at the same place
-        var mounts = new Dictionary<string, Mount>();
         foreach (var line in table.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
+            if (Below().Match(line) is { Success: true } below)
+            {
+                _below[below.Groups[1].Value] = below.Groups[2].Value;
+                continue;
+            }
+
             var fields = line.Split(' ');
             var type = Array.IndexOf(fields, "-") + 1;
-            if (type < 6 || type >= fields.Length)
+            if (type < 6 || type + 1 >= fields.Length)
                 throw new IOException("The list of mounts can't be read.");
             var path = Unescape(fields[4]);
-            mounts.Remove(path);
-            mounts.Add(path, new Mount(path, fields[2], Unescape(fields[3]), fields[type]));
+            // a later mount hides an earlier one at the same place
+            _mounts[path] = new Mount(path, fields[2], Unescape(fields[3]), fields[type], Unescape(fields[type + 1]));
         }
 
-        foreach (var (path, mount) in mounts)
-        {
-            _mounts[path] = WhySkipped(mount)
-                ?? (mounts.Values.FirstOrDefault(other => Covers(other, mount)) is { } other
-                    ? WhySkipped(other) ?? "The same files are counted in another folder."
-                    : null);
-        }
+        foreach (var mount in _mounts.Values)
+            Decide(mount);
     }
 
     /// <summary>The file systems that a scan of the whole device covers, each once.</summary>
-    public IEnumerable<string> Scanned => from mount in _mounts where mount.Value is null select mount.Key;
+    public IEnumerable<string> Scanned => from mount in _decisions where mount.Value.Reason is null select mount.Key;
 
     /// <summary>False when nothing directly in this folder can be left out, which holds for almost every folder.</summary>
     public bool HasMountsIn(string folder) => _mounts.Keys.Any(path => IsInside(path, folder));
@@ -52,46 +59,87 @@ internal sealed partial class MountTable
         var path = $"{folder.TrimEnd('/')}/{name}";
         if (LeadsToStorage(path))
             return null;
-        return _mounts.TryGetValue(path, out var reason) ? reason : LeadsToStorage(folder) ? Around(folder) : null;
+        return _mounts.ContainsKey(path) ? _decisions[path].Reason
+            : LeadsToStorage(folder) && MountOf(folder) is { } around ? _decisions[around.Path].Reason
+            : null;
     }
 
-    private bool LeadsToStorage(string path) =>
-        _mounts.Any(mount => mount.Value is null && (mount.Key == path || IsInside(mount.Key, path)));
+    private bool LeadsToStorage(string path) => Scanned.Any(mount => mount == path || IsInside(mount, path));
 
-    /// <summary>The reason that holds for a folder because of the mount it is on.</summary>
-    private string? Around(string folder)
+    private (string? Reason, bool IsCounted) Decide(Mount mount)
     {
-        var path = folder.TrimEnd('/');
-        while (path.Length > 0)
+        if (_decisions.TryGetValue(mount.Path, out var known))
+            return known;
+        // a mount that leads back to itself while it is being decided proves nothing
+        _decisions[mount.Path] = ("", false);
+        return _decisions[mount.Path] = mount switch
         {
-            if (_mounts.TryGetValue(path, out var reason))
-                return reason;
-            path = path[..path.LastIndexOf('/')];
+            { Path: "/" } => (null, true),
+            { Type: "tmpfs" or "ramfs" or "devtmpfs" } => ("This is kept in memory and not on the storage.", false),
+            { Type: "proc" or "sysfs" or "configfs" or "debugfs" or "tracefs" or "securityfs" or "selinuxfs" or "cgroup"
+                or "cgroup2" or "pstore" or "bpf" or "devpts" or "fusectl" or "functionfs" or "binder" or "binfmt_misc"
+                or "mqueue" or "hugetlbfs" or "efivarfs" } =>
+                ($"This is made up by the system ({mount.Type}) and takes no storage.", false),
+            _ => Original(mount) is { } original ? ($"This is counted in {original}.", true) : (null, true),
+        };
+    }
+
+    /// <summary>Another place in the same scan that has the content of this mount, or null.</summary>
+    private string? Original(Mount mount)
+    {
+        var name = mount.Path[(mount.Path.LastIndexOf('/') + 1)..];
+        var source = mount.Type switch
+        {
+            // Android's own view of shared storage and of memory cards
+            "fuse" when mount.Source == "/dev/fuse" && name == "emulated" => "/data/media",
+            "fuse" when mount.Source == "/dev/fuse" && _mounts.ContainsKey("/mnt/media_rw/" + name) => "/mnt/media_rw/" + name,
+            "sdcardfs" or "esdfs" => mount.Source,
+            _ => FileOf(mount.Source),
+        };
+        if (source is ['/', ..] && MountOf(source) is { } holder && Decide(holder).IsCounted)
+            return source;
+
+        foreach (var other in _mounts.Values)
+        {
+            if (other.Device != mount.Device
+                || !(other.Root == mount.Root ? IsBefore(other.Path, mount.Path) : IsInside(mount.Root, other.Root)))
+                continue;
+            var same = $"{other.Path.TrimEnd('/')}/{mount.Root[other.Root.Length..].TrimStart('/')}";
+            same = same.Length > 1 ? same.TrimEnd('/') : same;
+            // something else can be mounted over the other place
+            if (MountOf(same) == other && Decide(other).IsCounted)
+                return same;
         }
 
         return null;
     }
 
-    private static string? WhySkipped(Mount mount) => mount switch
+    /// <summary>The file that a loop device shows, also when another device lies on top of it.</summary>
+    private string? FileOf(string source)
     {
-        { Path: "/" } => null,
-        { Path: "/apex" or "/bootstrap-apex" } =>
-            "This is the content of files that are counted already.",
-        { Path: var path } when IsInside(path, "/apex") || IsInside(path, "/bootstrap-apex") || mount.Device.StartsWith("7:") =>
-            "This is the content of a file that is counted already.",
-        { Path: var path } when IsInside(path, "/mnt/media_rw") => "An SD card or USB drive is scanned on its own.",
-        { Type: "tmpfs" } => "This is kept in memory and not on the storage.",
-        { Type: "fuse" or "sdcardfs" or "esdfs" or "overlay" } => "The same files are counted in another folder.",
-        // only file systems on a real device have a major number
-        { Device: var device } when device.StartsWith("0:") => $"This is made up by the system ({mount.Type}) and takes no storage.",
-        _ => null,
-    };
+        var below = source.StartsWith("/dev/", StringComparison.Ordinal) ? source[(source.LastIndexOf('/') + 1)..] : null;
+        for (var steps = 0; below is not null && steps < 5; steps++)
+        {
+            if (below.StartsWith('/'))
+                return below.EndsWith(" (deleted)", StringComparison.Ordinal) ? null : below;
+            below = _below.GetValueOrDefault(below);
+        }
 
-    private static bool Covers(Mount other, Mount mount) =>
-        other.Device == mount.Device && other != mount
-        && (other.Root == mount.Root
-            ? (other.Path.Length, other.Path).CompareTo((mount.Path.Length, mount.Path)) < 0
-            : IsInside(mount.Root, other.Root));
+        return null;
+    }
+
+    private Mount? MountOf(string path)
+    {
+        for (; path.Length > 1; path = path[..path.LastIndexOf('/')])
+        {
+            if (_mounts.TryGetValue(path, out var mount))
+                return mount;
+        }
+
+        return _mounts.GetValueOrDefault("/");
+    }
+
+    private static bool IsBefore(string path, string other) => (path.Length, path).CompareTo((other.Length, other)) < 0;
 
     private static bool IsInside(string path, string folder) =>
         path.Length > folder.Length && path.StartsWith(folder, StringComparison.Ordinal)
@@ -103,5 +151,8 @@ internal sealed partial class MountTable
     [GeneratedRegex(@"\\[0-7]{3}")]
     private static partial Regex Escaped();
 
-    private sealed record Mount(string Path, string Device, string Root, string Type);
+    [GeneratedRegex("^/sys/block/([^/]+)/(?:loop/backing_file:|slaves/)(.+)")]
+    private static partial Regex Below();
+
+    private sealed record Mount(string Path, string Device, string Root, string Type, string Source);
 }

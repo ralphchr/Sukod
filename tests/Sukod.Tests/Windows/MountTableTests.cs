@@ -6,6 +6,10 @@ public class MountTableTests
 {
     /// <summary>Shortened from a real Android 16, with a card and a partition below /mnt as on many phones.</summary>
     private static readonly MountTable Phone = new("""
+        /sys/block/loop1/loop/backing_file:/data/some image.img
+        /sys/block/loop6/loop/backing_file:/system/apex/com.android.art.apex
+        /sys/block/loop9/loop/backing_file:/data/apex/decompressed/com.android.bt.apex
+        /sys/block/dm-53/slaves/loop9
         35 34 254:5 / / ro,relatime shared:1 - ext4 /dev/block/dm-5 ro
         36 35 0:18 / /dev rw shared:2 - tmpfs tmpfs rw
         38 35 0:20 / /proc rw shared:4 - proc proc rw
@@ -32,25 +36,30 @@ public class MountTableTests
         102 115 0:80 / /storage/1234-ABCD rw - fuse /dev/fuse rw
         103 117 0:90 / /data/with\040space rw - tmpfs tmpfs rw
 
-        """);
+        """.ReplaceLineEndings("\n"));
 
     [Fact]
     public void Every_partition_is_scanned_once() => Assert.Equal(
-        ["/", "/data", "/metadata", "/mnt/vendor/persist", "/vendor"], Phone.Scanned.Order(StringComparer.Ordinal));
+        ["/", "/data", "/metadata", "/mnt/media_rw/1234-ABCD", "/mnt/vendor/persist", "/vendor"], Phone.Scanned.Order(StringComparer.Ordinal));
 
     [Theory]
     [InlineData("/", "proc", "made up by the system (proc)")]
     [InlineData("/", "sys", "made up by the system (sysfs)")]
     [InlineData("/", "dev", "in memory")]
-    [InlineData("/", "apex", "files that are counted already")]
-    [InlineData("/", "image", "a file that is counted already")]
+    [InlineData("/", "apex", "in memory")]
+    [InlineData("/apex", "com.android.art@1", "counted in /system/apex/com.android.art.apex")]
+    [InlineData("/apex", "com.android.bt", "counted in /data/apex/decompressed/com.android.bt.apex")]
+    [InlineData("/", "image", "counted in /data/some image.img")]
     [InlineData("/", "storage", "in memory")]
     [InlineData("/", "data_mirror", "in memory")]
-    [InlineData("/data/user", "0", "counted in another folder")]
+    [InlineData("/data/user", "0", "counted in /data/data")]
+    [InlineData("/storage", "emulated", "counted in /data/media")]
+    [InlineData("/storage", "1234-ABCD", "counted in /mnt/media_rw/1234-ABCD")]
+    [InlineData("/mnt/pass_through/0", "emulated", "counted in /data/media")]
+    [InlineData("/mnt/pass_through/0", "1234-ABCD", "counted in /mnt/media_rw/1234-ABCD")]
     [InlineData("/data", "with space", "in memory")]
     // a partition is mounted below /mnt, so the scan goes through there, but only to that partition
     [InlineData("/mnt", "pass_through", "in memory")]
-    [InlineData("/mnt", "media_rw", "in memory")]
     [InlineData("/mnt", "androidwritable", "in memory")]
     [InlineData("/mnt", "a file", "in memory")]
     [InlineData("/mnt/vendor", "other", "in memory")]
@@ -63,6 +72,8 @@ public class MountTableTests
     [InlineData("/", "system")]
     [InlineData("/", "mnt")]
     [InlineData("/mnt", "vendor")]
+    [InlineData("/mnt", "media_rw")]
+    [InlineData("/mnt/media_rw", "1234-ABCD")]
     [InlineData("/mnt/vendor", "persist")]
     [InlineData("/mnt/vendor/persist", "file")]
     [InlineData("/data", "media")]
@@ -81,12 +92,27 @@ public class MountTableTests
     public void Only_folders_around_mounts_need_a_closer_look(string folder, bool expected) =>
         Assert.Equal(expected, Phone.HasMountsIn(folder));
 
+    [Theory]
+    // unknown file systems, an overlay that hides the files below it, and a network folder of another app
+    [InlineData("9 1 0:9 / /x rw - newfs none rw")]
+    [InlineData("9 1 0:9 / /x rw - overlay overlay rw,lowerdir=/x")]
+    [InlineData("9 1 0:9 / /x rw - fuse remote: rw")]
+    [InlineData("9 1 0:9 / /x/emulated rw - fuse.sshfs /dev/fuse rw")]
+    // a card that isn't mounted itself, old Android with an unknown source, and files that are gone or on no known storage
+    [InlineData("9 1 0:9 / /x/1234-ABCD rw - fuse /dev/fuse rw")]
+    [InlineData("9 1 0:9 / /x rw - sdcardfs none rw")]
+    [InlineData("9 1 7:0 / /x ro - ext4 /dev/block/loop0 ro")]
+    [InlineData("/sys/block/loop0/loop/backing_file:/data/a (deleted)\n9 1 7:0 / /x ro - ext4 /dev/block/loop0 ro")]
+    [InlineData("/sys/block/loop0/loop/backing_file:/tmp/a\n8 1 0:8 / /tmp rw - tmpfs none rw\n9 1 7:0 / /x ro - ext4 /dev/block/loop0 ro")]
+    [InlineData("/sys/block/loop0/loop/backing_file:/x/a\n9 1 7:0 / /x ro - ext4 /dev/block/loop0 ro")]
+    // the other place is hidden by a mount on top of it
+    [InlineData("8 1 0:8 / /system/bin rw - tmpfs none rw\n9 1 8:1 /system/bin/x /x ro - ext4 a ro")]
+    public void What_is_not_known_to_be_counted_elsewhere_is_scanned(string mounts) =>
+        Assert.Contains(new MountTable("1 0 8:1 / / rw - ext4 a rw\n" + mounts).Scanned, path => path.StartsWith("/x"));
+
     [Fact]
-    public void A_card_is_never_reached_through_its_second_mount()
-    {
-        Assert.DoesNotContain(Phone.Scanned, path => path.Contains("1234-ABCD"));
-        Assert.Contains("on its own", Phone.WhySkipped("/mnt/pass_through/0", "1234-ABCD"));
-    }
+    public void Older_phones_name_the_real_place_of_shared_storage() => Assert.Equal(
+        ["/"], new MountTable("1 0 8:1 / / rw - ext4 a rw\n2 1 0:9 / /mnt/runtime/default/emulated rw - sdcardfs /data/media rw").Scanned);
 
     [Fact]
     public void Two_folders_of_one_partition_are_both_scanned_unless_one_contains_the_other()

@@ -18,7 +18,9 @@ internal sealed class RootAccess(Context context)
     /// Android hides the folders of other apps.
     /// </summary>
     private static readonly string Command =
-        $"p='{ListerService.Program.Replace("'", @"'\''")}'\n"
+        // MountTable needs to know which files the loop devices show
+        "grep -sH '' /sys/block/loop*/loop/backing_file; ls -d /sys/block/dm-*/slaves/loop* 2>/dev/null\n"
+        + $"p='{ListerService.Program.Replace("'", @"'\''")}'\n"
         + "nsenter -t 1 -m true 2>/dev/null && exec nsenter -t 1 -m -- /system/bin/sh -c \"$p\"\n"
         + "exec /system/bin/sh -c \"$p\"";
 
@@ -87,7 +89,8 @@ internal sealed class RootAccess(Context context)
         {
             try
             {
-                var usage = new StatFs(path);
+                // apps only see a memory card in its public place
+                var usage = new StatFs(path.Replace("/mnt/media_rw/", "/storage/"));
                 total += usage.TotalBytes;
                 free += usage.FreeBytes;
             }

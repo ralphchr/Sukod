@@ -87,7 +87,7 @@ internal sealed partial class ShellLister(Func<ShellSession> open, IFileLister? 
             if (mounts.WhySkipped(folder, entry.Name) is not { } reason)
                 continue;
             entry = entry with { Size = 0, Allocated = 0, Flags = entry.Flags | EntryFlags.Link };
-            issues.Add(new ScanIssue($"{folder.TrimEnd('/')}/{entry.Name}", IssueReason.BlockedBySystem, reason));
+            issues.Add(new ScanIssue($"{folder.TrimEnd('/')}/{entry.Name}", IssueReason.LeftOut, reason));
         }
     }
 
@@ -96,7 +96,8 @@ internal sealed partial class ShellLister(Func<ShellSession> open, IFileLister? 
 
     public Stream OpenRead(string path) =>
         IsOwn(path) ? own!.OpenRead(path)
-        : throw new UnauthorizedAccessException("Sukod only looks at names and sizes here, not into files.");
+        // not UnauthorizedAccessException, because the list would then only say "Access denied"
+        : throw new IOException("With this access Sukod looks at names and sizes, but never into files.");
 
     private bool IsOwn(string path) => own is not null && SharedStorage.Contains(path) && !SharedStorage.IsInPrivate(path);
 
