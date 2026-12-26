@@ -29,8 +29,9 @@ public static class Treemap
     /// The side of the smallest useful tile. Entries with less area share one tile per folder, and also those that would
     /// be thinner than half of it.
     /// </param>
+    /// <param name="most">How many entries directly inside the folder can have a tile of their own.</param>
     public static IReadOnlyList<TreemapTile> LayOut(
-        FolderContent content, int folder, double width, double height, double smallest, CancellationToken cancel)
+        FolderContent content, int folder, double width, double height, double smallest, int most, CancellationToken cancel)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(smallest);
         var tiles = new List<TreemapTile>();
@@ -39,7 +40,7 @@ public static class Treemap
         {
             cancel.ThrowIfCancellationRequested();
             var first = tiles.Count;
-            Divide(content, next, smallest, tiles, cancel);
+            Divide(content, next, smallest, next.Depth == 0 ? most : int.MaxValue, tiles, cancel);
             for (var i = tiles.Count - 1; i >= first; i--)
             {
                 var tile = tiles[i];
@@ -56,7 +57,7 @@ public static class Treemap
     }
 
     private static void Divide(
-        FolderContent content, TreemapTile folder, double smallest, List<TreemapTile> tiles, CancellationToken cancel)
+        FolderContent content, TreemapTile folder, double smallest, int most, List<TreemapTile> tiles, CancellationToken cancel)
     {
         var entries = content.Of(folder.Index, cancel);
         var left = entries.Sum(entry => entry.Size);
@@ -66,6 +67,8 @@ public static class Treemap
         var perByte = left == 0 ? 0 : width * height / left;
         var large = entries.FindAll(entry => entry.Size > 0 && entry.Size * perByte >= smallest * smallest);
         large.Sort((a, b) => a.Size != b.Size ? b.Size.CompareTo(a.Size) : a.Index.CompareTo(b.Index));
+        if (large.Count > most)
+            large.RemoveRange(most, large.Count - most);
 
         var at = 0;
         while (at < large.Count)

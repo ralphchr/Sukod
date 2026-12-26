@@ -250,7 +250,7 @@ public class PieChart : EntryChart
         };
 
         private static string LabelOf(FileTree tree, ChildShare share) =>
-            !share.IsOthers ? tree.Name(share.Index) : share.Others == 1 ? "1 other item" : $"{Texts.Number(share.Others)} other items";
+            !share.IsOthers ? tree.Name(share.Index) : Others(share.Others);
 
         private static string Kind(FileTree tree, ChildShare share)
         {

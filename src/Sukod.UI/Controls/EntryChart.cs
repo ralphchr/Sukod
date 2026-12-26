@@ -476,6 +476,9 @@ public abstract class ChartItem : Decorator
         }
     }
 
+    /// <summary>What a group is called. Its entries are not always small, only smaller than the ones beside it.</summary>
+    protected static string Others(int count) => count == 1 ? "1 other item" : $"{Texts.Number(count)} other items";
+
     internal bool IsMarked => _chart.IsMarked(this);
 
     internal bool IsPointed => _chart.IsPointed(this);

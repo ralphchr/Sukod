@@ -52,9 +52,6 @@ public class ChartTests
         return chart;
     }
 
-    /// <summary>What the two entries without a size are called in a small tree.</summary>
-    private static string Rest(EntryChart chart) => chart is PieChart ? "2 other items" : "2 small items";
-
     private static string?[] Shown(EntryChart chart) =>
         chart.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
 
@@ -242,7 +239,7 @@ public class ChartTests
         using var screen = new Screen(chart, 600, 500);
         await Show(screen, chart);
         // the pie chart has the total in its middle and a line for the small ones
-        var summary = chart is PieChart ? "" : @"X:\ holds 1000 B in 6 files. Too small to draw: 2 small items, 0 B";
+        var summary = chart is PieChart ? "" : @"X:\ holds 1000 B in 6 files. Too small to draw: 2 other items, 0 B";
         const string photo = "photo.jpg, Pictures, 200 B, 20% of this folder";
         Assert.Equal(summary, Details(chart));
 
@@ -263,7 +260,7 @@ public class ChartTests
 
         // a group is only marked while it has the focus
         Items(chart)[^1].Focus();
-        Assert.Equal($"{Rest(chart)}, 0 B, 0% of this folder", Details(chart));
+        Assert.Equal("2 other items, 0 B, 0% of this folder", Details(chart));
         chart.Focus();
         Assert.Equal(summary, Details(chart));
     }
@@ -320,7 +317,7 @@ public class ChartTests
                 "music, folder, 300 B in 1 file, 30% of this folder",
                 "photo.jpg, Pictures, 200 B, 20% of this folder",
                 "notes.txt, Documents, 100 B, 10% of this folder",
-                $"{Rest(chart)}, 0 B, 0% of this folder",
+                "2 other items, 0 B, 0% of this folder",
             ],
             items.Select(item => item.GetName().Replace(", mostly videos", "").Replace(", mostly audio", "")));
 
@@ -399,7 +396,7 @@ public class ChartTests
                 "films, folder, mostly videos, 400 B in 2 files, 40% of what was read",
                 "music, folder, mostly audio, at least 300 B in 1 file, 30% of what was read",
                 "photo.jpg, Pictures, 200 B, 20% of what was read", "notes.txt, Documents, 100 B, 10% of what was read",
-                $"{Rest(chart)}, unknown size",
+                "2 other items, unknown size",
             ],
             Items(chart).Select(item => item.Description.Contains("mostly") ? item.Description
                 : item.Description.Replace("films, folder,", "films, folder, mostly videos,").Replace("music, folder,", "music, folder, mostly audio,")));
@@ -409,7 +406,7 @@ public class ChartTests
         if (chart is PieChart)
             Assert.Superset(new HashSet<string?> { "at least", "unknown size" }, Shown(chart).ToHashSet());
         else
-            Assert.EndsWith(". Too small to draw: 2 small items, unknown size", Details(chart));
+            Assert.EndsWith(". Too small to draw: 2 other items, unknown size", Details(chart));
 
         chart.Folder = Find(tree, "nothing");
         await Show(screen, chart);
@@ -559,7 +556,7 @@ public class ChartTests
         Assert.Equal((FileTree.Root, null), (chart.Folder, chart.Selected));
         Assert.Equal([(FileTree.Root, null)], places);
         await Show(screen, chart);
-        Assert.Equal(["notes.txt", Rest(chart)], Items(chart).Select(item => item.Label));
+        Assert.Equal(["notes.txt", "2 other items"], Items(chart).Select(item => item.Label));
 
         // what is still there stays marked, and the page isn't told anything new
         chart.Selected = Find(tree, "notes.txt");

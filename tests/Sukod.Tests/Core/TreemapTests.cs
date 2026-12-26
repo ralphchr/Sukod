@@ -20,8 +20,9 @@ public class TreemapTests
     }
 
     private static IReadOnlyList<TreemapTile> LayOut(
-        FileTree tree, double width = 1000, double height = 600, EntryFilter? filter = null, Func<int, bool>? isIncomplete = null) =>
-        Treemap.LayOut(Content(tree, filter, isIncomplete), FileTree.Root, width, height, Smallest, TestContext.Current.CancellationToken);
+        FileTree tree, double width = 1000, double height = 600, EntryFilter? filter = null, Func<int, bool>? isIncomplete = null,
+        int most = int.MaxValue) =>
+        Treemap.LayOut(Content(tree, filter, isIncomplete), FileTree.Root, width, height, Smallest, most, TestContext.Current.CancellationToken);
 
     private static FolderContent Content(FileTree tree, EntryFilter? filter = null, Func<int, bool>? isIncomplete = null) =>
         new(tree, filter ?? EntryFilter.Everything, isIncomplete ?? (_ => false), TestContext.Current.CancellationToken);
@@ -168,6 +169,26 @@ public class TreemapTests
     }
 
     [Fact]
+    public void Only_the_biggest_entries_get_a_tile_when_there_are_too_many()
+    {
+        var tree = new FileTree("/");
+        var folder = tree.AddChildren(FileTree.Root, [.. Enumerable.Range(1, 300).Select(i => File($"{i}", 1000 + i)), Folder("inside")]) + 300;
+        tree.AddChildren(folder, [.. Enumerable.Range(1, 300).Select(i => File($"{i}", 1000))]);
+        tree.Complete();
+
+        var tiles = LayOut(tree, 1000, 600, most: 100);
+
+        Check(tree, tiles, 1000, 600, EntryFilter.Everything);
+        var direct = tiles.TakeWhile(tile => tile.Depth == 1).ToArray();
+        Assert.InRange(direct.Length, 90, 101);
+        Assert.Equal(folder, direct[0].Index);
+        Assert.Equal(Enumerable.Range(1, direct.Length - 2).Select(i => 301 - i), direct[1..^1].Select(tile => tile.Index));
+        Assert.Equal((301 - direct.Length + 1, true), (direct[^1].Grouped, direct[^1].IsGroup));
+        // the ones further inside are only drawn, so there can be more
+        Assert.Equal(300, tiles.Count(tile => tile.Depth == 2));
+    }
+
+    [Fact]
     public void Hidden_and_system_entries_are_included()
     {
         var tree = Flat(File("hidden", 100, EntryFlags.Hidden), File("system", 100, EntryFlags.System | EntryFlags.Protected), File("a", 100));
@@ -227,7 +248,7 @@ public class TreemapTests
         Assert.Throws<OperationCanceledException>(() =>
         {
             for (var i = 0; i < 100; i++)
-                Treemap.LayOut(Content(tree), FileTree.Root, 1000, 600, Smallest, cancel.Token);
+                Treemap.LayOut(Content(tree), FileTree.Root, 1000, 600, Smallest, int.MaxValue, cancel.Token);
         });
     }
 

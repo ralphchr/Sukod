@@ -10,6 +10,8 @@ namespace Sukod.UI.Controls;
 public class TreemapView : EntryChart
 {
     private const double Smallest = 12;
+    // each is a control of its own, for the keyboard and screen readers, and those take time on the window's thread
+    private const int Most = 500;
     private const double Corner = 8;
     private const double Between = 1.5;
 
@@ -27,7 +29,7 @@ public class TreemapView : EntryChart
 
     protected override Action Prepare(FileTree tree, FolderContent content, int folder, Size area, CancellationToken cancel)
     {
-        var layout = Treemap.LayOut(content, folder, area.Width, PictureHeight(area.Height), Smallest, cancel);
+        var layout = Treemap.LayOut(content, folder, area.Width, PictureHeight(area.Height), Smallest, Most, cancel);
         var total = layout.TakeWhile(tile => tile.Depth == 1).Sum(tile => tile.Size);
         var pieces = Piece.From(tree, layout);
         return () =>
@@ -201,6 +203,6 @@ public class TreemapView : EntryChart
         };
 
         private static string LabelOf(FileTree tree, TreemapTile tile) =>
-            !tile.IsGroup ? tree.Name(tile.Index) : tile.Grouped == 1 ? "1 small item" : $"{Texts.Number(tile.Grouped)} small items";
+            !tile.IsGroup ? tree.Name(tile.Index) : Others(tile.Grouped);
     }
 }
