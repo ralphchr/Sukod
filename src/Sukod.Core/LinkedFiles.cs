@@ -13,7 +13,7 @@ internal sealed class LinkedFiles
     private const EntryFlags Linked = EntryFlags.HardLinked | EntryFlags.HardLinkCopy;
 
     private readonly FileTree _tree;
-    private readonly Dictionary<(long, long, DateTime?), Alike> _all = [];
+    private readonly Dictionary<(long Size, long, DateTime?), Alike> _all = [];
 
     public LinkedFiles(FileTree tree)
     {
@@ -38,8 +38,11 @@ internal sealed class LinkedFiles
         }
     }
 
-    /// <summary>Files that lost a name but not the last one.</summary>
-    public int Staying => _all.Values.Sum(alike => alike.Staying);
+    /// <summary>
+    /// Files that lost a name and were not counted as gone. When several files look alike, one of them can really be gone.
+    /// </summary>
+    public (int Files, long Size) Uncounted =>
+        (_all.Values.Sum(alike => alike.Uncounted), _all.Sum(pair => pair.Value.Uncounted * pair.Key.Size));
 
     public static bool IsLinked(FileTree tree, int file) => tree.Has(file, Linked);
 
@@ -54,7 +57,7 @@ internal sealed class LinkedFiles
         return (alike.CountGone(), alike.Recycled);
     }
 
-    private (long, long, DateTime?) KeyOf(int file) => (_tree.Size(file), _tree.Allocated(file), _tree.Modified(file));
+    private (long Size, long, DateTime?) KeyOf(int file) => (_tree.Size(file), _tree.Allocated(file), _tree.Modified(file));
 
     private sealed class Alike
     {
@@ -64,7 +67,7 @@ internal sealed class LinkedFiles
         public bool Recycled;
         private int _counted;
 
-        public int Staying => Math.Min(Files, Names - NamesLeft) - _counted;
+        public int Uncounted => Math.Min(Files, Names - NamesLeft) - _counted;
 
         /// <summary>Number of files that lost their last name since the previous call.</summary>
         public int CountGone()

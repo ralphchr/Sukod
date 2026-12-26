@@ -30,8 +30,10 @@ public sealed record BlockedItem(int Index, DeletionBlock Reason);
 /// <param name="CloudOnlyFiles">Files that are only stored online. Deleting them here also removes them there.</param>
 /// <param name="CloudOnlySize">Logical size of those files, as in <paramref name="TotalSize"/>.</param>
 /// <param name="FilesWithOtherNames">
-/// Files that lose a name but stay under another one inside the scan, so deleting that name frees nothing.
+/// Files that lose a name and are not in <paramref name="TotalSize"/>, because another name inside the scan seems to be
+/// left. That can be wrong when several such files have the same size and date, so show them next to the total.
 /// </param>
+/// <param name="SizeWithOtherNames">Logical size of those files.</param>
 public sealed record DeletionPlan(
     IReadOnlyList<int> Items,
     IReadOnlyList<BlockedItem> Blocked,
@@ -41,7 +43,8 @@ public sealed record DeletionPlan(
     int HiddenOrSystemFiles,
     int CloudOnlyFiles,
     long CloudOnlySize,
-    int FilesWithOtherNames);
+    int FilesWithOtherNames,
+    long SizeWithOtherNames);
 
 /// <param name="Deleted">
 /// Everything that is gone, also when its folder could only be deleted in part. What is inside a deleted folder is left out.
@@ -107,10 +110,11 @@ public static class Deletion
                 cloudOnly.Add(file);
         }
 
+        var (otherNames, otherNamesSize) = linked?.Uncounted ?? default;
         return new DeletionPlan(
             [.. items], blocked, [.. items.Where(item => !platform.Remover.CanRecycle(tree.FullPath(item)))],
             items.Sum(tree.FileCount), size, items.Sum(item => HiddenOrSystemFiles(tree, item)),
-            cloudOnly.Count, cloudOnly.Sum(tree.Size), linked?.Staying ?? 0);
+            cloudOnly.Count, cloudOnly.Sum(tree.Size), otherNames, otherNamesSize);
     }
 
     /// <summary>
