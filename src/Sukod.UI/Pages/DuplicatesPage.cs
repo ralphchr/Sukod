@@ -204,7 +204,10 @@ public sealed class DuplicatesPage : Page
     private CopyGroup[] GroupsOf(DuplicateResult result, ProtectedPaths rules)
     {
         var check = Deletion.Checker(_scan.Tree, rules);
-        return [.. result.Groups.Select(group => new CopyGroup(this, _scan, group, check)).OrderByDescending(group => group.CanFree)];
+        var groups = new CopyGroup[result.Groups.Count];
+        // checking hundreds of thousands of paths one after another takes seconds, also after a cancel
+        Parallel.For(0, groups.Length, i => groups[i] = new CopyGroup(this, _scan, result.Groups[i], check));
+        return [.. groups.OrderByDescending(group => group.CanFree)];
     }
 
     /// <summary>The files that the search counted as <see cref="DuplicateResult.CloudOnlySkipped"/>.</summary>
@@ -230,7 +233,14 @@ public sealed class DuplicatesPage : Page
     {
         _listed = _found.Where(group => group.CanFree > 0).ToArray();
         CanFree = _listed.Sum(group => group.CanFree);
-        Rows = _listed.SelectMany(group => group.Copies.Prepend<DuplicateRow>(group)).ToArray();
+        var rows = new List<DuplicateRow>();
+        foreach (var group in _listed)
+        {
+            rows.Add(group);
+            rows.AddRange(group.Copies);
+        }
+
+        Rows = rows;
         _selected = null;
         MarksChanged();
         Changed("");
@@ -254,9 +264,13 @@ public sealed class CopyGroup : DuplicateRow
     public CopyGroup(DuplicatesPage page, OpenScan scan, DuplicateGroup source, Func<int, DeletionBlock> check)
     {
         (_page, Scan, Source) = (page, scan, source);
+        var copies = new CopyRow[source.Files.Count];
+        for (var i = 0; i < copies.Length; i++)
+            copies[i] = new CopyRow(this, source.Files[i], check(source.Files[i]));
         // of equally old files, one that stays anyway is the best one to keep
-        Copies = source.Files.Select(file => new CopyRow(this, file, check(file)))
-            .OrderByDescending(copy => copy.Modified).ThenBy(copy => copy.CanGo).ToArray();
+        Array.Sort(copies, (a, b) => (b.Modified ?? default, a.CanGo, a.Index).CompareTo((a.Modified ?? default, b.CanGo, b.Index)));
+        Copies = copies;
+        CanFree = SpaceToFree();
     }
 
     public OpenScan Scan { get; }
@@ -271,7 +285,7 @@ public sealed class CopyGroup : DuplicateRow
     public bool CanMarkMore => Marked < Copies.Count - 1;
 
     /// <summary>Space that is free again when as few copies as possible are left.</summary>
-    public long CanFree => Source.Size * Math.Min(Copies.Count(copy => copy.CanGo), Copies.Count - 1);
+    public long CanFree { get; private set; }
 
     public string Name => $"{Texts.Number(Copies.Count)} copies of {ByteSize.Format(Source.Size)}";
 
@@ -301,6 +315,7 @@ public sealed class CopyGroup : DuplicateRow
         if (!Copies.Any(IsGone))
             return;
         Copies = Copies.Where(copy => !IsGone(copy)).ToArray();
+        CanFree = SpaceToFree();
         // the only copy without a mark can be gone too, when it was deleted on another page
         if (Copies.Count > 0 && Copies.All(copy => copy.IsMarked))
             Copies[0].Set(false);
@@ -308,6 +323,8 @@ public sealed class CopyGroup : DuplicateRow
 
         bool IsGone(CopyRow copy) => Scan.Tree.Has(copy.Index, EntryFlags.Removed);
     }
+
+    private long SpaceToFree() => Source.Size * Math.Min(Copies.Count(copy => copy.CanGo), Copies.Count - 1);
 
     private void Update()
     {
