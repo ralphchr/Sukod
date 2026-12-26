@@ -140,7 +140,7 @@ public sealed class WindowsRemoverTests : IDisposable
         _folder.File(@"folder\inside\file", 5);
         _folder.File(@"target\file", 5);
         _folder.Junction("junction", _folder["target"]);
-        Assert.SkipUnless(_remover.CanRecycle(_folder["file 日本"]), "The temp folder's drive has no Recycle Bin.");
+        NeedsBin("file 日本");
         using var bin = new RecycleBin(_folder.Path);
 
         foreach (var name in (string[])["file 日本", "read-only", "folder", "junction"])
@@ -203,7 +203,7 @@ public sealed class WindowsRemoverTests : IDisposable
         _folder.File("second", size);
         _folder.File(@"folder\inside\file", size);
         _folder.File("small", 5);
-        Assert.SkipUnless(_remover.CanRecycle(_folder["first"]), "The temp folder's drive has no Recycle Bin.");
+        NeedsBin("first");
         using var bin = new RecycleBin(_folder.Path);
         _remover.Recycle(_folder["first"]);
 
@@ -223,7 +223,7 @@ public sealed class WindowsRemoverTests : IDisposable
         const int size = 3 << 20;
         foreach (var name in (string[])["first", "second"])
             _folder.File(name, size);
-        Assert.SkipUnless(_remover.CanRecycle(_folder["first"]), "The temp folder's drive has no Recycle Bin.");
+        NeedsBin("first");
         using var bin = new RecycleBin(_folder.Path);
         var used = WindowsRemover.UsedInBin(Path.GetPathRoot(_folder.Path)!)!.Value;
 
@@ -277,7 +277,7 @@ public sealed class WindowsRemoverTests : IDisposable
     public void A_file_in_use_is_not_recycled()
     {
         _folder.File("file", 5);
-        Assert.SkipUnless(_remover.CanRecycle(_folder["file"]), "The temp folder's drive has no Recycle Bin.");
+        NeedsBin("file");
         using (new FileStream(_folder["file"], FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             var error = Assert.Throws<IOException>(() => _remover.Recycle(_folder["file"]));
@@ -296,7 +296,7 @@ public sealed class WindowsRemoverTests : IDisposable
     {
         _folder.File("report.htm", 5);
         _folder.File(@"report_files\image", 5);
-        Assert.SkipUnless(_remover.CanRecycle(_folder["report.htm"]), "The temp folder's drive has no Recycle Bin.");
+        NeedsBin("report.htm");
         using var bin = new RecycleBin(_folder.Path);
 
         _remover.Recycle(_folder["report.htm"]);
@@ -304,6 +304,16 @@ public sealed class WindowsRemoverTests : IDisposable
         Assert.True(File.Exists(_folder[@"report_files\image"]));
         Assert.Equal(["report.htm"], bin.Items().Keys);
         Assert.False(_remover.CanRecycle(bin.Items()["report.htm"])); // already in the bin
+    }
+
+    private static bool OnGitHub => Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true";
+
+    /// <summary>Most of these tests run nowhere but on GitHub, so there a missing bin must not go unnoticed.</summary>
+    private void NeedsBin(string name)
+    {
+        var recyclable = _remover.CanRecycle(_folder[name]);
+        Assert.SkipUnless(recyclable || OnGitHub, "The temp folder's drive has no Recycle Bin.");
+        Assert.True(recyclable);
     }
 
     private void AssertKept(WindowsRemover remover, params string[] names)
@@ -366,8 +376,7 @@ public sealed class WindowsRemoverTests : IDisposable
 
         public RecycleBin(string origin)
         {
-            Assert.SkipUnless(
-                Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true", "Reads a real Recycle Bin, so it only runs on GitHub.");
+            Assert.SkipUnless(OnGitHub, "Reads a real Recycle Bin, so it only runs on GitHub.");
             _origin = origin;
             _bin = $@"{Path.GetPathRoot(origin)}$Recycle.Bin\{WindowsIdentity.GetCurrent().User}";
         }
