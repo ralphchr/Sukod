@@ -42,12 +42,11 @@ internal sealed class DeletionRules
             return DeletionBlock.UnknownContent;
 
         // a scan can start at another path of a system folder, so both paths count
-        foreach (var root in new[] { _tree.RootPath, _realRoot })
-        {
-            var block = CheckPath(Canonical(PathFrom(root, index)));
-            if (block != DeletionBlock.None)
-                return block;
-        }
+        var block = CheckPath(Canonical(PathFrom(_tree.RootPath, index)));
+        if (block == DeletionBlock.None && _realRoot != _tree.RootPath)
+            block = CheckPath(Canonical(PathFrom(_realRoot, index)));
+        if (block != DeletionBlock.None)
+            return block;
 
         for (var i = index; i != FileTree.Root; i = _tree.Parent(i))
         {

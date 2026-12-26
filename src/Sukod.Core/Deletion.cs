@@ -68,6 +68,9 @@ public static class Deletion
     public static DeletionBlock Check(FileTree tree, int index, ProtectedPaths rules) =>
         new DeletionRules(tree, rules).Check(index);
 
+    /// <summary>The same for many entries, because it looks up the paths only once. Safe to use from many threads.</summary>
+    public static Func<int, DeletionBlock> Checker(FileTree tree, ProtectedPaths rules) => new DeletionRules(tree, rules).Check;
+
     /// <param name="duplicates">The groups the user picked from, so at least one copy of each is kept.</param>
     public static DeletionPlan Plan(
         FileTree tree, IEnumerable<int> selected, IPlatform platform, IReadOnlyList<DuplicateGroup>? duplicates = null)

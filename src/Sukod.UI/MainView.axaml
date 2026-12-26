@@ -15,6 +15,7 @@
     <DataTemplate DataType="p:SettingsPage"><p:SettingsView /></DataTemplate>
     <DataTemplate DataType="p:BreakdownPage"><p:BreakdownPageView /></DataTemplate>
     <DataTemplate DataType="p:SearchPage"><p:SearchView /></DataTemplate>
+    <DataTemplate DataType="p:DuplicatesPage"><p:DuplicatesView /></DataTemplate>
     <DataTemplate DataType="p:ComparePage"><p:CompareView /></DataTemplate>
 
     <!-- rows that several pages show -->
