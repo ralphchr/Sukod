@@ -154,6 +154,15 @@ public sealed class FoldersPage : Page
         Changed(nameof(CanGoUp));
     }
 
+    /// <summary>In a picture, to the folder around this one, with the mark where the user came from.</summary>
+    public override bool Back()
+    {
+        if (IsList || !CanGoUp)
+            return false;
+        LookAt(Tree.Parent(_scan.Folder), _scan.Folder);
+        return true;
+    }
+
     /// <summary>Opens the folders down to the place the user came from. Null when that is the top.</summary>
     public async Task<TreeRow?> RevealAsync()
     {

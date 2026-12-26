@@ -121,7 +121,7 @@ public partial class MainView : UserControl
         return true;
     }
 
-    private void Activated(object? sender, ActivatedEventArgs e) => _ = _shell.Start.ResumedAsync();
+    private void Activated(object? sender, ActivatedEventArgs e) => _ = _shell.ResumedAsync();
 
     private async void WindowClosing(object? sender, WindowClosingEventArgs e)
     {

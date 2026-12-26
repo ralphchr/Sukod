@@ -79,11 +79,21 @@ public sealed class SamplePlatform : IPlatform, IDisposable
         }
     }
 
-    public AccessState? AppUsageState => null;
+    /// <summary>Set it to play an Android phone.</summary>
+    public AccessState? AppUsageState { get; set; }
 
-    public Task<AccessRequestResult> RequestAppUsageAsync() => throw new NotSupportedException();
+    public int AppRequests { get; private set; }
 
-    public Task<AppUsageList> GetAppUsageAsync(CancellationToken cancel) => throw new NotSupportedException();
+    public Func<AppUsageList>? Apps { get; set; }
+
+    public Task<AccessRequestResult> RequestAppUsageAsync()
+    {
+        AppRequests++;
+        return Ask?.Invoke() ?? Task.FromResult(Answer);
+    }
+
+    public Task<AppUsageList> GetAppUsageAsync(CancellationToken cancel) => Task.Run(
+        () => AppUsageState == AccessState.Granted ? Apps!() : throw new UnauthorizedAccessException("Usage access is turned off."), cancel);
 
     /// <summary>A finished scan of a tree that a test made itself.</summary>
     public static OpenScan Scan(

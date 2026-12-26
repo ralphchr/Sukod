@@ -305,6 +305,35 @@ public sealed class FoldersTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Back_leaves_one_folder_of_a_picture_after_the_other()
+    {
+        var page = await ScanAsync();
+        var videos = page.Rows[0].Index;
+        var part = page.Tree.Children(videos).First + 40;
+        page.LookAt(part);
+        page.View = FolderView.Map;
+        using var screen = new Screen(new MainView(_shell), 412, 915);
+        var map = await ChartAsync<TreemapView>(screen);
+        Assert.Equal(part, map.Folder);
+
+        Assert.True(_shell.Back());
+        await ChartAsync<TreemapView>(screen);
+        Assert.Equal((videos, part, part), (map.Folder, map.Selected, page.Marked));
+        Assert.True(_shell.Back());
+        await ChartAsync<TreemapView>(screen);
+        Assert.Equal((FileTree.Root, videos, videos), (map.Folder, map.Selected, page.Marked));
+        Assert.True(_shell.Back());
+        Assert.Same(_shell.Start, _shell.Page);
+
+        // the list has no folder to leave
+        page.LookAt(videos);
+        page.View = FolderView.List;
+        _shell.Show(page);
+        Assert.True(_shell.Back());
+        Assert.Same(_shell.Start, _shell.Page);
+    }
+
+    [AvaloniaFact]
     public async Task Picture_leaves_a_deleted_folder_and_stays_when_the_phone_is_turned()
     {
         var page = await ScanAsync();

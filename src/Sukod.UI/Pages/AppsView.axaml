@@ -1,0 +1,57 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:Sukod.UI.Controls"
+             xmlns:p="using:Sukod.UI.Pages"
+             x:Class="Sukod.UI.Pages.AppsView" x:DataType="p:AppsPage" Classes="page">
+  <UserControl.Styles>
+    <Style Selector="ListBoxItem" x:DataType="p:AppRow">
+      <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
+    </Style>
+    <Style Selector="StackPanel#Heading > TextBlock.small"><Setter Property="Margin" Value="0,4,0,0" /></Style>
+    <!-- there is only room for a few rows -->
+    <Style Selector=".low StackPanel#Heading > TextBlock.small"><Setter Property="IsVisible" Value="False" /></Style>
+  </UserControl.Styles>
+  <DockPanel Classes="body">
+    <DockPanel DockPanel.Dock="Top" Classes="top">
+      <Button Classes="round" Margin="0,0,16,0" Command="{Binding Shell.Back}" AutomationProperties.Name="Back" ToolTip.Tip="Back" VerticalAlignment="Top">
+        <c:Icon Data="{StaticResource IconBack}" />
+      </Button>
+      <StackPanel Name="Heading">
+        <TextBlock Classes="heading" Text="{Binding Title}" />
+        <TextBlock Classes="soft wrap" Text="{Binding Summary}" IsVisible="{Binding Summary.Length}" />
+        <TextBlock Classes="soft small wrap" Text="Android gives only these totals. Without root it keeps the private files of apps closed, so a scan can't find them." />
+      </StackPanel>
+    </DockPanel>
+
+    <Border DockPanel.Dock="Top" Classes="card" IsVisible="{Binding NeedsAccess}">
+      <StackPanel Spacing="16">
+        <TextBlock Classes="wrap" Text="Sukod looks at the list of installed apps to show how much space each one uses. The list stays on your phone." />
+        <TextBlock Classes="soft wrap" Text="Android asks for your permission first. It is called usage access. Everything else in Sukod works without it." />
+        <Button Name="Allow" Classes="primary" Content="Allow usage access" Command="{Binding Allow}" />
+      </StackPanel>
+    </Border>
+    <Border DockPanel.Dock="Top" Classes="strip warning" Margin="0,0,0,12" IsVisible="{Binding HasMissing}">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Content="Show the list" Command="{Binding ShowMissing}" Margin="12,0,0,0" />
+        <c:Icon Data="{StaticResource IconWarning}" />
+        <TextBlock Classes="wrap" Text="{Binding MissingText}" VerticalAlignment="Center" />
+      </DockPanel>
+    </Border>
+
+    <Border Classes="card" Padding="12" IsVisible="{Binding HasRows}">
+      <ListBox ItemsSource="{Binding Rows}" AutomationProperties.Name="Apps">
+        <ListBox.ItemTemplate>
+          <DataTemplate DataType="p:AppRow">
+            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" Margin="0,8">
+              <TextBlock Classes="cut name" Text="{Binding Name}" />
+              <TextBlock Grid.Column="1" Classes="strong" Text="{Binding SizeText}" />
+              <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Classes="soft small wrap" Text="{Binding Details}" />
+              <c:TickMeter Grid.Row="2" Grid.ColumnSpan="2" Height="10" Margin="0,6,0,0" Value="{Binding Share}" />
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Border>
+    <Panel />
+  </DockPanel>
+</UserControl>

@@ -106,6 +106,14 @@
           </StackPanel>
         </Border>
 
+        <Border Classes="card" IsVisible="{Binding CanShowApps}">
+          <StackPanel Spacing="12">
+            <TextBlock Classes="title" Text="App sizes" />
+            <TextBlock Classes="soft wrap" Text="How much space each installed app uses, with its data and cache. A scan can't see most of this." />
+            <Button Name="ShowApps" Content="Show app sizes" Command="{Binding ShowApps}" />
+          </StackPanel>
+        </Border>
+
         <Border Classes="card">
           <StackPanel Spacing="20">
             <TextBlock Classes="title" Text="Largest folders" />

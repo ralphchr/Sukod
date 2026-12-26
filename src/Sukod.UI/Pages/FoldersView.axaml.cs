@@ -26,7 +26,7 @@ public partial class FoldersView : UserControl
                 _ = row.Toggle();
         };
         Delete.Click += (_, _) => DeleteSelected();
-        Up.Click += (_, _) => _chart?.Back();
+        Up.Click += (_, _) => Page.Back();
         Picture.KeyDown += (_, e) =>
         {
             if (e is not { Key: Key.Delete, KeyModifiers: KeyModifiers.None } || !Page.CanDelete)
@@ -62,6 +62,8 @@ public partial class FoldersView : UserControl
             _ = ShowPlaceAsync(false);
         else if (e.PropertyName == "")
             _chart?.Refresh();
+        else if (e.PropertyName == nameof(FoldersPage.Place) && _chart is { } chart)
+            (chart.Folder, chart.Selected) = (_page!.Scan.Folder, _page.Scan.Selected);
     }
 
     /// <summary>Each view starts where the one before it was.</summary>
