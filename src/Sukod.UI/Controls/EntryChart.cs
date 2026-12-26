@@ -394,7 +394,9 @@ public abstract class EntryChart : Panel
             }
 
             var preparing = _content;
-            var show = await Task.Run(async () => Prepare(tree, await preparing, folder, area, cancel.Token), cancel.Token);
+            // never goes on at once, however quick the work was, because the caller still has to set the mark after the folder
+            var show = await Task.Run(async () => Prepare(tree, await preparing, folder, area, cancel.Token), cancel.Token)
+                .ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.ForceYielding);
             if (cancel.IsCancellationRequested)
                 return;
             hadFocus = IsKeyboardFocusWithin;
