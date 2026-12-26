@@ -779,10 +779,6 @@ public class DeletionTests
     [InlineData(new[] { "four", "four again" }, 0, 2, 80)]
     [InlineData(new[] { "four", "four again", "five" }, 40, 1, 40)]
     [InlineData(new[] { "four", "four again", "five", "five again" }, 80, 0, 0)]
-    // Windows can list different sizes for the names of one file
-    [InlineData(new[] { "grown", "grown again" }, 0, 2, 60)]
-    [InlineData(new[] { "grown again" }, 0, 1, 60)]
-    [InlineData(new[] { "shrunk" }, 0, 1, 70)]
     public async Task The_question_promises_no_more_than_the_deletion_frees(string[] names, long size, int uncounted, long uncountedSize)
     {
         var disk = new FakeDisk();
@@ -798,10 +794,6 @@ public class DeletionTests
             disk.File(name, new string('5', 40), id: 5);
         foreach (var name in new[] { "five", "five again" })
             disk.File(name, new string('6', 40), id: 6);
-        disk.File("grown", "", id: 7);
-        disk.File("grown again", new string('7', 60), id: 7);
-        disk.File("shrunk", new string('8', 70), id: 8);
-        disk.File("shrunk again", "", id: 8);
         var tree = await disk.Scan();
 
         var plan = Deletion.Plan(tree, names.Select(name => FakeDisk.Find(tree, name)), disk);
@@ -817,6 +809,26 @@ public class DeletionTests
             var last = Deletion.Plan(tree, [FakeDisk.Find(tree, "one again")], disk);
             Assert.Equal((50, 0), (last.TotalSize, last.FilesWithOtherNames));
         }
+    }
+
+    [Theory]
+    [InlineData(new[] { 1, 2 }, 2, 60)]
+    [InlineData(new[] { 2 }, 1, 60)]
+    [InlineData(new[] { 3 }, 1, 70)]
+    [InlineData(new[] { 1, 2, 3, 4 }, 4, 130)]
+    public void Names_that_differ_in_an_older_saved_scan_are_never_counted(int[] names, int uncounted, long uncountedSize)
+    {
+        var tree = new FileTree(FakeDisk.Root);
+        tree.AddChildren(FileTree.Root,
+        [
+            new NewEntry("grown", 0, 0, 1000, EntryFlags.HardLinked), new NewEntry("grown again", 60, 60, 2000, EntryFlags.HardLinkCopy),
+            new NewEntry("shrunk", 70, 70, 3000, EntryFlags.HardLinked), new NewEntry("shrunk again", 0, 0, 4000, EntryFlags.HardLinkCopy),
+        ]);
+        tree.Complete();
+
+        var plan = Deletion.Plan(tree, names, new FakeDisk());
+
+        Assert.Equal((0, uncounted, uncountedSize), (plan.TotalSize, plan.FilesWithOtherNames, plan.SizeWithOtherNames));
     }
 
     /// <summary>
