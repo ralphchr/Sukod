@@ -3,7 +3,7 @@
              xmlns:c="using:Sukod.UI.Controls"
              xmlns:p="using:Sukod.UI.Pages"
              x:Class="Sukod.UI.Pages.ScanningView" x:DataType="p:ScanningPage" Classes="page">
-  <ScrollViewer>
+  <c:PageScroller>
     <Panel Classes="body">
       <c:ColourField Tone="Violet" MaxWidth="860" VerticalAlignment="Center">
         <StackPanel Spacing="28">
@@ -29,5 +29,5 @@
         </StackPanel>
       </c:ColourField>
     </Panel>
-  </ScrollViewer>
+  </c:PageScroller>
 </UserControl>

@@ -74,14 +74,14 @@ internal static class ScanFile
     /// <param name="memoryLimit">For tests. Half of the device's memory by default.</param>
     public static ScanResult Load(Stream input, CancellationToken cancel, long? memoryLimit = null)
     {
+        var magic = new byte[Magic.Length];
+        input.ReadAtLeast(magic, magic.Length, throwOnEndOfStream: false);
+        if (!Magic.SequenceEqual(magic))
+            throw new InvalidDataException("This is not a saved scan.");
+        if (input.ReadByte() != Version)
+            throw new InvalidDataException("This scan was saved by another version of Sukod.");
         try
         {
-            var magic = new byte[Magic.Length];
-            input.ReadExactly(magic);
-            if (!Magic.SequenceEqual(magic))
-                throw new InvalidDataException("This is not a saved scan.");
-            if (input.ReadByte() != Version)
-                throw new InvalidDataException("This scan was saved by another version of Sukod.");
             using var compressed = new ZLibStream(input, CompressionMode.Decompress, leaveOpen: true);
             using var reader = new BinaryReader(new BufferedStream(compressed, 1 << 16));
             var result = Read(reader, memoryLimit, cancel);
@@ -90,7 +90,7 @@ internal static class ScanFile
             return result;
         }
         // the tree checks indexes itself, and these are what it and the readers throw for impossible values
-        catch (Exception ex) when (ex is EndOfStreamException or FormatException or ArgumentException
+        catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or FormatException or ArgumentException
             or InvalidOperationException or OverflowException)
         {
             throw Damaged(ex);
