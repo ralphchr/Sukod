@@ -519,9 +519,9 @@ public sealed class DeleteFlowTests : IDisposable
     }
 
     [AvaloniaTheory]
-    [InlineData(new[] { 1 }, "0 B", "1 file, 10.0 GB, may have another name. Its space is only free when the last name is gone.")]
+    [InlineData(new[] { 1 }, "0 B", "1 file, 10.0 GB, may have another name and is not in this size. Without one, it is gone too.")]
     // of these two films nobody can tell which names belong together, so one can really be gone
-    [InlineData(new[] { 1, 2 }, "0 B", "2 files, 20.0 GB, may have another name. Their space is only free when the last name is gone.")]
+    [InlineData(new[] { 1, 2 }, "0 B", "2 files, 20.0 GB, may have another name and are not in this size. Any without one are gone too.")]
     [InlineData(new[] { 1, 2, 3, 4 }, "20.0 GB", null)]
     public async Task Linked_files_that_are_not_in_the_total_are_named(int[] marked, string size, string? note)
     {
