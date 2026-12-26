@@ -120,7 +120,7 @@ public sealed class FoldersTests : IDisposable
         var page = await ScanAsync();
         using var screen = new Screen(new MainView(_shell), 1280, 820);
         screen.Capture();
-        var row = screen.Window.GetVisualDescendants().OfType<ListBoxItem>().First();
+        var row = screen.Window.GetVisualDescendants().OfType<ListBox>().Single().GetVisualDescendants().OfType<ListBoxItem>().First();
         var arrow = row.GetVisualDescendants().OfType<Button>().First();
 
         DoubleClick(arrow, 0.5);

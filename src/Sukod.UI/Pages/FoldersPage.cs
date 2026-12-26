@@ -3,11 +3,21 @@ using Sukod.Core;
 
 namespace Sukod.UI.Pages;
 
-/// <summary>All folders and files as a tree. Only the rows of open folders exist, in one flat list.</summary>
+public enum FolderView
+{
+    List,
+    Map,
+    Ring,
+}
+
+/// <summary>
+/// All folders and files as a tree, or one folder as a picture. Only the rows of open folders exist, in one flat list.
+/// </summary>
 public sealed class FoldersPage : Page
 {
     private readonly OpenScan _scan;
     private int _selected;
+    private FolderView _view;
 
     public FoldersPage(Shell shell, OpenScan scan) : base(shell)
     {
@@ -34,7 +44,28 @@ public sealed class FoldersPage : Page
 
     public bool HasSizeOnDisk => _scan.Result.HasSizeOnDisk;
 
-    public bool CanDelete => _scan.IsFromThisSystem;
+    public IReadOnlyList<FolderView> Views { get; } = Enum.GetValues<FolderView>();
+
+    public FolderView View
+    {
+        get => _view;
+        set
+        {
+            if (!Set(ref _view, value))
+                return;
+            Changed(nameof(IsList));
+            Changed(nameof(CanDelete));
+        }
+    }
+
+    public bool IsList => View == FolderView.List;
+
+    /// <summary>The folder in the picture.</summary>
+    public string Place => Tree.FullPath(_scan.Folder);
+
+    public bool CanGoUp => _scan.Folder != FileTree.Root;
+
+    public bool CanDelete => IsList && _scan.IsFromThisSystem;
 
     public int SelectedCount
     {
@@ -85,18 +116,29 @@ public sealed class FoldersPage : Page
     /// <summary>Tells the other pages where the user is: inside an open folder, or at a closed folder or file.</summary>
     public void LookAt(TreeRow row)
     {
+        // the row that stands for the current place, for example after a change of the view
+        if (row.Index == (_scan.Selected ?? _scan.Folder))
+            return;
         if (row.IsOpen)
-            _scan.LookAt(row.Index);
+            LookAt(row.Index);
         else
-            _scan.LookAt(Tree.Parent(row.Index), row.Index);
+            LookAt(Tree.Parent(row.Index), row.Index);
     }
 
-    /// <summary>Opens all folders around the place the user came from. Null when that is the top.</summary>
+    public void LookAt(int folder, int? selected = null)
+    {
+        _scan.LookAt(folder, selected);
+        Changed(nameof(Place));
+        Changed(nameof(CanGoUp));
+    }
+
+    /// <summary>Opens the folders down to the place the user came from. Null when that is the top.</summary>
     public async Task<TreeRow?> RevealAsync()
     {
         await Loaded;
+        var (folder, selected) = (_scan.Folder, _scan.Selected);
         var path = new Stack<int>();
-        for (var i = _scan.Selected ?? _scan.Folder; i != FileTree.Root; i = Tree.Parent(i))
+        for (var i = selected ?? folder; i != FileTree.Root; i = Tree.Parent(i))
             path.Push(i);
         TreeRow? row = null;
         while (path.TryPop(out var index))
@@ -108,6 +150,9 @@ public sealed class FoldersPage : Page
             row = next;
         }
 
+        // the user was inside it
+        if (selected is null && row?.Index == folder)
+            await OpenAsync(row);
         return row;
     }
 

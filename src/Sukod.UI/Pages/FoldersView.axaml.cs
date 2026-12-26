@@ -1,13 +1,18 @@
+using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Sukod.UI.Controls;
 
 namespace Sukod.UI.Pages;
 
 public partial class FoldersView : UserControl
 {
+    private FoldersPage? _page;
+    private EntryChart? _chart;
+
     public FoldersView()
     {
         InitializeComponent();
@@ -21,17 +26,57 @@ public partial class FoldersView : UserControl
                 _ = row.Toggle();
         };
         Delete.Click += (_, _) => DeleteSelected();
+        Up.Click += (_, _) => _chart?.Back();
     }
 
     private FoldersPage Page => (FoldersPage)DataContext!;
 
-    protected override async void OnLoaded(RoutedEventArgs e)
+    protected override void OnLoaded(RoutedEventArgs e)
     {
         base.OnLoaded(e);
         // the page still knows what was marked when it was left
         Page.SelectedCount = List.Selection.Count;
-        if (await Page.RevealAsync() is { } row && IsLoaded)
-            GoTo(row);
+        _page = Page;
+        _page.PropertyChanged += PageChanged;
+        _ = ShowPlaceAsync(true);
+    }
+
+    protected override void OnUnloaded(RoutedEventArgs e)
+    {
+        base.OnUnloaded(e);
+        // it stays when this view is gone
+        _page?.PropertyChanged -= PageChanged;
+    }
+
+    private void PageChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(FoldersPage.IsList))
+            _ = ShowPlaceAsync(false);
+        else if (e.PropertyName == "")
+            _chart?.Refresh();
+    }
+
+    /// <summary>Each view starts where the one before it was.</summary>
+    private async Task ShowPlaceAsync(bool takeFocus)
+    {
+        ShowChart(Page.View switch { FolderView.Map => new TreemapView(), FolderView.Ring => new PieChart(), _ => null });
+        if (Page.IsList && await Page.RevealAsync() is { } row && IsLoaded && Page.IsList)
+            GoTo(row, takeFocus);
+    }
+
+    private void ShowChart(EntryChart? chart)
+    {
+        _chart = chart;
+        // the lines below the ring need more height than a phone has
+        Picture.Content = chart is PieChart ? new ScrollViewer { Content = chart } : chart;
+        if (chart is null)
+            return;
+        var scan = Page.Scan;
+        chart.Tree = scan.Tree;
+        chart.IsIncomplete = scan.IsIncomplete;
+        chart.Folder = scan.Folder;
+        chart.Selected = scan.Selected;
+        chart.PlaceChanged += (_, _) => Page.LookAt(chart.Folder, chart.Selected);
     }
 
     private void Selected()
@@ -78,7 +123,7 @@ public partial class FoldersView : UserControl
         }
     }
 
-    private void GoTo(TreeRow row)
+    private void GoTo(TreeRow row, bool takeFocus = true)
     {
         var index = Page.Rows.IndexOf(row);
         if (index < 0)
@@ -86,7 +131,8 @@ public partial class FoldersView : UserControl
         List.SelectedIndex = index;
         List.ScrollIntoView(index);
         // rows out of sight exist only after the next layout
-        Dispatcher.UIThread.Post(() => List.ContainerFromIndex(index)?.Focus(NavigationMethod.Directional), DispatcherPriority.Loaded);
+        if (takeFocus)
+            Dispatcher.UIThread.Post(() => List.ContainerFromIndex(index)?.Focus(NavigationMethod.Directional), DispatcherPriority.Loaded);
     }
 
     private void DeleteSelected() => _ = Page.DeleteAsync(List.Selection.SelectedItems.OfType<TreeRow>().ToArray());
