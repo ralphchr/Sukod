@@ -157,13 +157,15 @@ public static class TreeQueries
     }
 
     /// <summary>Size of every entry by index when only matching files count. Folders hold their filtered total.</summary>
-    public static long[] FilteredSizes(FileTree tree, EntryFilter filter, bool onDisk = false)
+    public static long[] FilteredSizes(FileTree tree, EntryFilter filter, bool onDisk = false, CancellationToken cancel = default)
     {
         var sizes = new long[tree.Count];
         var matcher = new EntryMatcher(tree, filter);
         var walk = new TreeWalk(tree, filter, FileTree.Root);
         while (walk.Next(out var index))
         {
+            if ((index & 0xFFF) == 0)
+                cancel.ThrowIfCancellationRequested();
             if (!tree.IsFolder(index) && matcher.Matches(index))
                 sizes[index] = onDisk ? tree.Allocated(index) : tree.Size(index);
         }

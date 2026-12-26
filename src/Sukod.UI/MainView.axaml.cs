@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -17,6 +18,7 @@ public partial class MainView : UserControl
     private readonly Shell _shell;
     private IInputElement? _focusBefore;
     private bool _started;
+    private long? _closeAsked;
 
     public MainView() : this(new Shell(App.Platform))
     {
@@ -51,6 +53,8 @@ public partial class MainView : UserControl
         top.BackRequested += BackRequested;
         // on the window, because without a focused control no key ever reaches this view
         top.KeyDown += KeyPressed;
+        if (top is Window window)
+            window.Closing += WindowClosing;
         _shell.Storage = top.StorageProvider;
         UpdateEffects();
         if (_started)
@@ -71,6 +75,8 @@ public partial class MainView : UserControl
         {
             top.BackRequested -= BackRequested;
             top.KeyDown -= KeyPressed;
+            if (top is Window window)
+                window.Closing -= WindowClosing;
         }
 
         base.OnDetachedFromVisualTree(e);
@@ -85,6 +91,16 @@ public partial class MainView : UserControl
     private void BackRequested(object? sender, RoutedEventArgs e) => e.Handled = _shell.Back();
 
     private void Activated(object? sender, ActivatedEventArgs e) => _ = _shell.Start.ResumedAsync();
+
+    private async void WindowClosing(object? sender, WindowClosingEventArgs e)
+    {
+        _closeAsked ??= Stopwatch.GetTimestamp();
+        if (_shell.IsFree || Stopwatch.GetElapsedTime(_closeAsked.Value) >= Shell.CloseAnyway)
+            return;
+        e.Cancel = true;
+        await _shell.StopAsync();
+        CloseWindow();
+    }
 
     private void CloseWindow() => (TopLevel.GetTopLevel(this) as Window)?.Close();
 

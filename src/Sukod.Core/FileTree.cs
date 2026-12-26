@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -61,8 +62,9 @@ public sealed class FileTree
     /// <summary>Number of entries, including the root and removed ones. Valid indexes are 0 to Count - 1.</summary>
     public int Count { get; private set; }
 
+    /// <summary>For <see cref="NewEntry.Modified"/>. Dates before 1970 are stored as 1 January 1970, because 0 means unknown.</summary>
     public static uint ToSeconds(DateTime utc) =>
-        (uint)Math.Clamp((utc - DateTime.UnixEpoch).Ticks / TimeSpan.TicksPerSecond, 0, uint.MaxValue);
+        (uint)Math.Clamp((utc - DateTime.UnixEpoch).Ticks / TimeSpan.TicksPerSecond, 1, uint.MaxValue);
 
     /// <summary>Adds everything directly inside a folder and returns the index of the first entry. Call once per folder.</summary>
     public int AddChildren(int folder, ReadOnlySpan<NewEntry> entries)
@@ -150,6 +152,25 @@ public sealed class FileTree
     /// says nothing. An empty file with an invalid date looks the same.
     /// </summary>
     public bool HasUnknownSize(int index) => !IsFolder(index) && Size(index) == 0 && Modified(index) is null;
+
+    /// <summary>
+    /// By index, every entry whose size is only the least it can be: it couldn't be read or has an unknown size, or
+    /// something inside it does, however deep. Removed entries don't count. Goes through the whole tree, so keep the result.
+    /// </summary>
+    public BitArray FindIncomplete()
+    {
+        var incomplete = new BitArray(Count);
+        for (var i = 0; i < Count; i++)
+        {
+            if (Has(i, EntryFlags.Removed) || !(Has(i, EntryFlags.Unreadable) || HasUnknownSize(i)))
+                continue;
+            // the folders around one that is already marked are marked too
+            for (var at = i; at >= 0 && !incomplete[at]; at = Parent(at))
+                incomplete[at] = true;
+        }
+
+        return incomplete;
+    }
 
     /// <summary>Last change in UTC, or null when unknown.</summary>
     public DateTime? Modified(int index)

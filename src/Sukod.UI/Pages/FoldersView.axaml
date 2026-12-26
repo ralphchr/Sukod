@@ -39,7 +39,7 @@
           <StackPanel Grid.Column="1" Classes="share"><TextBlock Classes="soft small" Text="Part of its folder" /></StackPanel>
           <TextBlock Grid.Column="2" Classes="soft small cell" Text="Files" />
           <TextBlock Grid.Column="3" Classes="soft small cell size" Text="Size" />
-          <TextBlock Grid.Column="4" Classes="soft small cell" Text="On disk" IsVisible="{Binding HasSizeOnDisk}" />
+          <TextBlock Grid.Column="4" Classes="soft small cell size" Text="On disk" IsVisible="{Binding HasSizeOnDisk}" />
         </Grid>
         <ListBox Name="List" Classes="rows" ItemsSource="{Binding Rows}" SelectionMode="Multiple" AutomationProperties.Name="Folders and files">
           <ListBox.ItemTemplate>
@@ -72,7 +72,7 @@
                   <TextBlock Classes="small-screen soft small cell size" Text="{Binding ShareText}" />
                 </StackPanel>
                 <Panel Grid.Column="4" Classes="big-screen">
-                  <TextBlock Classes="soft cell" Text="{Binding OnDiskText}" VerticalAlignment="Center" IsVisible="{Binding HasOnDisk}" />
+                  <TextBlock Classes="soft cell size" Text="{Binding OnDiskText}" VerticalAlignment="Center" IsVisible="{Binding HasOnDisk}" />
                 </Panel>
               </Grid>
             </DataTemplate>

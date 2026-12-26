@@ -185,7 +185,7 @@ public partial class LargeScanTests(ITestOutputHelper output)
         Time("By size", () => TreeQueries.BySize(tree, everything));
         Time("By attribute", () => TreeQueries.ByAttribute(tree));
         Time("Largest 1000", () => TreeQueries.Largest(tree, 1000, everything));
-        Time("Filtered sizes", () => TreeQueries.FilteredSizes(tree, new EntryFilter { Exclude = EntryFlags.Hidden }));
+        Time("Filtered sizes", () => TreeQueries.FilteredSizes(tree, new EntryFilter { Exclude = EntryFlags.Hidden }, cancel: cancel));
         Time("Search for text", () => TreeQueries.Search(tree, new EntryFilter { Text = "99" }, SortBy.Size, true, cancel));
         Time("Everything by name", () => TreeQueries.Search(tree, everything, SortBy.Name, false, cancel));
         Time("Compare", () => ScanComparison.Compare(tree, other, cancel));

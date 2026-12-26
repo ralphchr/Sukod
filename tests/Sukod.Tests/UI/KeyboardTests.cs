@@ -48,8 +48,7 @@ public sealed class KeyboardTests : IDisposable
         Assert.Equal("Cancel", Assert.IsType<Button>(Focused).Content);
 
         Press(Key.Escape);
-        while (_shell.Page is ScanningPage)
-            await Task.Delay(20);
+        await Wait.UntilAsync(() => _shell.Page is not ScanningPage);
         Assert.True(_shell.IsCancelled);
         _screen.Capture();
         Press(Key.Tab);
