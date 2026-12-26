@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.VisualTree;
 using Sukod.Core;
 using Sukod.UI;
+using Sukod.UI.Controls;
 using Sukod.UI.Pages;
 
 namespace Sukod.Tests;
@@ -177,7 +178,34 @@ public sealed class CompareTests : IDisposable
         Assert.InRange(Rows().Count(), 1, 40);
         var last = Rows().MaxBy(list.IndexFromContainer)!;
         Assert.Equal(Count, list.IndexFromContainer(last));
-        Assert.InRange(last.TranslatePoint(default, screen.Window)!.Value.Y, 0, 640);
+        screen.CheckIsClear(last);
+
+        // back up, row by row, never behind the bar at the top
+        for (var i = 0; i < 12; i++)
+        {
+            screen.Window.KeyPressQwerty(PhysicalKey.ArrowUp, RawInputModifiers.None);
+            screen.Settle();
+            screen.CheckIsClear((Control)screen.Window.FocusManager!.GetFocusedElement()!);
+        }
+
+        // and in pages: the first row that was hidden comes next
+        list.ContainerFromIndex(Count - 12)!.Focus();
+        var scroll = screen.Window.GetVisualDescendants().OfType<PageScroller>().Single();
+        var before = scroll.Offset.Y;
+        screen.Window.KeyPressQwerty(PhysicalKey.PageUp, RawInputModifiers.None);
+        screen.Settle();
+        Assert.InRange(before - scroll.Offset.Y, 300, 640 - 92 - 92);
+        screen.Window.KeyPressQwerty(PhysicalKey.PageDown, RawInputModifiers.None);
+        screen.Settle();
+        Assert.Equal(before, scroll.Offset.Y, 1.0);
+
+        // a row that is pressed beside the page buttons stays under the pointer
+        var selected = list.SelectedIndex;
+        before = scroll.Offset.Y;
+        screen.Window.MouseDown(new(315, 600), MouseButton.Left);
+        screen.Settle();
+        Assert.NotEqual(selected, list.SelectedIndex);
+        Assert.Equal(before, scroll.Offset.Y);
 
         IEnumerable<ListBoxItem> Rows() => list.GetVisualDescendants().OfType<ListBoxItem>();
     }
