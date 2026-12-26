@@ -11,7 +11,7 @@
       <Button Classes="round" Margin="0,0,8,0" Command="{Binding Shell.Back}" AutomationProperties.Name="Back" ToolTip.Tip="Back">
         <c:Icon Data="{StaticResource IconBack}" />
       </Button>
-      <TextBox Name="Input" Text="{Binding Text}" PlaceholderText="Part of a name, or *.zip" AutomationProperties.Name="Name">
+      <TextBox Name="Input" Text="{Binding Text}" PlaceholderText="Part of a name, or *.zip" AutomationProperties.HelpText="{x:Static p:SearchPage.Hint}" AutomationProperties.Name="Name">
         <TextBox.InnerLeftContent><c:Icon Margin="16,0,0,0" Data="{StaticResource IconSearch}" /></TextBox.InnerLeftContent>
         <TextBox.InnerRightContent>
           <Button Classes="round plain" Command="{Binding ClearText}" IsVisible="{Binding Text.Length}" AutomationProperties.Name="Clear the name" ToolTip.Tip="Clear">
@@ -20,6 +20,7 @@
         </TextBox.InnerRightContent>
       </TextBox>
     </DockPanel>
+    <TextBlock DockPanel.Dock="Top" Classes="soft small wrap" Margin="52,8,0,0" Text="{x:Static p:SearchPage.Hint}" IsVisible="{Binding ShowsHint}" />
     <WrapPanel DockPanel.Dock="Top" Classes="filters" Margin="0,12,0,0" ItemSpacing="8" LineSpacing="8">
       <ComboBox ItemsSource="{Binding Places}" SelectedItem="{Binding Place}" IsVisible="{Binding HasPlaces}" Classes.active="{Binding IsInsideFolder}" AutomationProperties.Name="Place" />
       <ComboBox ItemsSource="{x:Static p:SearchPage.Kinds}" SelectedItem="{Binding Kind}" Classes.active="{Binding Kind.IsActive}" AutomationProperties.Name="Type" />

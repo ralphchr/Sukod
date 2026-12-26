@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
@@ -28,6 +29,12 @@ public sealed class SearchTests : IDisposable
         search.Kind = SearchPage.Kinds[1];
         await Check(TreeQueries.BySize(Tree, EntryFilter.Everything), SearchPage.Sizes, choice => search.Size = choice);
         await Check(TreeQueries.ByAge(Tree, EntryFilter.Everything, DateTime.UtcNow), SearchPage.Dates, choice => search.Date = choice);
+        // a mark counts for everything inside a folder that has it
+        var marks = TreeQueries.ByAttribute(Tree).Where(row => row.Label != "Links")
+            .Select(row => row with { Label = row.Label == "Cloud only" ? "Online only" : $"{row.Label} only" }).ToList();
+        await Check(marks, SearchPage.Marks, choice => search.Mark = choice);
+        Assert.Contains(marks, row => row.Label == "Hidden only" && row.Files > Enumerable.Range(1, Tree.Count - 1)
+            .Count(index => !Tree.IsFolder(index) && Tree.Has(index, EntryFlags.Hidden)));
         await Check(TreeQueries.ByCategory(Tree, EntryFilter.Everything), SearchPage.Kinds, choice => search.Kind = choice);
 
         async Task Check(IReadOnlyList<BreakdownRow> rows, IReadOnlyList<SearchChoice> choices, Action<SearchChoice> choose)
@@ -91,7 +98,11 @@ public sealed class SearchTests : IDisposable
         Assert.Equal(sizes.OrderDescending(), sizes);
 
         search.Size = SearchPage.Sizes[1];
-        Assert.EndsWith("Files and folders with an unknown size are left out.", search.Note);
+        Assert.EndsWith("more. Files and folders with an unknown size are left out.", search.Note);
+        search.Date = SearchPage.Dates[1];
+        Assert.EndsWith("more. Files and folders with an unknown size or date are left out.", search.Note);
+        search.Size = SearchPage.Sizes[0];
+        Assert.EndsWith("more. Files and folders with an unknown date are left out.", search.Note);
         search.ClearFilters();
         search.Text = "part 1";
         search.Kind = SearchPage.Kinds[2];
@@ -118,6 +129,144 @@ public sealed class SearchTests : IDisposable
         Assert.Equal(("Nothing found", 0), (search.Summary, search.Files.Rows.Count));
     }
 
+    [AvaloniaFact]
+    public async Task Folders_that_were_not_fully_read_have_an_unknown_size()
+    {
+        const EntryFlags Folder = EntryFlags.Folder;
+        var tree = new FileTree(@"S:\");
+        var first = tree.AddChildren(FileTree.Root, [new("Closed", 0, 0, 1, Folder | EntryFlags.Unreadable), new("Partly", 0, 0, 1, Folder),
+            new("Large", 0, 0, 1, Folder), new("Nothing", 0, 0, 1, Folder), new("Undated", 0, 0, 0, Folder)]);
+        tree.AddChildren(first + 1, [new("small.txt", 5 << 20, 5 << 20, 1, 0), new("Locked", 0, 0, 1, Folder | EntryFlags.Unreadable)]);
+        tree.AddChildren(first + 2, [new("film.mp4", 2L << 30, 2L << 30, 1, 0), new("Private", 0, 0, 1, Folder | EntryFlags.Unreadable)]);
+        tree.Complete();
+        _shell.Use(SamplePlatform.Scan(tree));
+        _shell.OpenSearch();
+        var search = Assert.IsType<SearchPage>(_shell.Page);
+        search.Kind = SearchPage.Kinds[2];
+
+        Assert.Equal("Nothing, Undated", await Find("Empty"));
+        Assert.Equal("", await Find("1 MB to 10 MB"));
+        // more than enough for this limit, whatever else is inside
+        Assert.Equal("Large", await Find("1 GB or more"));
+        Assert.Equal("Closed, Large, Locked, Partly, Private", await Find("Unknown size"));
+        search.Size = SearchPage.Sizes[0];
+        search.Date = SearchPage.Dates.Single(date => date.Name == "Older than 2 years");
+        await search.Loaded;
+        Assert.DoesNotContain(search.Files.Rows, row => row.Name == "Undated");
+
+        // the rule for dates has nothing to do with what could be read
+        var whole = new FileTree(@"S:\");
+        whole.AddChildren(FileTree.Root, [new("a.txt", 1, 1, 0, 0)]);
+        whole.Complete();
+        _shell.Use(SamplePlatform.Scan(whole));
+        _shell.Search!.Size = SearchPage.Sizes[1];
+        Assert.Equal("", _shell.Search.Note);
+        _shell.Search.Date = SearchPage.Dates[1];
+        Assert.Equal("Files and folders with an unknown date are left out.", _shell.Search.Note);
+        await _shell.Search.Loaded;
+
+        async Task<string> Find(string size)
+        {
+            search.Size = SearchPage.Sizes.Single(choice => choice.Name == size);
+            await search.Loaded;
+            return string.Join(", ", search.Files.Rows.Select(row => row.Name).Order());
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Marked_results_are_deleted_and_marks_never_outlive_their_rows()
+    {
+        var search = await ScanAsync();
+        search.Text = "archives 0";
+        await search.Loaded;
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        screen.Capture();
+        var list = screen.Window.GetVisualDescendants().OfType<ListBox>().Single();
+        list.Selection.SelectRange(0, 2);
+        Assert.Equal("Delete 3 items", search.Files.DeleteText);
+
+        search.Kind = SearchPage.Kinds[1];
+        await search.Loaded;
+        screen.Settle();
+        Assert.Equal((0, 0, false, "Delete"), (list.Selection.Count, search.Files.SelectedCount, search.Files.HasSelection, search.Files.DeleteText));
+
+        list.Selection.SelectRange(1, 2);
+        var before = search.Files.Rows.Select(row => row.Index).ToList();
+        var marked = before[1..3];
+        list.ContainerFromIndex(1)!.Focus();
+        screen.Window.KeyPressQwerty(PhysicalKey.Delete, RawInputModifiers.None);
+        await Wait.UntilAsync(() => _shell.Dialog is { IsUnlocked: true });
+        Assert.Equal("Delete 2 files?", _shell.Dialog!.Title);
+        _shell.Dialog.Yes();
+        await Wait.UntilAsync(() => _shell.IsFree);
+        await search.Loaded;
+        screen.Settle();
+        Assert.StartsWith("2 items deleted.", _shell.Notice!.Text);
+        Assert.All(marked, index => Assert.True(Tree.Has(index, EntryFlags.Removed)));
+        Assert.Equal(before.Except(marked), search.Files.Rows.Select(row => row.Index));
+        Assert.Equal((0, 0), (list.Selection.Count, search.Files.SelectedCount));
+        Assert.StartsWith($"At least {Texts.Files(before.Count - 2)}", search.Summary);
+    }
+
+    [AvaloniaFact]
+    public async Task Failed_search_says_so_and_the_next_visit_tries_again()
+    {
+        var search = await ScanAsync();
+        search.Text = "archives 0";
+        await search.Loaded;
+        var works = false;
+        search.Size = new SearchChoice("Broken", Keep: (_, _) => works ? true : throw new InvalidOperationException("Out of luck."));
+        await search.Loaded;
+        Assert.Equal(("The search didn't work. Out of luck.", 0, false), (search.Summary, search.Files.Rows.Count, search.HasResult));
+
+        works = true;
+        _shell.Back();
+        _shell.OpenSearch();
+        await search.Loaded;
+        Assert.True(search.HasResult);
+        Assert.StartsWith("At least", search.Summary);
+    }
+
+    [AvaloniaFact]
+    public async Task Name_box_has_the_focus_only_when_the_user_is_about_to_type()
+    {
+        var search = await ScanAsync();
+        _shell.Back();
+        var screen = new Screen(new MainView(_shell), 412, 915);
+        screen.Settle();
+        _shell.OpenSearch();
+        Assert.True(IsTyping());
+
+        // the results stay visible when the phone is turned and when the user comes back to them
+        search.Text = "music";
+        await search.Loaded;
+        screen.Dispose();
+        screen = new Screen(new MainView(_shell), 915, 412);
+        Assert.False(IsTyping());
+        _shell.Back();
+        _shell.OpenSearch();
+        Assert.False(IsTyping());
+        var breakdown = (BreakdownPage)_shell.Tabs[3].Page;
+        _shell.Show(breakdown);
+        await breakdown.Loaded;
+        breakdown.Group = breakdown.Rows[0];
+        breakdown.ShowFiles();
+        Assert.Same(search, _shell.Page);
+        Assert.False(IsTyping());
+
+        // this needs a real keyboard, so nothing can cover the results
+        screen.Window.KeyPressQwerty(PhysicalKey.F, RawInputModifiers.Control);
+        Assert.True(IsTyping());
+        screen.Dispose();
+
+        bool IsTyping()
+        {
+            screen.Settle();
+            screen.Settle();
+            return screen.Window.FocusManager.GetFocusedElement() is TextBox;
+        }
+    }
+
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
@@ -142,6 +291,10 @@ public sealed class SearchTests : IDisposable
         search.Text = "summer";
         await search.Loaded;
         Capture("nothing");
+        search.Text = "*.mp?";
+        await search.Loaded;
+        Assert.True(search.ShowsHint);
+        Capture("pattern");
 
         void Capture(string name)
         {
@@ -287,6 +440,35 @@ public sealed class SearchTests : IDisposable
 
             Assert.Fail($"{name} can't be reached");
         }
+    }
+
+    /// <summary>The default selection of a list looks for every marked row in the new rows, which would take minutes.</summary>
+    [AvaloniaFact]
+    public async Task Next_search_starts_at_once_with_everything_marked()
+    {
+        const int Count = 100_000;
+        var tree = new FileTree(@"S:\");
+        tree.AddChildren(FileTree.Root, Enumerable.Range(0, Count).Select(i => new NewEntry($"Sample {i:000000}.bin", i, i, 1, EntryFlags.None)).ToArray());
+        tree.Complete();
+        _shell.Use(SamplePlatform.Scan(tree));
+        _shell.OpenSearch();
+        var search = Assert.IsType<SearchPage>(_shell.Page);
+        search.Text = "sample";
+        await search.Loaded;
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        screen.Capture();
+        screen.Window.GetVisualDescendants().OfType<ListBox>().Single().SelectAll();
+        Assert.Equal((Count, $"Delete {Texts.Items(Count)}"), (search.Files.SelectedCount, search.Files.DeleteText));
+
+        search.Text = "sample 0";
+        // the rows change on this thread, right after the search itself
+        var clock = Stopwatch.StartNew();
+        await search.Loaded;
+        screen.Settle();
+        if (Environment.GetEnvironmentVariable("SUKOD_SHOTS") is { } shots)
+            File.WriteAllText(Path.Combine(shots, "marked-search.txt"), $"next search {clock.ElapsedMilliseconds} ms");
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"The next search took {clock.Elapsed}");
+        Assert.Equal((Count, 0, "Delete"), (search.Files.Rows.Count, search.Files.SelectedCount, search.Files.DeleteText));
     }
 
     private async Task<SearchPage> ScanAsync()
