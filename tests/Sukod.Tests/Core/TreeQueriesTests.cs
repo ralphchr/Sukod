@@ -119,7 +119,7 @@ public class TreeQueriesTests
                 (files.Length, counted.Sum(tree.Size), counted.Sum(tree.Allocated)),
                 (rows.Sum(r => r.Files), rows.Sum(r => r.Size), rows.Sum(r => r.Allocated))));
 
-            var sizes = TreeQueries.FilteredSizes(tree, filter);
+            var sizes = TreeQueries.FilteredSizes(tree, filter, cancel: TestContext.Current.CancellationToken);
             var allFiles = all.Where(i => !tree.IsFolder(i)).ToHashSet();
             Assert.All(Enumerable.Range(0, tree.Count), i => Assert.Equal(
                 tree.IsFolder(i)
