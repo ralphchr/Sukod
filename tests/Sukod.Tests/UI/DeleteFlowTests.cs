@@ -477,7 +477,7 @@ public sealed class DeleteFlowTests : IDisposable
     [InlineData(0, false, "1 item will be gone at once")]
     public void Empty_folder_is_not_called_zero_files(int files, bool isAndroid, string text)
     {
-        var plan = new DeletionPlan([1], [], [1], files, 0, 0, 0, 0);
+        var plan = new DeletionPlan([1], [], [1], files, 0, 0, 0, 0, 0);
         Assert.Contains(text, DeleteFlow.PermanentText(plan, isAndroid));
     }
 

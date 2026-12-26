@@ -29,6 +29,9 @@ public sealed record BlockedItem(int Index, DeletionBlock Reason);
 /// <param name="HiddenOrSystemFiles">Files that need the extra warning.</param>
 /// <param name="CloudOnlyFiles">Files that are only stored online. Deleting them here also removes them there.</param>
 /// <param name="CloudOnlySize">Logical size of those files, as in <paramref name="TotalSize"/>.</param>
+/// <param name="FilesWithOtherNames">
+/// Files that lose a name but stay under another one inside the scan, so deleting that name frees nothing.
+/// </param>
 public sealed record DeletionPlan(
     IReadOnlyList<int> Items,
     IReadOnlyList<BlockedItem> Blocked,
@@ -37,7 +40,8 @@ public sealed record DeletionPlan(
     long TotalSize,
     int HiddenOrSystemFiles,
     int CloudOnlyFiles,
-    long CloudOnlySize);
+    long CloudOnlySize,
+    int FilesWithOtherNames);
 
 /// <param name="Deleted">
 /// Everything that is gone, also when its folder could only be deleted in part. What is inside a deleted folder is left out.
@@ -106,7 +110,7 @@ public static class Deletion
         return new DeletionPlan(
             [.. items], blocked, [.. items.Where(item => !platform.Remover.CanRecycle(tree.FullPath(item)))],
             items.Sum(tree.FileCount), size, items.Sum(item => HiddenOrSystemFiles(tree, item)),
-            cloudOnly.Count, cloudOnly.Sum(tree.Size));
+            cloudOnly.Count, cloudOnly.Sum(tree.Size), linked?.Staying ?? 0);
     }
 
     /// <summary>
