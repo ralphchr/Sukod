@@ -64,7 +64,10 @@ public class TreeQueriesTests
                 return false;
         }
 
-        return (filter.Require == 0 || tree.Has(index, filter.Require))
+        var around = EntryFlags.None;
+        for (var i = tree.Parent(index); i > 0; i = tree.Parent(i))
+            around |= tree.Flags(i) & (EntryFlags.Hidden | EntryFlags.System | EntryFlags.Protected);
+        return (filter.Require == 0 || ((tree.Flags(index) | around) & filter.Require) != 0)
             && (filter.Text is null || tree.Name(index).Contains(filter.Text, StringComparison.OrdinalIgnoreCase))
             && (filter.Category is null || (!tree.IsFolder(index) && TreeQueries.CategoryOf(tree.Name(index)) == filter.Category))
             && ((filter.MinSize ?? filter.MaxSize) is null || tree.IsFolder(index) || tree.Size(index) != 0 || tree.Modified(index) is not null)
@@ -79,6 +82,7 @@ public class TreeQueriesTests
         new EntryFilter { Exclude = EntryFlags.Hidden },
         new EntryFilter { Exclude = EntryFlags.Hidden | EntryFlags.System, MinSize = 1000 },
         new EntryFilter { Require = EntryFlags.Hidden | EntryFlags.System, MaxSize = 100_000 },
+        new EntryFilter { Require = EntryFlags.Hidden | EntryFlags.HardLinkCopy, Exclude = EntryFlags.System },
         new EntryFilter { Category = FileCategory.Videos, ModifiedAfter = Now.AddDays(-400), ModifiedBefore = Now.AddDays(-100) },
         new EntryFilter { Text = "F1", Exclude = EntryFlags.HardLinkCopy },
     ];

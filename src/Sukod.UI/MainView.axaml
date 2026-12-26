@@ -14,6 +14,7 @@
     <DataTemplate DataType="p:IssuesPage"><p:IssuesView /></DataTemplate>
     <DataTemplate DataType="p:SettingsPage"><p:SettingsView /></DataTemplate>
     <DataTemplate DataType="p:BreakdownPage"><p:BreakdownPageView /></DataTemplate>
+    <DataTemplate DataType="p:SearchPage"><p:SearchView /></DataTemplate>
 
     <!-- rows that several pages show -->
     <DataTemplate DataType="p:ShareRow">
@@ -27,7 +28,7 @@
         <TextBlock Grid.Column="2" Classes="soft" Text="{Binding ShareText}" TextAlignment="Right" />
         <TextBlock Grid.Row="1" Classes="small-screen soft small" Text="{Binding Details}" />
         <Panel Grid.Row="1" Grid.Column="1" Classes="small-screen" HorizontalAlignment="Right">
-          <TextBlock Classes="soft small" Text="at least" IsVisible="{Binding IsIncomplete}" />
+          <TextBlock Classes="soft small" Text="at least" IsVisible="{Binding IsAtLeast}" />
         </Panel>
         <c:TickMeter Grid.Row="2" Grid.ColumnSpan="3" Height="10" Margin="0,6,0,0" Value="{Binding Share}" />
       </Grid>
@@ -40,6 +41,8 @@
   <UserControl.Styles>
     <Style Selector="c|FloatingBar"><Setter Property="MaxWidth" Value="1280" /><Setter Property="Margin" Value="32,20" /></Style>
     <Style Selector="c|FloatingBar > c|Glass"><Setter Property="Height" Value="56" /></Style>
+    <Style Selector="c|Glass#Access"><Setter Property="Padding" Value="14,6,6,6" /></Style>
+    <Style Selector="StackPanel#Tools"><Setter Property="Spacing" Value="8" /></Style>
     <Style Selector="StackPanel#Messages"><Setter Property="Margin" Value="24" /></Style>
     <Style Selector="StackPanel#Messages.stacked"><Setter Property="Margin" Value="12,12,12,88" /></Style>
     <Style Selector="StackPanel#Messages > c|Glass">
@@ -66,6 +69,10 @@
       <Style Selector="^ c|FloatingBar TabStripItem:not(:selected) TextBlock"><Setter Property="IsVisible" Value="False" /></Style>
       <Style Selector="^ c|FloatingBar"><Setter Property="Margin" Value="12" /></Style>
       <Style Selector="^ c|Glass#Logo TextBlock"><Setter Property="IsVisible" Value="False" /></Style>
+      <!-- the longest access name still fits next to both buttons -->
+      <Style Selector="^ c|Glass#Access"><Setter Property="Padding" Value="6" /></Style>
+      <Style Selector="^ StackPanel#Tools"><Setter Property="Spacing" Value="4" /></Style>
+      <Style Selector="^ StackPanel#Tools > Border.chip"><Setter Property="Padding" Value="10,4" /></Style>
     </Style>
   </UserControl.Styles>
 
@@ -86,7 +93,7 @@
           </StackPanel>
         </c:Glass>
         <c:Glass CornerRadius="{StaticResource PillRadius}" Padding="6">
-          <TabStrip ItemsSource="{Binding Tabs}" SelectedItem="{Binding CurrentTab}" AutomationProperties.Name="Pages">
+          <TabStrip Name="Pages" ItemsSource="{Binding Tabs}" SelectedItem="{Binding CurrentTab, Mode=OneWay}" AutomationProperties.Name="Pages">
             <TabStrip.ItemTemplate>
               <DataTemplate DataType="ui:Tab">
                 <StackPanel Orientation="Horizontal" Spacing="8">
@@ -97,11 +104,15 @@
             </TabStrip.ItemTemplate>
           </TabStrip>
         </c:Glass>
-        <c:Glass CornerRadius="{StaticResource PillRadius}" Padding="14,6,6,6">
-          <StackPanel Orientation="Horizontal" Spacing="8">
+        <c:Glass Name="Access" CornerRadius="{StaticResource PillRadius}">
+          <StackPanel Name="Tools" Orientation="Horizontal">
             <Border Classes="chip" Classes.warning="{Binding IsIncomplete}" ToolTip.Tip="{Binding AccessHint}">
               <TextBlock Text="{Binding AccessText}" />
             </Border>
+            <Button Classes="round" Command="{Binding OpenSearch}" IsVisible="{Binding Scan, Converter={x:Static ObjectConverters.IsNotNull}}"
+                    AutomationProperties.Name="Search" ToolTip.Tip="Search (Ctrl+F)">
+              <c:Icon Data="{StaticResource IconSearch}" />
+            </Button>
             <Button Classes="round" Command="{Binding OpenSettings}" AutomationProperties.Name="Settings" ToolTip.Tip="Settings">
               <c:Icon Data="{StaticResource IconSettings}" />
             </Button>

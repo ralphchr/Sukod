@@ -6,9 +6,11 @@ namespace Sukod.UI.Pages;
 /// <summary>One way to split up the space.</summary>
 /// <param name="Rows">Its groups, or null for the view that lists single files.</param>
 /// <param name="Highlight">Which group the card is about.</param>
+/// <param name="Find">Searches a folder for the files of the group with this name.</param>
 public sealed record BreakdownView(
     string Name, FieldTone Tone, string CardTitle,
-    Func<FileTree, int, IReadOnlyList<BreakdownRow>>? Rows, Func<IReadOnlyList<BreakdownRow>, BreakdownRow?>? Highlight);
+    Func<FileTree, int, IReadOnlyList<BreakdownRow>>? Rows, Func<IReadOnlyList<BreakdownRow>, BreakdownRow?>? Highlight,
+    Action<SearchPage, int, string>? Find);
 
 /// <summary>Space by type, extension, age and size, and the largest files.</summary>
 public sealed class BreakdownPage : Page
@@ -16,10 +18,11 @@ public sealed class BreakdownPage : Page
     private const int LargestCount = 1000;
 
     private readonly OpenScan _scan;
+    private readonly LastLoad _load = new();
     private BreakdownView _view;
     private int _folder;
     private bool _isStale = true;
-    private int _loads;
+    private ShareRow? _group;
 
     public BreakdownPage(Shell shell, OpenScan scan) : base(shell)
     {
@@ -37,11 +40,15 @@ public sealed class BreakdownPage : Page
 
     public IReadOnlyList<BreakdownView> Views { get; } =
     [
-        new("Types", FieldTone.Violet, "Largest type", (tree, folder) => TreeQueries.ByCategory(tree, EntryFilter.Everything, folder), rows => rows.FirstOrDefault()),
-        new("Extensions", FieldTone.Blue, "Largest extension", (tree, folder) => TreeQueries.ByExtension(tree, EntryFilter.Everything, folder), rows => rows.FirstOrDefault()),
-        new("Age", FieldTone.Ember, "Not changed for a long time", (tree, folder) => TreeQueries.ByAge(tree, EntryFilter.Everything, DateTime.UtcNow, folder), rows => rows.FirstOrDefault(row => row.Label == "Older than 2 years")),
-        new("Size", FieldTone.Teal, "In very large files", (tree, folder) => TreeQueries.BySize(tree, EntryFilter.Everything, folder), rows => rows.FirstOrDefault()),
-        new("Largest", FieldTone.Blue, "In the largest files", null, null),
+        new("Types", FieldTone.Violet, "Largest type", (tree, folder) => TreeQueries.ByCategory(tree, EntryFilter.Everything, folder), rows => rows.FirstOrDefault(),
+            (search, folder, group) => search.Start(folder, kind: SearchPage.Kinds.Single(choice => choice.Name == group))),
+        new("Extensions", FieldTone.Blue, "Largest extension", (tree, folder) => TreeQueries.ByExtension(tree, EntryFilter.Everything, folder), rows => rows.FirstOrDefault(),
+            (search, folder, group) => search.Start(folder, "*" + group)),
+        new("Age", FieldTone.Ember, "Not changed for a long time", (tree, folder) => TreeQueries.ByAge(tree, EntryFilter.Everything, DateTime.UtcNow, folder), rows => rows.FirstOrDefault(row => row.Label == "Older than 2 years"),
+            (search, folder, group) => search.Start(folder, date: SearchPage.Dates.Single(choice => choice.Name == group))),
+        new("Size", FieldTone.Teal, "In very large files", (tree, folder) => TreeQueries.BySize(tree, EntryFilter.Everything, folder), rows => rows.FirstOrDefault(),
+            (search, folder, group) => search.Start(folder, size: SearchPage.Sizes.Single(choice => choice.Name == group))),
+        new("Largest", FieldTone.Blue, "In the largest files", null, null, null),
     ];
 
     public BreakdownView View
@@ -70,6 +77,20 @@ public sealed class BreakdownPage : Page
     public bool ShowsGroups => !ShowsFiles;
 
     public IReadOnlyList<ShareRow> Rows { get; private set; } = [];
+
+    /// <summary>The marked group.</summary>
+    public ShareRow? Group
+    {
+        get => _group;
+        set
+        {
+            if (Set(ref _group, value))
+                Changed(nameof(CanShowFiles));
+        }
+    }
+
+    // shortcut: no filter finds files without an extension, needs a way to ask the engine for the extension of a name
+    public bool CanShowFiles => _group is { Name: not "No extension" };
 
     public FileList Files { get; }
 
@@ -100,7 +121,16 @@ public sealed class BreakdownPage : Page
         if (!isOther && !_isStale)
             return;
         _folder = _scan.Folder;
-        Load(clear: isOther);
+        Load(clear: isOther || !IsLoaded);
+    }
+
+    /// <summary>Opens the search with the files of the marked group.</summary>
+    public void ShowFiles()
+    {
+        if (!CanShowFiles || Shell.Search is not { } search)
+            return;
+        _view.Find?.Invoke(search, _folder, _group!.Name);
+        Shell.OpenSearch();
     }
 
     public void ShowEverything()
@@ -116,48 +146,42 @@ public sealed class BreakdownPage : Page
             Clear(Texts.Loading);
         else
             Changed("");
-        Loaded = LoadAsync(_view, _folder);
+        var (tree, view, folder) = (_scan.Tree, _view, _folder);
+        Loaded = _load.RunAsync(
+            _ => (
+                Rows: view.Rows?.Invoke(tree, folder) ?? [],
+                Files: view.Rows is null ? TreeQueries.Largest(tree, LargestCount, new EntryFilter { Exclude = EntryFlags.HardLinkCopy }, folder) : []),
+            found => Use(view, found.Rows, found.Files),
+            e =>
+            {
+                // opening the page again tries once more
+                _isStale = true;
+                Clear(Texts.LoadFailed(e));
+            });
     }
 
     private void Clear(string status)
     {
         IsLoaded = false;
         Status = status;
+        _group = null;
         Rows = [];
         Files.Rows = [];
         Changed("");
     }
 
-    private async Task LoadAsync(BreakdownView view, int folder)
+    private void Use(BreakdownView view, IReadOnlyList<BreakdownRow> rows, int[] files)
     {
-        var load = ++_loads;
-        var (tree, total) = (_scan.Tree, Total);
-        IReadOnlyList<BreakdownRow> rows;
-        int[] files;
-        try
+        _group = null;
+        Rows = rows.Select(row => new ShareRow(row.Label, Texts.Files(row.Files), row.Size, Texts.Share(row.Size, Total))
         {
-            (rows, files) = await Task.Run(() => (
-                view.Rows?.Invoke(tree, folder) ?? [],
-                view.Rows is null ? TreeQueries.Largest(tree, LargestCount, new EntryFilter { Exclude = EntryFlags.HardLinkCopy }, folder) : []));
-        }
-        catch (Exception e)
-        {
-            // nothing else would notice it, and the page would wait for ever
-            if (load == _loads)
-                Clear(Texts.LoadFailed(e));
-            return;
-        }
-
-        // something else was chosen meanwhile
-        if (load != _loads)
-            return;
-
-        Rows = rows.Select(row =>
-            new ShareRow(row.Label, Texts.Files(row.Files), row.Size, Texts.Share(row.Size, total)) { IsIncomplete = IsIncomplete }).ToList();
+            IsUnknown = row is { Label: "Unknown size", Files: > 0 },
+            IsAtLeast = IsIncomplete && row is { Label: not "Unknown size", Files: > 0 },
+        }).ToList();
         Files.Rows = Files.RowsFor(files);
         var highlight = view.Highlight?.Invoke(rows);
         HighlightName = view.Rows is null ? $"{Texts.Files(files.Length)}" : highlight?.Label;
-        HighlightSize = view.Rows is null ? files.Sum(tree.Size) : highlight?.Size ?? 0;
+        HighlightSize = view.Rows is null ? files.Sum(_scan.Tree.Size) : highlight?.Size ?? 0;
         HighlightText = (view.Rows is null ? "" : $"{Texts.Files(highlight?.Files ?? 0)}, ") + $"{Texts.Percent(HighlightShare)} of what was found here";
         IsLoaded = true;
         Changed("");

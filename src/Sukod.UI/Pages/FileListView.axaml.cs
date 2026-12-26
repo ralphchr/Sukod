@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Controls.Selection;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 
@@ -9,6 +10,8 @@ public partial class FileListView : UserControl
     public FileListView()
     {
         InitializeComponent();
+        // the default one looks for every marked row in the new rows, which takes minutes when thousands are marked
+        List.Selection = new SelectionModel<FileRow> { SingleSelect = false };
         List.SelectionChanged += (_, _) => CountSelected();
         List.AddHandler(KeyDownEvent, KeyPressed, RoutingStrategies.Tunnel);
         List.DoubleTapped += (_, e) =>
