@@ -12,7 +12,8 @@ internal static unsafe partial class Libc
     public const uint S_IFMT = 0xF000, S_IFDIR = 0x4000, S_IFREG = 0x8000, S_IFLNK = 0xA000;
 
     private const int O_CLOEXEC = 0x80000;
-    private const int AT_SYMLINK_NOFOLLOW = 0x100, AT_NO_AUTOMOUNT = 0x800, AT_REMOVEDIR = 0x200;
+    private const int AT_SYMLINK_NOFOLLOW = 0x100, AT_NO_AUTOMOUNT = 0x800, AT_STATX_FORCE_SYNC = 0x2000,
+        AT_REMOVEDIR = 0x200;
     private const uint STATX_BASIC_STATS = 0x7FF;
 
     [StructLayout(LayoutKind.Explicit, Size = 256)]
@@ -55,11 +56,13 @@ internal static unsafe partial class Libc
     internal static bool HasStatx { get; set; } = true;
 
     /// <summary>Reads size and type without following links. False sets the last error.</summary>
-    public static bool TryGetStatus(int directory, byte* name, out FileStatus status)
+    /// <param name="fresh">Asks the storage itself instead of accepting what the system still has in memory.</param>
+    public static bool TryGetStatus(int directory, byte* name, out FileStatus status, bool fresh = false)
     {
         if (HasStatx)
         {
-            if (statx(directory, name, AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT, STATX_BASIC_STATS, out status) == 0)
+            var flags = AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT | (fresh ? AT_STATX_FORCE_SYNC : 0);
+            if (statx(directory, name, flags, STATX_BASIC_STATS, out status) == 0)
                 return true;
             if (Marshal.GetLastPInvokeError() != ENOSYS)
                 return false;

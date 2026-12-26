@@ -39,8 +39,10 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
                 results.PutString("walk", Walk(new AndroidLister(), _folder));
                 Old_kernels_give_the_same_result(_folder);
                 Odd_names_and_unreadable_entries_are_kept();
+                Very_old_dates_are_still_known();
                 Reading_one_entry_gives_the_same_as_the_list(_folder);
                 Changed_files_are_not_deleted(_folder);
+                A_folder_is_deleted_with_everything_in_it(platform, _folder);
                 results.PutString("platform", Granted_permissions_show_storage_and_apps(platform));
             }
 
@@ -120,6 +122,20 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
         }
     }
 
+    private static void Very_old_dates_are_still_known()
+    {
+        var folder = Application.Context.FilesDir!.Path;
+        File.WriteAllText(folder + "/old", "");
+        foreach (var date in (DateTime[])[DateTime.UnixEpoch, DateTime.UnixEpoch.AddYears(-1)])
+        {
+            File.SetLastWriteTimeUtc(folder + "/old", date);
+            var modified = new AndroidLister().Read(folder, "old", default)!.Value.Modified;
+            Check(modified == 1, $"the date {date:d} became {modified}");
+        }
+
+        File.Delete(folder + "/old");
+    }
+
     private static void Refused_permissions_are_explained(AndroidPlatform platform, string root)
     {
         var mode = platform.GetAccessModes().Single(mode => mode.Mode == AccessMode.Standard);
@@ -146,10 +162,10 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
         Check(platform.ProtectedPaths.Folders.Contains("/storage/emulated/0/Android/data"), "private folders are not protected");
         Check(platform.GetUsage("/storage/emulated/0/Android") is null, "a folder has the usage of a volume");
 
-        var apps = platform.GetAppUsageAsync(default).GetAwaiter().GetResult();
+        var (apps, missing) = platform.GetAppUsageAsync(default).GetAwaiter().GetResult();
         var own = apps.Single(app => app.Package == Application.Context.PackageName);
         Check(own is { Name: "Sukod", AppBytes: > 0, DataBytes: >= 0, CacheBytes: >= 0 }, $"own size is {own}");
-        return $"locations={platform.GetLocations(AccessMode.Standard).Count} apps={apps.Count}";
+        return $"locations={platform.GetLocations(AccessMode.Standard).Count} apps={apps.Count} missing={missing}";
     }
 
     private static void Reading_one_entry_gives_the_same_as_the_list(string root)
@@ -208,6 +224,24 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
         Check(!Path.Exists(folder + "/unchanged") && !Path.Exists(folder + "/empty"), "nothing was deleted");
         Links_are_deleted_without_their_target(remover, lister);
         Directory.Delete(folder, true);
+    }
+
+    private static void A_folder_is_deleted_with_everything_in_it(AndroidPlatform platform, string root)
+    {
+        var folder = Directory.CreateDirectory(root + "/whole").FullName;
+        for (var i = 0; i < 5; i++)
+        {
+            Directory.CreateDirectory($"{folder}/{i}/empty");
+            File.WriteAllText($"{folder}/{i}/file", "x");
+        }
+
+        var lister = platform.CreateLister(AccessMode.Standard);
+        var tree = Scanner.ScanAsync(new ScanRequest(root, AccessMode.Standard, lister), null, default).Result.Tree;
+        var item = Enumerable.Range(1, tree.Count - 1).Single(index => tree.FullPath(index) == folder);
+        var plan = Deletion.Plan(tree, [item], platform);
+        var report = Deletion.ExecuteAsync(tree, plan, platform, lister, allowPermanent: true, null, default).Result;
+        Check(report.Failed.Count == 0, $"{report.Failed.Count} entries were not deleted, {report.Failed.FirstOrDefault()?.Detail}");
+        Check(!Path.Exists(folder) && File.Exists(root + "/.dotfile"), "the wrong files are gone");
     }
 
     // shared storage has no links, so this one is in the app's own folder

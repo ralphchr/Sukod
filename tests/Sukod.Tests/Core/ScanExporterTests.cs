@@ -17,7 +17,7 @@ public class ScanExporterTests
             new("gone", 5, 5, 0, EntryFlags.None),
         ]);
         tree.AddChildren(first, [new("half \uD800", 5, 8, 0, EntryFlags.None), new("link", 0, 0, 0, EntryFlags.Folder | EntryFlags.Link),
-            new("x;=HYPERLINK(1)", 0, 0, 0, 0), new("tab\t=1", 0, 0, 0, 0)]);
+            new("x;=HYPERLINK(1)", 0, 0, 1_700_000_000, 0), new("tab\t=1", 0, 0, 0, 0)]);
         tree.Complete();
         tree.Remove(first + 2);
         return SavedScansTests.Result(
@@ -49,8 +49,9 @@ public class ScanExporterTests
                 "C:\\Folder\\half \uFFFD,File,5,8,,,",
                 @"C:\Folder\link,Link,0,0,,Link,",
                 // where the comma is the decimal sign, spreadsheets split at semicolons
-                "\"C:\\Folder\\x;=HYPERLINK(1)\",File,0,0,,,",
-                "\"C:\\Folder\\tab\t=1\",File,0,0,,,",
+                "\"C:\\Folder\\x;=HYPERLINK(1)\",File,0,0,2023-11-14T22:13:20Z,,",
+                // no size and no date: its details couldn't be read, so 0 would be wrong
+                "\"C:\\Folder\\tab\t=1\",File,,,,,",
                 @"C:\secret,Unreadable,,,,AccessDenied,'=1+1",
                 "'@odd,Unreadable,,,,ReadError,\"line 1\r\nline 2\"",
                 ""),
@@ -79,6 +80,8 @@ public class ScanExporterTests
             (file.GetProperty("type").GetString(), file.GetProperty("size").GetInt64(), file.GetProperty("sizeOnDisk").GetInt64(),
                 file.GetProperty("modified").GetString(), file.GetProperty("flags").GetString()));
         Assert.False(entries["C:\\Folder\\half \uFFFD"].TryGetProperty("modified", out _));
+        Assert.Equal((0, 0), (entries[@"C:\Folder\x;=HYPERLINK(1)"].GetProperty("size").GetInt64(), entries[@"C:\Folder\x;=HYPERLINK(1)"].GetProperty("sizeOnDisk").GetInt64()));
+        Assert.Equal(["path", "type"], entries["C:\\Folder\\tab\t=1"].EnumerateObject().Select(property => property.Name));
     }
 
     [Fact]

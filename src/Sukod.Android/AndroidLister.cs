@@ -134,7 +134,8 @@ public sealed unsafe partial class AndroidLister : IFileLister
     internal static NewEntry ToEntry(string name, in FileStatus status)
     {
         var flags = name[0] == '.' ? EntryFlags.Hidden : EntryFlags.None;
-        var modified = (uint)Math.Clamp(status.Modified, 0, uint.MaxValue);
+        // 0 means that the date is unknown, and this one was read
+        var modified = (uint)Math.Clamp(status.Modified, 1, uint.MaxValue);
         // the same for all hard links of a file, but not for a file that is also visible through another mount
         var id = new UInt128((ulong)status.DeviceMajor << 32 | status.DeviceMinor, status.Inode);
         return (status.Mode & S_IFMT) switch

@@ -42,8 +42,7 @@ public class ScreenshotTests
         gate.Reset();
         var scan = shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);
         var scanning = Assert.IsType<ScanningPage>(shell.Page);
-        while (!scanning.HasShare || scanning.Found == 0)
-            await Task.Delay(20);
+        await Wait.UntilAsync(() => scanning.HasShare && scanning.Found > 0);
         Capture("scanning");
         gate.Set();
         await scan;
@@ -72,11 +71,33 @@ public class ScreenshotTests
         list.ScrollIntoView(folders.Rows.Count - 1);
         Capture("folders-end");
         var deleting = folders.DeleteAsync(folders.Rows.Where(row => row.Name is "Cloud files" or "Windows" or ".cache" or "pagefile.sys").ToArray());
-        while (shell.Dialog is null)
-            await Task.Delay(10);
+        await Wait.UntilAsync(() => shell.Dialog is not null);
         Capture("delete");
         shell.Back();
         await deleting;
+
+        var breakdown = Assert.IsType<BreakdownPage>(shell.Tabs[3].Page);
+        shell.Scan!.LookAt(FileTree.Root);
+        shell.Show(breakdown);
+        foreach (var part in breakdown.Views)
+        {
+            breakdown.View = part;
+            await breakdown.Loaded;
+            if (breakdown.ShowsFiles)
+            {
+                screen.Settle();
+                view.GetVisualDescendants().OfType<ListBox>().Single(box => box.IsEffectivelyVisible).SelectedIndex = 1;
+            }
+
+            Capture("breakdown-" + part.Name.ToLowerInvariant());
+        }
+
+        breakdown.View = breakdown.Views[0];
+        shell.Scan.LookAt(folders.Rows[0].Index);
+        shell.Show(overview);
+        shell.Show(breakdown);
+        await breakdown.Loaded;
+        Capture("breakdown-folder");
 
         await overview.Save();
         shell.Show(shell.Start);
@@ -87,11 +108,9 @@ public class ScreenshotTests
         gate.Reset();
         shell.Show(folders);
         deleting = folders.DeleteAsync([folders.Rows.Single(row => row.Name == "Music")]);
-        while (shell.Dialog is null)
-            await Task.Delay(10);
-        shell.Dialog.Yes();
-        while (shell.Work is not { Text: "Deleting 1 item" })
-            await Task.Delay(10);
+        await Wait.UntilAsync(() => shell.Dialog is { IsUnlocked: true });
+        shell.Dialog!.Yes();
+        await Wait.UntilAsync(() => shell.Work is { Text: "Deleting 1 item" });
         Capture("deleting");
         gate.Set();
         await deleting;
@@ -137,5 +156,11 @@ public class ScreenshotTests
         Assert.Equal((cancel, true), (shell.IsCancelled, shell.IsLimited));
         screen.Capture($"header-{width}{(cancel ? "-cancelled" : "")}");
         screen.CheckFits("bar", "actions");
+        foreach (var tab in shell.Tabs.Skip(1).ToArray())
+        {
+            shell.Show(tab.Page);
+            screen.Capture($"header-{width}{(cancel ? "-cancelled" : "")}-{tab.Name.ToLowerInvariant()}");
+            screen.CheckFits("bar", "actions");
+        }
     }
 }

@@ -182,5 +182,5 @@ public abstract class FakePlatform : IPlatform
 
     public Task<AccessRequestResult> RequestAppUsageAsync() => throw new NotSupportedException();
 
-    public Task<IReadOnlyList<AppUsage>> GetAppUsageAsync(CancellationToken cancel) => throw new NotSupportedException();
+    public Task<AppUsageList> GetAppUsageAsync(CancellationToken cancel) => throw new NotSupportedException();
 }

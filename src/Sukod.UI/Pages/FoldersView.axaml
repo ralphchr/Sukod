@@ -9,9 +9,6 @@
     <Style Selector="TextBlock.size"><Setter Property="Width" Value="136" /></Style>
     <Style Selector=".narrow TextBlock.size"><Setter Property="Width" Value="124" /></Style>
     <Style Selector="StackPanel.share"><Setter Property="Orientation" Value="Horizontal" /><Setter Property="Width" Value="190" /></Style>
-    <Style Selector=":is(Control).small-screen"><Setter Property="IsVisible" Value="False" /></Style>
-    <Style Selector=".narrow :is(Control).small-screen"><Setter Property="IsVisible" Value="True" /></Style>
-    <Style Selector=".narrow :is(Control).big-screen"><Setter Property="IsVisible" Value="False" /></Style>
     <Style Selector="ListBoxItem" x:DataType="p:TreeRow">
       <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
     </Style>
@@ -42,7 +39,7 @@
           <StackPanel Grid.Column="1" Classes="share"><TextBlock Classes="soft small" Text="Part of its folder" /></StackPanel>
           <TextBlock Grid.Column="2" Classes="soft small cell" Text="Files" />
           <TextBlock Grid.Column="3" Classes="soft small cell size" Text="Size" />
-          <TextBlock Grid.Column="4" Classes="soft small cell" Text="On disk" IsVisible="{Binding HasSizeOnDisk}" />
+          <TextBlock Grid.Column="4" Classes="soft small cell size" Text="On disk" IsVisible="{Binding HasSizeOnDisk}" />
         </Grid>
         <ListBox Name="List" Classes="rows" ItemsSource="{Binding Rows}" SelectionMode="Multiple" AutomationProperties.Name="Folders and files">
           <ListBox.ItemTemplate>
@@ -59,9 +56,6 @@
                   <c:Icon Margin="0,0,12,0" Data="{Binding Icon, Converter={x:Static c:Icon.FromKey}}" />
                   <ItemsControl DockPanel.Dock="Right" Classes="big-screen" ItemsSource="{Binding Badges}" Margin="12,0" VerticalAlignment="Center">
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate DataType="p:Badge"><Border Classes="chip" ToolTip.Tip="{Binding Hint}"><TextBlock Text="{Binding Text}" /></Border></DataTemplate>
-                    </ItemsControl.ItemTemplate>
                   </ItemsControl>
                   <StackPanel VerticalAlignment="Center">
                     <TextBlock Classes="cut" Text="{Binding Name}" />
@@ -78,7 +72,7 @@
                   <TextBlock Classes="small-screen soft small cell size" Text="{Binding ShareText}" />
                 </StackPanel>
                 <Panel Grid.Column="4" Classes="big-screen">
-                  <TextBlock Classes="soft cell" Text="{Binding OnDiskText}" VerticalAlignment="Center" IsVisible="{Binding HasOnDisk}" />
+                  <TextBlock Classes="soft cell size" Text="{Binding OnDiskText}" VerticalAlignment="Center" IsVisible="{Binding HasOnDisk}" />
                 </Panel>
               </Grid>
             </DataTemplate>

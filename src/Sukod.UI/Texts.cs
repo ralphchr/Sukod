@@ -16,6 +16,11 @@ public static class Texts
 
     public static string Size(long bytes, bool isIncomplete) => $"{(isIncomplete ? "at least " : "")}{ByteSize.Format(bytes)}";
 
+    /// <summary>In place of numbers that are not there yet.</summary>
+    public const string Loading = "Adding up the files";
+
+    public static string LoadFailed(Exception e) => $"The files couldn't be added up. {e.Message}";
+
     /// <summary>Share of a whole. Small shares are never shown as 0 so they don't look empty.</summary>
     public static string Percent(double share) => share switch
     {
@@ -29,6 +34,8 @@ public static class Texts
     public static string Time(TimeSpan time) =>
         time.TotalHours >= 1 ? time.ToString(@"h\:mm\:ss", CultureInfo.InvariantCulture)
         : time.ToString(@"m\:ss", CultureInfo.InvariantCulture);
+
+    public static string Day(DateTime utc) => utc.ToLocalTime().ToString("d", CultureInfo.CurrentCulture);
 
     public static string Date(DateTimeOffset time) => time.LocalDateTime.ToString("g", CultureInfo.CurrentCulture);
 

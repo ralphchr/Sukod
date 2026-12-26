@@ -1,0 +1,46 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:Sukod.UI.Controls"
+             xmlns:p="using:Sukod.UI.Pages"
+             x:Class="Sukod.UI.Pages.FileListView" x:DataType="p:FileList">
+  <UserControl.Styles>
+    <Style Selector="ListBoxItem" x:DataType="p:FileRow">
+      <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
+      <Setter Property="Padding" Value="12,8" />
+    </Style>
+  </UserControl.Styles>
+  <DockPanel>
+    <WrapPanel DockPanel.Dock="Bottom" Margin="0,12,0,0" ItemSpacing="8" LineSpacing="8">
+      <Button Name="Show" Content="Show in folders" IsEnabled="{Binding HasOneSelected}" />
+      <Panel Classes="waits">
+        <Button Name="Delete" IsVisible="{Binding CanDelete}" IsEnabled="{Binding HasSelection}">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <c:Icon Data="{StaticResource IconDelete}" />
+            <TextBlock Text="{Binding DeleteText}" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+      </Panel>
+    </WrapPanel>
+    <ListBox Name="List" Classes="rows" ItemsSource="{Binding Rows}" SelectionMode="Multiple" AutomationProperties.Name="Files">
+      <ListBox.ItemTemplate>
+        <DataTemplate DataType="p:FileRow">
+          <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12">
+            <c:Icon Data="{Binding Icon, Converter={x:Static c:Icon.FromKey}}" />
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+              <TextBlock Classes="cut" Text="{Binding Name}" />
+              <TextBlock Classes="big-screen soft small" Text="{Binding Folder}" TextTrimming="PathSegmentEllipsis" />
+              <TextBlock Classes="small-screen soft small" Text="{Binding Details}" TextTrimming="PathSegmentEllipsis" />
+            </StackPanel>
+            <ItemsControl Grid.Column="2" Classes="big-screen" ItemsSource="{Binding Badges}" VerticalAlignment="Center">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            </ItemsControl>
+            <StackPanel Grid.Column="3" MinWidth="84" VerticalAlignment="Center">
+              <TextBlock Classes="strong" Text="{Binding SizeText}" TextAlignment="Right" />
+              <TextBlock Classes="soft small" Text="{Binding DateText}" TextAlignment="Right" />
+            </StackPanel>
+          </Grid>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+  </DockPanel>
+</UserControl>

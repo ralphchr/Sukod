@@ -30,7 +30,7 @@ public sealed unsafe class AndroidRemover : IFileRemover
         using var _ = new SafeFileHandle(folder, true);
         fixed (byte* name = PathBytes(path[(split + 1)..]))
         {
-            if (!TryGetStatus(folder, name, out var status))
+            if (!TryGetStatus(folder, name, out var status, fresh: true))
                 throw Failure(Marshal.GetLastPInvokeError(), path);
             var found = AndroidLister.ToEntry(expected.Name, status);
             var isFolder = (found.Flags & EntryFlags.Folder) != 0;
