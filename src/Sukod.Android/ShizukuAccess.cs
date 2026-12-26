@@ -1,3 +1,4 @@
+using Android.App;
 using Android.Content;
 using Android.OS;
 using IO.Github.Ralphchr.Sukod;
@@ -51,8 +52,10 @@ internal sealed class ShizukuAccess(Context context)
             return AccessRequestResult.SettingsOpened;
         }
 
-        var answer = new Answer();
+        var application = (Application)context.ApplicationContext!;
+        var answer = new Answer(() => State == AccessState.Granted);
         ShizukuApi.AddRequestPermissionResultListener(answer);
+        application.RegisterActivityLifecycleCallbacks(answer);
         try
         {
             ShizukuApi.RequestPermission(1);
@@ -60,6 +63,7 @@ internal sealed class ShizukuAccess(Context context)
         }
         finally
         {
+            application.UnregisterActivityLifecycleCallbacks(answer);
             ShizukuApi.RemoveRequestPermissionResultListener(answer);
         }
     }
@@ -138,11 +142,44 @@ internal sealed class ShizukuAccess(Context context)
         }
     }
 
-    private sealed class Answer : Java.Lang.Object, ShizukuApi.IOnRequestPermissionResultListener
+    /// <summary>Shizuku says nothing when the user leaves its question with the home key, so coming back counts as an answer too.</summary>
+    private sealed class Answer(Func<bool> isGranted)
+        : Java.Lang.Object, ShizukuApi.IOnRequestPermissionResultListener, Application.IActivityLifecycleCallbacks
     {
         public TaskCompletionSource<bool> Granted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public void OnRequestPermissionResult(int requestCode, int grantResult) =>
             Granted.TrySetResult(grantResult == (int)Android.Content.PM.Permission.Granted);
+
+        public async void OnActivityResumed(Activity activity)
+        {
+            // the real answer can arrive just after the app is back
+            await Task.Delay(1000);
+            Granted.TrySetResult(isGranted());
+        }
+
+        public void OnActivityCreated(Activity activity, Bundle? savedInstanceState)
+        {
+        }
+
+        public void OnActivityStarted(Activity activity)
+        {
+        }
+
+        public void OnActivityPaused(Activity activity)
+        {
+        }
+
+        public void OnActivityStopped(Activity activity)
+        {
+        }
+
+        public void OnActivitySaveInstanceState(Activity activity, Bundle outState)
+        {
+        }
+
+        public void OnActivityDestroyed(Activity activity)
+        {
+        }
     }
 }
