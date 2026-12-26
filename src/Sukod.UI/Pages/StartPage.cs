@@ -166,6 +166,38 @@ public sealed class StartPage(Shell shell) : Page(shell)
         }, $"{name} couldn't be opened.");
     }
 
+    /// <summary>Compares a saved scan with the one that is open, whichever is older.</summary>
+    public Task CompareAsync(Func<Task<Stream>> open, string name)
+    {
+        if (Shell.Scan is not { } current)
+            return Task.CompletedTask;
+        var work = new Work($"Comparing with {name}") { FitsWithScan = true };
+        return Shell.RunAsync(work, async () =>
+        {
+            OpenScan other;
+            try
+            {
+                await using var input = await open();
+                other = await SavedScanFolder.LoadAsync(input, name, DateTimeOffset.Now, work.Token);
+            }
+            catch (InvalidDataException)
+            {
+                Shell.Notice = new Notice($"{name} is damaged or isn't a saved scan.");
+                return;
+            }
+
+            if (!IsSamePlace(current.Tree, other.Tree))
+            {
+                Shell.Notice = new Notice($"{name} is a scan of {other.Tree.RootPath}. Only scans of the same place can be compared, and {current.Tree.RootPath} is open.");
+                return;
+            }
+
+            var (older, newer) = other.Result.StartedAt <= current.Result.StartedAt ? (other, current) : (current, other);
+            var page = await Task.Run(() => new ComparePage(Shell, older, newer, ScanComparison.Compare(older.Tree, newer.Tree, work.Token)));
+            Shell.Open(page);
+        }, $"{name} couldn't be compared.");
+    }
+
     /// <summary>The access of an earlier scan when it is still allowed, otherwise the normal one.</summary>
     public AccessMode GrantedLike(AccessMode mode) =>
         _modes.Any(item => item.Info.Mode == mode && item.Info.State == AccessState.Granted) ? mode : AccessMode.Standard;
@@ -190,6 +222,11 @@ public sealed class StartPage(Shell shell) : Page(shell)
             IsAsking = false;
         }
     }
+
+    private static bool IsSamePlace(FileTree one, FileTree other) =>
+        one.Separator == other.Separator && string.Equals(
+            one.RootPath.TrimEnd(one.Separator), other.RootPath.TrimEnd(one.Separator),
+            one.Separator == '\\' ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
     private ModeItem? BestGranted() => _modes.LastOrDefault(mode => mode.Info.State == AccessState.Granted);
 
@@ -289,6 +326,13 @@ public sealed class SavedScanItem(StartPage page, FileInfo file)
     public string OpenLabel => $"Open {Name}";
 
     public string RemoveLabel => $"Remove {Name}";
+
+    public string CompareLabel => $"Compare {Name} with the open scan";
+
+    /// <summary>There has to be something to compare with.</summary>
+    public bool CanCompare => page.Shell.Scan is not null;
+
+    public Task Compare() => page.CompareAsync(() => Task.Run<Stream>(file.OpenRead), Name);
 
     public Task Open() => page.OpenAsync(() => Task.Run<Stream>(file.OpenRead), Name, file.LastWriteTime);
 

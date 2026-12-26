@@ -99,6 +99,20 @@ public sealed class SearchTests : IDisposable
         Assert.All(search.Files.Rows, row => Assert.True(Tree.IsFolder(row.Index)));
         Assert.Equal($"At least {Texts.Folders(search.Files.Rows.Count)}", search.Summary);
 
+        // files without a date come last, whichever way the dates are sorted
+        search.ClearFilters();
+        search.Text = "e";
+        foreach (var (name, last) in new[] { ("Oldest first", 1), ("Newest first", -1) })
+        {
+            search.Order = SearchPage.Orders.Single(order => order.Name == name);
+            await search.Loaded;
+            var dates = search.Files.Rows.Select(row => Tree.Modified(row.Index)).ToList();
+            Assert.Contains(null, dates);
+            var known = dates.TakeWhile(date => date is not null).ToList();
+            Assert.All(dates.Skip(known.Count), date => Assert.Null(date));
+            Assert.Equal(known.OrderBy(date => date!.Value.Ticks * last), known);
+        }
+
         search.Text = "nothing has this name";
         await search.Loaded;
         Assert.Equal(("Nothing found", 0), (search.Summary, search.Files.Rows.Count));

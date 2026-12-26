@@ -232,6 +232,9 @@ public sealed class SearchPage : Page
                 var found = TreeQueries.Search(tree, filter, order.Sort, order.Descending, cancel, folder);
                 if (keep.Length > 0)
                     found = Array.FindAll(found, index => Array.TrueForAll(keep, test => test(tree, index)));
+                // an unknown date is not an old one
+                if (order is { Sort: SortBy.Modified, Descending: false })
+                    found = [.. found.Where(index => tree.Modified(index) is not null), .. found.Where(index => tree.Modified(index) is null)];
                 return (Rows: Files.RowsFor(found), Summary: SummaryOf(found, folder));
             },
             result => Use(result.Rows, result.Summary),
