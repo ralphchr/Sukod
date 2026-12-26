@@ -97,9 +97,9 @@ public sealed class SamplePlatform : IPlatform, IDisposable
 
     /// <summary>A finished scan of a tree that a test made itself.</summary>
     public static OpenScan Scan(
-        FileTree tree, DateTimeOffset? at = null, AccessMode mode = AccessMode.Full, bool cancelled = false, DriveUsage? usage = null) => new(new ScanResult
+        FileTree tree, DateTimeOffset? at = null, AccessMode mode = AccessMode.Full, bool cancelled = false, DriveUsage? usage = null, params ScanIssue[] issues) => new(new ScanResult
     {
-        Tree = tree, Mode = mode, Issues = [], HasSizeOnDisk = true, FoundOnDisk = 0, Cancelled = cancelled, Usage = usage,
+        Tree = tree, Mode = mode, Issues = issues, HasSizeOnDisk = true, FoundOnDisk = 0, Cancelled = cancelled, Usage = usage,
         StartedAt = at ?? DateTimeOffset.Now, Duration = TimeSpan.Zero,
     }, "Sample");
 
