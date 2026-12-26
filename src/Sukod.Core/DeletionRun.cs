@@ -138,26 +138,42 @@ internal sealed class DeletionRun(
 
     private NewEntry Expect(int index) => Expect(index, Read(index, cancel));
 
+    /// <summary>
+    /// The same from a folder's listing. That can have old details, when a file was changed through another of its names,
+    /// so the file itself is asked before it counts as changed.
+    /// </summary>
+    private NewEntry Expect(int index, Dictionary<string, NewEntry> found)
+    {
+        if (!found.Remove(tree.Name(index), out var listed))
+            return Expect(index, null as NewEntry?);
+        return Expect(index, IsAsScanned(index, listed) ? listed : Read(index, cancel));
+    }
+
     /// <summary>The entry as the scan saw it, with its file id from now. Throws when it is gone or changed.</summary>
     private NewEntry Expect(int index, NewEntry? current)
     {
         if (current is not { } now)
             throw new FileNotFoundException($"{tree.FullPath(index)} is no longer there.");
 
-        // a folder's own date changes whenever something in it is deleted
-        var modified = tree.Modified(index) is { } date ? FileTree.ToSeconds(date) : 0;
-        if ((tree.Flags(index) & Kind) != (now.Flags & Kind)
-            || (!tree.IsFolder(index) && (tree.Size(index) != now.Size || modified != now.Modified)))
+        if (!IsAsScanned(index, now))
             throw new IOException($"{tree.FullPath(index)} changed since the scan.");
-        return new NewEntry(tree.Name(index), tree.Size(index), tree.Allocated(index), modified, tree.Flags(index), now.FileId);
+        return new NewEntry(
+            tree.Name(index), tree.Size(index), tree.Allocated(index), Modified(index), tree.Flags(index), now.FileId);
     }
+
+    // a folder's own date changes whenever something in it is deleted
+    private bool IsAsScanned(int index, in NewEntry now) =>
+        (tree.Flags(index) & Kind) == (now.Flags & Kind)
+        && (tree.IsFolder(index) || (tree.Size(index), Modified(index)) == (now.Size, now.Modified));
+
+    private uint Modified(int index) => tree.Modified(index) is { } date ? FileTree.ToSeconds(date) : 0;
 
     private void CheckContent(int folder)
     {
         var found = List(folder, cancel);
         foreach (var child in Remaining(folder))
         {
-            Expect(child, found.Remove(tree.Name(child), out var now) ? now : null);
+            Expect(child, found);
         }
 
         if (found.Count > 0)
@@ -270,7 +286,7 @@ internal sealed class DeletionRun(
 
                 try
                 {
-                    DeleteForGood(child, Expect(child, found.TryGetValue(tree.Name(child), out var now) ? now : null));
+                    DeleteForGood(child, Expect(child, found));
                 }
                 catch (Exception ex) when (!IsCancel(ex))
                 {

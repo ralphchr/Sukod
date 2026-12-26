@@ -6,8 +6,8 @@ namespace Sukod.Core;
 /// </summary>
 /// <remarks>
 /// The tree doesn't know which names belong together, but names of one file normally share size and date.
-/// Files that share both by chance are counted late rather than too early. Windows can list old details for a name
-/// that the file was not changed through. Such names are never counted, only reported.
+/// Files that share both by chance are counted late rather than too early. A scan saved by an older version can still
+/// have names that differ, with old details from Windows' listing. Such names are never counted, only reported.
 /// </remarks>
 internal sealed class LinkedFiles
 {
