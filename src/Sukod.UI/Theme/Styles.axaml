@@ -272,15 +272,17 @@
     <Setter Property="Margin" Value="32,112,32,32" />
   </Style>
   <!-- buttons that belong to a page title -->
-  <Style Selector="StackPanel.actions">
+  <Style Selector=":is(Panel).actions">
     <Setter Property="DockPanel.Dock" Value="Right" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="StackPanel.actions">
     <Setter Property="Orientation" Value="Horizontal" />
     <Setter Property="Spacing" Value="8" />
-    <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
   <Style Selector=".stacked :is(Panel).body"><Setter Property="Margin" Value="32,112,32,96" /></Style>
   <Style Selector=".narrow :is(Panel).body"><Setter Property="Margin" Value="16,92,16,92" /></Style>
-  <Style Selector=".narrow StackPanel.actions">
+  <Style Selector=".narrow :is(Panel).actions">
     <Setter Property="DockPanel.Dock" Value="Bottom" />
     <Setter Property="Margin" Value="0,16,0,0" />
   </Style>
