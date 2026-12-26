@@ -49,6 +49,7 @@
             </StackPanel>
             <StackPanel>
               <TextBlock Classes="title" Text="Total found" />
+              <TextBlock Classes="soft" Text="at least" IsVisible="{Binding IsIncomplete}" />
               <c:SizeText Classes="figure" FontSize="72" Bytes="{Binding Total}" />
               <TextBlock Text="{Binding CountText}" />
               <TextBlock Classes="soft" Text="{Binding OnDiskText}" IsVisible="{Binding HasSizeOnDisk}" />
@@ -60,9 +61,12 @@
           <StackPanel Spacing="20">
             <StackPanel>
               <TextBlock Classes="title" Text="Hidden and system" />
-              <c:SizeText Classes="figure" Bytes="{Binding HiddenSize}" IsVisible="{Binding IsLoaded}" />
-              <TextBlock Classes="soft wrap" Text="{Binding HiddenText}" IsVisible="{Binding IsLoaded}" />
-              <TextBlock Classes="soft wrap" Text="Adding up the files" IsVisible="{Binding !IsLoaded}" />
+              <StackPanel IsVisible="{Binding IsLoaded}">
+                <TextBlock Classes="soft" Text="at least" IsVisible="{Binding IsIncomplete}" />
+                <c:SizeText Classes="figure" Bytes="{Binding HiddenSize}" />
+                <TextBlock Classes="soft wrap" Text="{Binding HiddenText}" />
+              </StackPanel>
+              <TextBlock Classes="soft wrap" Text="{Binding Status}" IsVisible="{Binding !IsLoaded}" />
             </StackPanel>
             <ItemsControl ItemsSource="{Binding Attributes}">
               <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="12" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>

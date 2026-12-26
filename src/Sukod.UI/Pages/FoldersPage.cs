@@ -197,7 +197,7 @@ public sealed class TreeRow(FoldersPage page, int index, int depth) : Observable
         : page.IsCancelled && IsFolder ? "not scanned"
         : "unknown size";
 
-    public string OnDiskText => IsUnknown ? "" : ByteSize.Format(page.Tree.Allocated(Index));
+    public string OnDiskText => IsUnknown ? "" : Texts.Size(page.Tree.Allocated(Index), page.Scan.IsIncomplete(Index));
 
     public bool HasOnDisk => page.HasSizeOnDisk;
 
