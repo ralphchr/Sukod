@@ -1,4 +1,9 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.VisualTree;
 using Sukod.Core;
 using Sukod.UI;
 using Sukod.UI.Pages;
@@ -31,7 +36,7 @@ public sealed class CompareTests : IDisposable
                 @"old.zip, file, gone, −70 B, s:\", @"log.txt, file, smaller, now 20 B, −30 B, s:\", @"new.bin, file, new, unknown size, s:\",
             ],
             page.Rows.Select(row => row.Label));
-        Assert.Equal(("5 changes, as far as both scans know", "5.0 MB larger than before, counting only what is known"), (page.Summary, page.DifferenceText));
+        Assert.Equal(("4 changes and the folders around them, as far as both scans know", "5.0 MB larger than before, counting only what is known"), (page.Summary, page.DifferenceText));
         Assert.Contains("at least ", page.Older);
         Assert.StartsWith("2 items couldn't be compared", page.NotComparedText);
         page.ShowNotCompared();
@@ -48,7 +53,8 @@ public sealed class CompareTests : IDisposable
         var older = Tree(@"S:\", [File("Pictures", 0, Folder)], [File("a.jpg", 1000)]);
         var newer = Tree(@"S:\", [File("Pictures", 0, Folder)], []);
         var page = await CompareAsync(newer, older, openIsOlder: true);
-        Assert.Equal(("2 changes", "1000 B smaller than before", false), (page.Summary, page.DifferenceText, page.HasNotCompared));
+        Assert.Equal(("1 change and the folders around it", "1000 B smaller than before", false), (page.Summary, page.DifferenceText, page.HasNotCompared));
+        Assert.Equal("", page.Warning);
         Assert.Equal("gone", page.Rows.Single(row => row.Name == "a.jpg").KindText);
 
         page = await CompareAsync(older, older);
@@ -70,22 +76,125 @@ public sealed class CompareTests : IDisposable
 
         await System.IO.File.WriteAllTextAsync(Directory.GetFiles(_platform.DataFolder, "*" + SavedScans.Extension, SearchOption.AllDirectories).Single(), "something else");
         await _shell.Start.Saved[0].Compare();
-        Assert.EndsWith("is damaged or isn't a saved scan.", _shell.Notice!.Text);
+        Assert.EndsWith("couldn't be compared. This is not a saved scan.", _shell.Notice!.Text);
+
+        // the version comes after the eight bytes that identify the file
+        await SaveAsync(Tree(@"S:\", [File("a", 1)], []), DateTimeOffset.Now.AddDays(1));
+        var file = Directory.GetFiles(_platform.DataFolder, "*" + SavedScans.Extension, SearchOption.AllDirectories).MaxBy(System.IO.File.GetLastWriteTimeUtc)!;
+        var bytes = await System.IO.File.ReadAllBytesAsync(file);
+        bytes[8]++;
+        await System.IO.File.WriteAllBytesAsync(file, bytes);
+        await _shell.Start.Saved[0].Compare();
+        Assert.EndsWith("couldn't be compared. This scan was saved by another version of Sukod.", _shell.Notice!.Text);
+        await _shell.Start.Saved[0].Open();
+        Assert.EndsWith("couldn't be opened. This scan was saved by another version of Sukod.", _shell.Notice!.Text);
         Assert.Same(page, _shell.Page);
     }
 
     [AvaloniaTheory]
-    [InlineData(360, false)]
-    [InlineData(360, true)]
-    [InlineData(1280, false)]
-    [InlineData(1280, true)]
-    public async Task Result_can_be_read_on_every_screen(int width, bool dark)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Difference_is_not_known_when_only_one_scan_read_a_folder(bool cancelledFirst)
+    {
+        // a cancelled scan with 10 GB and a whole one with 100 GB are not 90 GB apart
+        var part = Tree(@"S:\", [File("Not reached", 0, Folder | EntryFlags.Unreadable), File("a.bin", 10L << 30)], []);
+        var whole = Tree(@"S:\", [File("Not reached", 0, Folder), File("a.bin", 10L << 30)], [File("b.bin", 90L << 30)]);
+        await SaveAsync(cancelledFirst ? part : whole, DateTimeOffset.Now.AddDays(-1), cancelled: cancelledFirst);
+        var page = await CompareAsync(SamplePlatform.Scan(cancelledFirst ? whole : part, cancelled: !cancelledFirst));
+
+        Assert.Equal("The total difference isn't known, because the scans couldn't read the same things.", page.DifferenceText);
+        Assert.Equal((0, "Nothing changed, as far as both scans know"), (page.Rows.Count, page.Summary));
+        Assert.StartsWith("1 item couldn't be compared", page.NotComparedText);
+        var (partText, wholeText) = cancelledFirst ? (page.Older, page.Newer) : (page.Newer, page.Older);
+        Assert.EndsWith(": at least 10.0 GB, Full access, cancelled", partText);
+        Assert.EndsWith(": 100.0 GB, Full access", wholeText);
+    }
+
+    [AvaloniaFact]
+    public async Task Warns_when_the_scans_or_their_drives_differ()
+    {
+        await SaveAsync(Tree(@"E:\", [File("a", 1)], []), DateTimeOffset.Now.AddDays(-1), AccessMode.Standard, usage: new DriveUsage(1000, 500));
+        var page = await CompareAsync(SamplePlatform.Scan(Tree(@"E:\", [File("a", 1)], []), usage: new DriveUsage(1000, 400)));
+        Assert.Equal("The two scans had different access, so some changes can come from that.", page.Warning);
+        page = await CompareAsync(SamplePlatform.Scan(Tree(@"E:\", [File("a", 1)], []), mode: AccessMode.Standard, usage: new DriveUsage(2000, 500)));
+        Assert.Equal("The drive had another size then, so these can be two different drives.", page.Warning);
+        // a folder has no size of a drive
+        page = await CompareAsync(SamplePlatform.Scan(Tree(@"E:\", [File("a", 1)], []), mode: AccessMode.Standard));
+        Assert.Equal("", page.Warning);
+    }
+
+    [AvaloniaFact]
+    public async Task Files_deleted_with_the_app_are_explained()
+    {
+        FileTree Make() => Tree(@"S:\", [File("Pictures", 0, Folder)], [File("a.jpg", 1000), File("b.jpg", 500)]);
+        // the saved scan is the newer one, and still found the file
+        await SaveAsync(Make(), DateTimeOffset.Now.AddDays(1));
+        var open = SamplePlatform.Scan(Make());
+        open.Tree.Remove(2);
+        var page = await CompareAsync(open);
+        Assert.Equal("new", page.Rows.Single(row => row.Name == "a.jpg").KindText);
+        Assert.StartsWith("Files were deleted with Sukod after the first scan.", page.Warning);
+
+        // an older one says it is gone, which is right
+        open = SamplePlatform.Scan(Make(), DateTimeOffset.Now.AddDays(2));
+        open.Tree.Remove(2);
+        page = await CompareAsync(open);
+        Assert.Equal(("gone", ""), (page.Rows.Single(row => row.Name == "a.jpg").KindText, page.Warning));
+        Assert.Equal("1 change and the folders around it", page.Summary);
+    }
+
+    [AvaloniaFact]
+    public async Task Stopping_leaves_everything_as_it_was()
+    {
+        await SaveAsync(Tree(@"S:\", [File("a", 1)], []), DateTimeOffset.Now.AddDays(-1));
+        _shell.Use(SamplePlatform.Scan(Tree(@"S:\", [File("a", 2)], [])));
+        var page = _shell.Page;
+        var gate = new TaskCompletionSource<Stream>();
+        var comparing = _shell.Start.CompareAsync(() => gate.Task, "Old scan");
+        Assert.Equal("Comparing with Old scan", _shell.Work!.Text);
+        _shell.Work.Stop();
+        gate.SetResult(System.IO.File.OpenRead(Directory.GetFiles(_platform.DataFolder, "*" + SavedScans.Extension, SearchOption.AllDirectories).Single()));
+        await comparing;
+        Assert.Equal((page, null, true), (_shell.Page, _shell.Notice, _shell.IsFree));
+    }
+
+    [AvaloniaFact]
+    public async Task Thousands_of_changes_make_only_the_rows_on_screen()
+    {
+        const int Count = 50_000;
+        await SaveAsync(Tree(@"S:\", [File("Pictures", 0, Folder)], []), DateTimeOffset.Now.AddDays(-1));
+        using var screen = new Screen(new MainView(_shell), 360, 640);
+        await CompareAsync(SamplePlatform.Scan(Tree(@"S:\", [File("Pictures", 0, Folder)], [.. Enumerable.Range(1, Count).Select(i => File($"Sample {i:00000}.jpg", i))])));
+        screen.Capture();
+        var list = screen.Window.GetVisualDescendants().OfType<ListBox>().Single(list => list.IsEffectivelyVisible);
+        Assert.InRange(Rows().Count(), 1, 40);
+
+        // to the last row with the keyboard, and the page scrolls along
+        list.ContainerFromIndex(0)!.Focus();
+        screen.Window.KeyPressQwerty(PhysicalKey.End, RawInputModifiers.None);
+        screen.Settle();
+        screen.Capture();
+        Assert.InRange(Rows().Count(), 1, 40);
+        var last = Rows().MaxBy(list.IndexFromContainer)!;
+        Assert.Equal(Count, list.IndexFromContainer(last));
+        Assert.InRange(last.TranslatePoint(default, screen.Window)!.Value.Y, 0, 640);
+
+        IEnumerable<ListBoxItem> Rows() => list.GetVisualDescendants().OfType<ListBoxItem>();
+    }
+
+    [AvaloniaTheory]
+    [InlineData(360, 640, false)]
+    [InlineData(360, 640, true)]
+    [InlineData(800, 360, false)]
+    [InlineData(1280, 800, false)]
+    [InlineData(1280, 800, true)]
+    public async Task Result_can_be_read_on_every_screen(int width, int height, bool dark)
     {
         const string name = "Family pictures and videos from the summer holidays, sorted by year";
         var older = Tree(@"S:\", [File(name, 0, Folder), File("Closed", 0, Folder | EntryFlags.Unreadable), File("backup.zip", 700L << 20)], [File("beach.mp4", 90L << 20)]);
         var newer = Tree(@"S:\", [File(name, 0, Folder), File("Closed", 0, Folder), File("notes.bin", 0, date: 0)], [File("beach.mp4", 90L << 20), File("sunset.mp4", 3L << 30)]);
-        await SaveAsync(older, DateTimeOffset.Now.AddDays(-9));
-        using var screen = new Screen(new MainView(_shell), width, 800, dark);
+        await SaveAsync(older, DateTimeOffset.Now.AddDays(-9), AccessMode.Standard);
+        using var screen = new Screen(new MainView(_shell), width, height, dark);
         _shell.Use(SamplePlatform.Scan(newer));
         _shell.Show(_shell.Start);
         await _shell.Start.RefreshAsync();
@@ -93,6 +202,12 @@ public sealed class CompareTests : IDisposable
         Check("compare-start");
         await _shell.Start.Saved[0].Compare();
         Check("compare");
+        var scroll = screen.Window.GetVisualDescendants().OfType<CompareView>().Single().GetVisualDescendants().OfType<ScrollViewer>().First();
+        scroll.ScrollToEnd();
+        Check("compare-end");
+        // the last row is above the floating page buttons
+        var last = screen.Window.GetVisualDescendants().OfType<ListBoxItem>().Where(item => item.DataContext is ChangeRow).Last();
+        Assert.True(last.TranslatePoint(new Point(0, last.Bounds.Height), screen.Window)!.Value.Y < height - (width < 720 ? 76 : 0));
 
         void Check(string shot)
         {
@@ -118,15 +233,20 @@ public sealed class CompareTests : IDisposable
     private async Task<ComparePage> CompareAsync(FileTree saved, FileTree open, bool openIsOlder = false)
     {
         await SaveAsync(saved, DateTimeOffset.Now.AddDays(openIsOlder ? 1 : -1));
-        _shell.Use(SamplePlatform.Scan(open));
+        return await CompareAsync(SamplePlatform.Scan(open));
+    }
+
+    private async Task<ComparePage> CompareAsync(OpenScan open)
+    {
+        _shell.Use(open);
         _shell.Show(_shell.Start);
         await _shell.Start.Saved[0].Compare();
         return Assert.IsType<ComparePage>(_shell.Page);
     }
 
-    private async Task SaveAsync(FileTree tree, DateTimeOffset at)
+    private async Task SaveAsync(FileTree tree, DateTimeOffset at, AccessMode mode = AccessMode.Full, bool cancelled = false, DriveUsage? usage = null)
     {
-        await _shell.SavedScans.SaveAsync(SamplePlatform.Scan(tree, at), CancellationToken.None);
+        await _shell.SavedScans.SaveAsync(SamplePlatform.Scan(tree, at, mode, cancelled, usage), CancellationToken.None);
         await _shell.Start.RefreshAsync();
     }
 }
