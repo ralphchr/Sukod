@@ -507,7 +507,7 @@ public class DeletionTests
         var file = tree.AddChildren(FileTree.Root, [new NewEntry("file", 0, 0, 0, EntryFlags.None)]);
         tree.Complete();
 
-        var report = await Execute(tree, new DeletionPlan([file], [], [], 1, 0, 0, 0, 0));
+        var report = await Execute(tree, new DeletionPlan([file], [], [], 1, 0, 0, 0, 0, 0, 0));
 
         Assert.Empty(_disk.Log);
         Assert.Single(report.Failed);
@@ -764,6 +764,59 @@ public class DeletionTests
         Assert.Equal(30, report.FreedSize);
         Assert.Equal([Path.Join(folder.Path, "stays")], Directory.GetFileSystemEntries(folder.Path));
         Assert.True(File.Exists(Path.Join(outside.Path, "target")));
+    }
+
+    [Theory]
+    [InlineData(new[] { "one" }, 0, 1, 50)]
+    [InlineData(new[] { "one", "one again" }, 50, 0, 0)]
+    [InlineData(new[] { "folder" }, 5, 1, 20)]
+    [InlineData(new[] { "folder", "one" }, 5, 2, 70)]
+    [InlineData(new[] { "folder", "two again" }, 25, 0, 0)]
+    [InlineData(new[] { "folder", "one", "one again", "two again" }, 75, 0, 0)]
+    [InlineData(new[] { "three", "three again" }, 0, 1, 30)]
+    [InlineData(new[] { "three", "three again", "three once more" }, 30, 0, 0)]
+    // the names of these two files can't be told apart, so what is not counted has to be said
+    [InlineData(new[] { "four", "four again" }, 0, 2, 80)]
+    [InlineData(new[] { "four", "four again", "five" }, 40, 1, 40)]
+    [InlineData(new[] { "four", "four again", "five", "five again" }, 80, 0, 0)]
+    // Windows can list different sizes for the names of one file
+    [InlineData(new[] { "grown", "grown again" }, 0, 2, 60)]
+    [InlineData(new[] { "grown again" }, 0, 1, 60)]
+    [InlineData(new[] { "shrunk" }, 0, 1, 70)]
+    public async Task The_question_promises_no_more_than_the_deletion_frees(string[] names, long size, int uncounted, long uncountedSize)
+    {
+        var disk = new FakeDisk();
+        disk.NotRecyclable.UnionWith(names);
+        disk.File("one", new string('1', 50), id: 1);
+        disk.File("one again", new string('1', 50), id: 1);
+        disk.File(@"folder\two", new string('2', 20), id: 2);
+        disk.File(@"folder\plain", new string('3', 5), id: 3);
+        disk.File("two again", new string('2', 20), id: 2);
+        foreach (var name in new[] { "three", "three again", "three once more" })
+            disk.File(name, new string('4', 30), id: 4);
+        foreach (var name in new[] { "four", "four again" })
+            disk.File(name, new string('5', 40), id: 5);
+        foreach (var name in new[] { "five", "five again" })
+            disk.File(name, new string('6', 40), id: 6);
+        disk.File("grown", "", id: 7);
+        disk.File("grown again", new string('7', 60), id: 7);
+        disk.File("shrunk", new string('8', 70), id: 8);
+        disk.File("shrunk again", "", id: 8);
+        var tree = await disk.Scan();
+
+        var plan = Deletion.Plan(tree, names.Select(name => FakeDisk.Find(tree, name)), disk);
+        Assert.Equal((size, uncounted, uncountedSize), (plan.TotalSize, plan.FilesWithOtherNames, plan.SizeWithOtherNames));
+        var report = await Deletion.ExecuteAsync(tree, plan, disk, disk, allowPermanent: true, null, TestContext.Current.CancellationToken);
+        Assert.Empty(report.Failed);
+        // this disk uses ten times the size
+        Assert.Equal(size * 10, report.FreedSize);
+
+        // the last name of a file whose other name went earlier
+        if (names is ["one"])
+        {
+            var last = Deletion.Plan(tree, [FakeDisk.Find(tree, "one again")], disk);
+            Assert.Equal((50, 0), (last.TotalSize, last.FilesWithOtherNames));
+        }
     }
 
     /// <summary>

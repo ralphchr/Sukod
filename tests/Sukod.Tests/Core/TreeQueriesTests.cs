@@ -247,6 +247,20 @@ public class TreeQueriesTests
             TreeQueries.BySize(tree, EntryFilter.Everything).Select(r => (r.Label, r.Files)));
     }
 
+    [Theory]
+    [InlineData("photo.JPG", ".JPG")]
+    [InlineData("archive.tar.gz", ".gz")]
+    [InlineData(".nomedia", "")]
+    [InlineData("ends in a dot.", "")]
+    [InlineData("1. notes and more", "")]
+    [InlineData("README", "")]
+    public void Files_are_grouped_by_the_extension_of_their_name(string name, string extension)
+    {
+        Assert.Equal(extension, TreeQueries.ExtensionOf(name));
+        var group = Assert.Single(TreeQueries.ByExtension(Flat(File(name, 5)), EntryFilter.Everything));
+        Assert.Equal(extension == "" ? "No extension" : extension.ToLowerInvariant(), group.Label);
+    }
+
     [Fact]
     public void A_file_without_details_is_never_called_empty_or_small()
     {

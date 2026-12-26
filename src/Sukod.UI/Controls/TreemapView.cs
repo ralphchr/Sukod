@@ -34,15 +34,21 @@ public class TreemapView : EntryChart
         var pieces = Piece.From(tree, layout);
         return () =>
         {
-            Children.RemoveAll(_tiles);
+            Clear();
             // the content of deeper folders comes after all entries of this one
             _tiles = layout.TakeWhile(tile => tile.Depth == 1).Select(tile => new Tile(this, tree, tile, Texts.Share(tile.Size, total))).ToList();
             Children.AddRange(_tiles);
             // keeps its place, because the tiles were made for the room it leaves
             _legend.Opacity = _tiles.Count > 0 && HasLegend(area.Height) ? 1 : 0;
             _mosaic.Pieces = pieces;
-            _mosaic.InvalidateVisual();
         };
+    }
+
+    protected override void Clear()
+    {
+        Children.RemoveAll(_tiles);
+        (_tiles, _mosaic.Pieces, _legend.Opacity) = ([], [], 0);
+        _mosaic.InvalidateVisual();
     }
 
     protected override ChartItem? Next(ChartItem from, Key arrow)

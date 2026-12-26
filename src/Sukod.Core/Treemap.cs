@@ -35,6 +35,8 @@ public static class Treemap
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(smallest);
         var tiles = new List<TreemapTile>();
+        if (content.IsHidden(folder))
+            return tiles;
         var folders = new Stack<TreemapTile>([new TreemapTile(folder, 0, 0, 0, Math.Max(width, 0), Math.Max(height, 0), 0, 0, null)]);
         while (folders.TryPop(out var next))
         {

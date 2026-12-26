@@ -31,6 +31,9 @@ public abstract class EntryChart : Panel
     public static readonly StyledProperty<Func<int, bool>?> IsIncompleteProperty =
         AvaloniaProperty.Register<EntryChart, Func<int, bool>?>(nameof(IsIncomplete));
 
+    public static readonly DirectProperty<EntryChart, int?> MarkedProperty =
+        AvaloniaProperty.RegisterDirect<EntryChart, int?>(nameof(Marked), chart => chart.Marked);
+
     private const double Gap = 12;
 
     private readonly TextBlock _details = new() { Classes = { "small", "cut", "wrap" }, MaxLines = 2 };
@@ -38,7 +41,10 @@ public abstract class EntryChart : Panel
     // kept for as long as it is right, because with a filter it takes a pass through the whole tree
     private Task<FolderContent>? _content;
     private CancellationTokenSource? _cancelContent;
+    // what the picture on screen was made from
+    private FolderContent? _shown;
     private ChartItem? _pointed;
+    private int? _marked;
     private string _summary = "";
     // the summary has more to say than the total
     private bool _isNews;
@@ -90,6 +96,16 @@ public abstract class EntryChart : Panel
     {
         get => GetValue(SelectedProperty);
         set => SetValue(SelectedProperty, value);
+    }
+
+    /// <summary>
+    /// <see cref="Selected"/> as soon as the picture on screen shows it, and null until then. Delete only this one, because
+    /// the user can see what it is.
+    /// </summary>
+    public int? Marked
+    {
+        get => _marked;
+        private set => SetAndRaise(MarkedProperty, ref _marked, value);
     }
 
     public EntryFilter Filter
@@ -148,6 +164,9 @@ public abstract class EntryChart : Panel
     /// <summary>Runs in the background. The result puts everything on screen.</summary>
     protected abstract Action Prepare(FileTree tree, FolderContent content, int folder, Size area, CancellationToken cancel);
 
+    /// <summary>Takes all entries off the screen.</summary>
+    protected abstract void Clear();
+
     /// <summary>The entry an arrow key leads to, or null at the edge.</summary>
     protected abstract ChartItem? Next(ChartItem from, Key arrow);
 
@@ -168,7 +187,7 @@ public abstract class EntryChart : Panel
             item.UpdateMark();
     }
 
-    internal bool IsMarked(ChartItem item) => item.IsFocused || (!item.IsGroup && item.Index == Selected);
+    internal bool IsMarked(ChartItem item) => item.IsFocused || (item.IsGroup ? item == MarkedGroup : item.Index == Marked);
 
     internal bool IsPointed(ChartItem item) => item == _pointed;
 
@@ -212,8 +231,28 @@ public abstract class EntryChart : Panel
         }
         else if (change.Property == SelectedProperty)
         {
+            // a new picture finds out whether it can stay marked, after the page also had time to change the folder
+            if (!_isStale && Selected is { } marked && _shown?.SizeOf(Folder, marked) is null)
+                Update();
+            // an entry with the focus looks marked, so the focus goes along when the page marks another one
+            if (!_isStale && Items.FirstOrDefault(item => item.IsFocused) is { } focused
+                && (focused.IsGroup ? Selected is not null : focused.Index != Selected))
+                FocusMark();
             Tell();
         }
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        ShowAgain();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        _cancel?.Cancel();
+        ForgetContent();
     }
 
     protected override void OnGotFocus(FocusChangedEventArgs e)
@@ -319,7 +358,7 @@ public abstract class EntryChart : Panel
     /// <summary>Until the next picture is ready, the old one stays on screen, but nothing in it can be marked or opened.</summary>
     private void ShowAgain()
     {
-        _isStale = true;
+        (_isStale, Marked) = (true, null);
         Update();
     }
 
@@ -328,7 +367,8 @@ public abstract class EntryChart : Panel
     private void ForgetContent()
     {
         _cancelContent?.Cancel();
-        _content = null;
+        // both can take 8 bytes for each entry of the scan
+        (_content, _shown, Marked) = (null, null, null);
     }
 
     /// <summary>False for what is left of an older picture, whose numbers can mean something else by now, and for deleted entries.</summary>
@@ -337,42 +377,60 @@ public abstract class EntryChart : Panel
     private async Task UpdateAsync()
     {
         _cancel?.Cancel();
-        // the first layout asks again
-        if (Tree is not { } tree || Area.Width == 0)
+        // the first layout asks again, and so does coming back to the page
+        if (Tree is not { } tree || Area.Width == 0 || !this.IsAttachedToVisualTree())
             return;
         var cancel = _cancel = new CancellationTokenSource();
         var (folder, filter, area, isIncomplete) = (Folder, Filter, Area.Size, IsIncomplete ?? (_ => true));
-        // asked here first, so that whatever the answers need is ready before another thread asks
-        var isPartial = isIncomplete(folder);
-        if (_content is null)
-        {
-            var stop = _cancelContent = new CancellationTokenSource();
-            _content = Task.Run(() => new FolderContent(tree, filter, isIncomplete, stop.Token), stop.Token);
-        }
-
-        var content = _content;
+        var hadFocus = false;
         try
         {
-            var show = await Task.Run(async () => Prepare(tree, await content, folder, area, cancel.Token), cancel.Token);
+            // asked here first, so that whatever the answers need is ready before another thread asks
+            var isPartial = isIncomplete(folder);
+            if (_content is null)
+            {
+                var stop = _cancelContent = new CancellationTokenSource();
+                _content = Task.Run(() => new FolderContent(tree, filter, isIncomplete, stop.Token), stop.Token);
+            }
+
+            var preparing = _content;
+            // never goes on at once, however quick the work was, because the caller still has to set the mark after the folder
+            var show = await Task.Run(async () => Prepare(tree, await preparing, folder, area, cancel.Token), cancel.Token)
+                .ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.ForceYielding);
             if (cancel.IsCancellationRequested)
                 return;
-            var hadFocus = IsKeyboardFocusWithin;
-            _pointed = null;
-            IsPartial = isPartial;
+            hadFocus = IsKeyboardFocusWithin;
+            (_pointed, _shown, IsPartial) = (null, await preparing, isPartial);
             show();
-            _isStale = false;
-            InvalidateArrange();
             (_summary, _isNews) = Summary(tree, folder);
-            AutomationProperties.SetName(this, _summary);
-            Tell();
-            // the entry that had the focus is gone
-            if (hadFocus)
-                (Items.FirstOrDefault(item => !item.IsGroup && item.Index == Selected) ?? (Control)this).Focus(NavigationMethod.Directional);
         }
-        catch (OperationCanceledException)
+        catch (Exception e)
         {
+            if (cancel.IsCancellationRequested)
+                return;
+            hadFocus |= IsKeyboardFocusWithin;
+            ForgetContent();
+            Clear();
+            (_pointed, _shown, _summary, _isNews) = (null, null, Texts.LoadFailed(e), true);
         }
+
+        _isStale = false;
+        InvalidateArrange();
+        AutomationProperties.SetName(this, _summary);
+        // it could be deleted without anybody seeing which one it is
+        var isMarkGone = Selected is { } marked && _shown?.SizeOf(folder, marked) is null;
+        if (isMarkGone)
+            SetCurrentValue(SelectedProperty, null);
+        Tell();
+        // the entry that had the focus is gone
+        if (hadFocus)
+            FocusMark();
+        if (isMarkGone)
+            PlaceChanged?.Invoke(this, EventArgs.Empty);
     }
+
+    private void FocusMark() =>
+        (Items.FirstOrDefault(item => !item.IsGroup && item.Index == Selected) ?? (Control)this).Focus(NavigationMethod.Directional);
 
     private (string Text, bool IsNews) Summary(FileTree tree, int folder)
     {
@@ -401,10 +459,18 @@ public abstract class EntryChart : Panel
 
     private void Tell()
     {
+        var size = !_isStale && Selected is { } selected ? _shown?.SizeOf(Folder, selected) : null;
+        Marked = size is null ? null : Selected;
         var item = _pointed ?? Items.FirstOrDefault(IsMarked);
-        _details.Text = item is not null && !_isStale ? item.Description : ShowsTotal && !_isNews ? "" : _summary;
+        _details.Text = item is null || _isStale ? ShowsTotal && !_isNews ? "" : _summary
+            : item == _pointed || item != MarkedGroup ? item.Description
+            : $"Marked: {Tree!.Name(Marked!.Value)}, {ChartItem.TextOf(size!.Value, IsIncomplete?.Invoke(Marked.Value) ?? true)}, in the group \"{item.Label}\"";
         MarksChanged();
     }
+
+    /// <summary>The group with the marked entry, when that has no place of its own in the picture.</summary>
+    private ChartItem? MarkedGroup =>
+        Marked is { } marked && Items.All(item => item.IsGroup || item.Index != marked) ? Items.FirstOrDefault(item => item.IsGroup) : null;
 
     private sealed class Peer(EntryChart owner) : ControlAutomationPeer(owner)
     {
@@ -444,7 +510,7 @@ public abstract class ChartItem : Decorator
     /// <summary>The size is only the least it can be.</summary>
     public bool IsIncomplete { get; }
 
-    public string SizeText => IsIncomplete && Size == 0 ? "unknown size" : Texts.Size(Size, IsIncomplete);
+    public string SizeText => TextOf(Size, IsIncomplete);
 
     /// <summary>Empty where nothing is known.</summary>
     public string ShareText => IsIncomplete && Size == 0 ? "" : Texts.Percent(Share);
@@ -478,6 +544,8 @@ public abstract class ChartItem : Decorator
 
     /// <summary>What a group is called. Its entries are not always small, only smaller than the ones beside it.</summary>
     protected static string Others(int count) => count == 1 ? "1 other item" : $"{Texts.Number(count)} other items";
+
+    internal static string TextOf(long size, bool isIncomplete) => isIncomplete && size == 0 ? "unknown size" : Texts.Size(size, isIncomplete);
 
     internal bool IsMarked => _chart.IsMarked(this);
 
