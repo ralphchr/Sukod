@@ -41,7 +41,7 @@ public class PieChart : EntryChart
         var total = shares.Sum(share => share.Size);
         return () =>
         {
-            Children.RemoveAll(_rows);
+            Clear();
             _rows = shares.Select((share, i) => new Row(this, tree, share, i + 1, Texts.Share(share.Size, total))).ToList();
             Children.AddRange(_rows);
             _total.Bytes = total;
@@ -49,6 +49,13 @@ public class PieChart : EntryChart
             _name.Text = folder == FileTree.Root ? tree.RootPath : tree.Name(folder);
             _ring.IsVisible = _middle.IsVisible = _rows.Count > 0;
         };
+    }
+
+    protected override void Clear()
+    {
+        Children.RemoveAll(_rows);
+        _rows = [];
+        _ring.IsVisible = _middle.IsVisible = false;
     }
 
     protected override bool ShowsTotal => true;

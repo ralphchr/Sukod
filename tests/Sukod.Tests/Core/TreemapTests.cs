@@ -198,6 +198,27 @@ public class TreemapTests
     }
 
     [Fact]
+    public void Nothing_is_shown_inside_a_folder_that_the_filter_leaves_out()
+    {
+        var tree = new FileTree("/");
+        var hidden = tree.AddChildren(FileTree.Root, [Folder("hidden", EntryFlags.Hidden), File("a", 5)]);
+        var inside = tree.AddChildren(hidden, [Folder("inside"), File("b", 5), File("c", 0)]);
+        tree.AddChildren(inside, [File("d", 5), File("e", 0)]);
+        tree.Complete();
+        var filter = new EntryFilter { Exclude = EntryFlags.Hidden };
+        var cancel = TestContext.Current.CancellationToken;
+
+        foreach (var folder in new[] { hidden, inside })
+        {
+            Assert.Empty(Treemap.LayOut(Content(tree, filter), folder, 1000, 600, Smallest, int.MaxValue, cancel));
+            Assert.Empty(ChildShares.Of(Content(tree, filter), folder, 6, cancel));
+            Assert.NotEmpty(Treemap.LayOut(Content(tree), folder, 1000, 600, Smallest, int.MaxValue, cancel));
+        }
+
+        Assert.Equal([hidden + 1], LayOut(tree, filter: filter).Select(tile => tile.Index));
+    }
+
+    [Fact]
     public void Tiles_say_what_most_of_their_content_is()
     {
         var tree = new FileTree("/");

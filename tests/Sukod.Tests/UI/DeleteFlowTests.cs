@@ -477,7 +477,7 @@ public sealed class DeleteFlowTests : IDisposable
     [InlineData(0, false, "1 item will be gone at once")]
     public void Empty_folder_is_not_called_zero_files(int files, bool isAndroid, string text)
     {
-        var plan = new DeletionPlan([1], [], [1], files, 0, 0, 0, 0);
+        var plan = new DeletionPlan([1], [], [1], files, 0, 0, 0, 0, 0, 0);
         Assert.Contains(text, DeleteFlow.PermanentText(plan, isAndroid));
     }
 
@@ -515,6 +515,31 @@ public sealed class DeleteFlowTests : IDisposable
             question.Yes();
         }
 
+        await deleting;
+    }
+
+    [AvaloniaTheory]
+    [InlineData(new[] { 1 }, "0 B", "1 file, 10.0 GB, may have another name and is not in this size. Without one, it is gone too.")]
+    // of these two films nobody can tell which names belong together, so one can really be gone
+    [InlineData(new[] { 1, 2 }, "0 B", "2 files, 20.0 GB, may have another name and are not in this size. Any without one are gone too.")]
+    [InlineData(new[] { 1, 2, 3, 4 }, "20.0 GB", null)]
+    public async Task Linked_files_that_are_not_in_the_total_are_named(int[] marked, string size, string? note)
+    {
+        var tree = new FileTree(SamplePlatform.Drive);
+        tree.AddChildren(FileTree.Root, [.. new[] { "film", "film again", "other film", "other film again" }.Select((name, i) =>
+            new NewEntry(name, 10L << 30, 10L << 30, 1000, i % 2 == 0 ? EntryFlags.HardLinked : EntryFlags.HardLinkCopy))]);
+        tree.Complete();
+        var scan = new OpenScan(new ScanResult
+        {
+            Tree = tree, Mode = AccessMode.Full, Issues = [], HasSizeOnDisk = true, FoundOnDisk = 0, StartedAt = DateTimeOffset.Now, Duration = TimeSpan.Zero,
+        }, "Sample");
+        _shell.Use(scan);
+
+        var deleting = DeleteFlow.RunAsync(_shell, scan, marked);
+        var question = await QuestionAsync();
+        Assert.Contains($", {size}", question.Text);
+        Assert.Equal(note is null ? [] : [note], question.Notes);
+        question.No();
         await deleting;
     }
 
