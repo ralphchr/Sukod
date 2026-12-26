@@ -91,8 +91,18 @@ internal sealed partial class ShellLister(Func<ShellSession> open, IFileLister? 
         }
     }
 
-    public NewEntry? Read(string folder, string name, CancellationToken cancel) =>
-        IsOwn(folder) ? own!.Read(folder, name, cancel) : throw new UnauthorizedAccessException("This is view only.");
+    public NewEntry? Read(string folder, string name, CancellationToken cancel)
+    {
+        if (IsOwn(folder))
+            return own!.Read(folder, name, cancel);
+        var entries = new List<NewEntry>();
+        var issues = new List<ScanIssue>();
+        List(folder, entries, issues, cancel);
+        if (issues.Find(issue => issue.Path == folder) is { } problem)
+            throw new IOException(problem.Detail);
+        var index = entries.FindIndex(entry => entry.Name == name);
+        return index < 0 ? null : entries[index];
+    }
 
     public Stream OpenRead(string path) =>
         IsOwn(path) ? own!.OpenRead(path)

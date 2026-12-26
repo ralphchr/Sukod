@@ -156,8 +156,20 @@ public class ShellListerTests
 
         List(lister, "/storage/emulated/0/Android/data/app");
         Assert.Equal((1, EntryFlags.ViewOnly), (_started, _entries[1].Flags));
-        Assert.Throws<UnauthorizedAccessException>(() => lister.Read("/storage/emulated/0/Android/data", "a", cancel));
         Assert.Contains("never into files", Assert.Throws<IOException>(() => lister.OpenRead("/data/x/a")).Message);
+    }
+
+    /// <summary>The scan does this when the names of one file were listed with different sizes.</summary>
+    [Fact]
+    public void One_entry_can_be_read_again()
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        const string now = "./a/81a4 7 8 1 1 1\n/0 \0";
+        IFileLister lister = Lister(now + now + "/1 find: .: Permission denied\n\0");
+
+        Assert.Equal(new NewEntry("a", 7, 4096, 1, EntryFlags.ViewOnly, new UInt128(1, 1)), lister.Read("/data/x", "a", cancel));
+        Assert.Null(lister.Read("/data/x", "A", cancel));
+        Assert.Throws<UnauthorizedAccessException>(() => lister.Read("/data/x", "a", cancel));
     }
 
     private sealed class Own : IFileLister
