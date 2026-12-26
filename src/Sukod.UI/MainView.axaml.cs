@@ -16,6 +16,9 @@ public partial class MainView : UserControl
     /// <summary>Below this width the floating bar and page titles need two rows.</summary>
     public const double Narrow = 720;
 
+    /// <summary>Below this width not even the tabs at the bottom have room for a name and an icon in one.</summary>
+    private const double Tiny = 360;
+
     /// <summary>Below this width a table leaves out some columns, so that names keep their room.</summary>
     private const double Medium = 1000;
 
@@ -53,6 +56,7 @@ public partial class MainView : UserControl
         if (change.Property == BoundsProperty)
         {
             Classes.Set("narrow", Bounds.Width < Narrow);
+            Classes.Set("tiny", Bounds.Width < Tiny);
             Classes.Set("medium", Bounds.Width < Medium);
             Classes.Set("low", Bounds.Height < Low);
             Classes.Set("tight", Bounds.Width < Narrow || Bounds.Height < Low);

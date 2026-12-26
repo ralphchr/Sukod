@@ -9,7 +9,7 @@
       <Setter Property="Padding" Value="12,8" />
     </Style>
     <Style Selector="WrapPanel#Actions"><Setter Property="DockPanel.Dock" Value="Bottom" /><Setter Property="Margin" Value="0,12,0,0" /></Style>
-    <Style Selector=".low UserControl.wide WrapPanel#Actions">
+    <Style Selector=".low :is(UserControl).wide WrapPanel#Actions">
       <Setter Property="DockPanel.Dock" Value="Right" />
       <Setter Property="Orientation" Value="Vertical" />
       <Setter Property="Margin" Value="12,0,0,0" />

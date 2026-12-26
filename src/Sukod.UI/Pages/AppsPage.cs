@@ -61,6 +61,7 @@ public sealed class AppsPage(Shell shell) : Page(shell)
         NeedsAccess = Shell.Platform.AppUsageState != AccessState.Granted;
         if (NeedsAccess)
         {
+            _load.Cancel();
             Use([], [], refusal);
             Loaded = Task.CompletedTask;
             return;

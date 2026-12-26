@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
@@ -77,7 +78,7 @@ internal sealed class Screen : IDisposable
                 Assert.DoesNotContain(parts, other => other.Part != part && other.Area.Intersects(area));
                 foreach (var inner in part.GetSelfAndVisualDescendants().OfType<Control>().Where(control => control.IsEffectivelyVisible))
                 {
-                    if (inner is not (TextBlock or Button))
+                    if (inner is not (TextBlock or Button or TabStripItem))
                         continue;
                     Assert.True(area.Inflate(0.5).Contains(AreaOf(inner)), $"{group}: {inner} sticks out of its part");
                     Assert.True(new Rect(_window.ClientSize).Contains(AreaOf(inner)), $"{group}: {inner} is outside the window");

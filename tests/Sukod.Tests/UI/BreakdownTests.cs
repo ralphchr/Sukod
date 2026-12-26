@@ -240,6 +240,24 @@ public sealed class BreakdownTests : IDisposable
         double Right(Control control) => Left(control) + control.Bounds.Width;
     }
 
+    [AvaloniaTheory]
+    [InlineData(640)]
+    [InlineData(760)]
+    public async Task Buttons_are_beside_the_largest_files_on_a_sideways_phone(int width)
+    {
+        var page = await ScanAsync();
+        page.View = page.Views[^1];
+        await page.Loaded;
+        using var screen = new Screen(new MainView(_shell), width, 360);
+        screen.Capture($"breakdown-files-{width}");
+        var list = screen.Window.GetVisualDescendants().OfType<ListBox>().Single(list => list.IsEffectivelyVisible);
+        var button = screen.Window.GetVisualDescendants().OfType<Button>().Single(button => button is { Name: "Delete", IsEffectivelyVisible: true });
+        Assert.True(Corner(button).X >= Corner(list).X + list.Bounds.Width);
+        Assert.InRange(Corner(button).Y, Corner(list).Y, Corner(list).Y + list.Bounds.Height);
+
+        Point Corner(Control control) => control.TranslatePoint(default, screen.Window)!.Value;
+    }
+
     [AvaloniaFact]
     public async Task Largest_files_are_sorted_and_stay_in_step_with_deletions()
     {

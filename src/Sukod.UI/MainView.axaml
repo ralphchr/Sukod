@@ -77,6 +77,10 @@
       <Style Selector="^ StackPanel#Tools > Border.chip"><Setter Property="Padding" Value="10,4" /></Style>
     </Style>
     <Style Selector="ui|MainView.low c|FloatingBar"><Setter Property="Margin" Value="12,8" /></Style>
+    <!-- what these screens have room for next to five tabs and the longest access name -->
+    <Style Selector="ui|MainView.tiny c|Glass#Logo, ui|MainView.narrow.low c|Glass#Logo"><Setter Property="IsVisible" Value="False" /></Style>
+    <Style Selector="ui|MainView.tiny c|FloatingBar"><Setter Property="Margin" Value="8" /></Style>
+    <Style Selector="ui|MainView.tiny c|FloatingBar TabStripItem:selected c|Icon"><Setter Property="IsVisible" Value="False" /></Style>
   </UserControl.Styles>
 
   <Panel>

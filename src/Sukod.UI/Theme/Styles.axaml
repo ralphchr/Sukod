@@ -287,6 +287,7 @@
     <Setter Property="Margin" Value="0,16,0,0" />
   </Style>
   <Style Selector=".narrow c|ColourField"><Setter Property="Padding" Value="36" /></Style>
+  <Style Selector=".tiny c|ColourField"><Setter Property="Padding" Value="24" /></Style>
   <Style Selector="DockPanel.top"><Setter Property="Margin" Value="0,0,0,24" /></Style>
   <!-- a phone held sideways: the header is one row, and everything else is for the content -->
   <Style Selector=".low :is(Panel).body"><Setter Property="Margin" Value="24,76,24,12" /></Style>
@@ -313,6 +314,7 @@
     <Setter Property="Padding" Value="4" />
   </Style>
   <Style Selector=".narrow Border.segments TabStripItem"><Setter Property="Padding" Value="8,0" /><Setter Property="MinWidth" Value="44" /></Style>
+  <Style Selector=".tiny Border.segments TabStripItem"><Setter Property="Padding" Value="6,0" /><Setter Property="FontSize" Value="{StaticResource TextSmall}" /></Style>
 
   <!-- parts of a row that only fit on one kind of screen -->
   <Style Selector=":is(Control).small-screen"><Setter Property="IsVisible" Value="False" /></Style>
@@ -384,7 +386,7 @@
     <Setter Property="RenderTransform" Value="scale(1)" />
   </Style>
   <Style Selector=".motion Button:pressed"><Setter Property="RenderTransform" Value="scale(0.98)" /></Style>
-  <Style Selector=".motion UserControl.page">
+  <Style Selector=".motion :is(UserControl).page">
     <Style.Animations>
       <Animation Duration="0:0:0.3" Easing="0.22,1,0.36,1">
         <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /><Setter Property="TranslateTransform.Y" Value="10" /></KeyFrame>
