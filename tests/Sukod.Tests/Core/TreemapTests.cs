@@ -267,7 +267,7 @@ public class TreemapTests
             Assert.Equal(1, kinds);
             clock.Restart();
             tiles = LayOut(tree);
-            return Task.FromResult((clock.Elapsed < once * 10, $"{clock.ElapsedMilliseconds} ms, one look {once.TotalMilliseconds:0} ms"));
+            return Task.FromResult((clock.Elapsed < once * 5, $"{clock.ElapsedMilliseconds} ms, one look {once.TotalMilliseconds:0} ms"));
         });
 
         Assert.Equal((1, 3L * count, 750d), (tiles[0].Index, tiles[0].Size, tiles[0].Width));
