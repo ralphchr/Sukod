@@ -71,7 +71,7 @@ public class ScanExporterTests
 
         var lines = Encoding.UTF8.GetString(await Export(ScanExporter.WriteCsvAsync, scan)).Split("\r\n");
 
-        Assert.Contains("Unreadable items: 1.", lines[1]);
+        Assert.EndsWith("Unreadable items: 1. Left out on purpose: 1.", lines[1]);
         Assert.Equal(["/proc,Left out,,,,LeftOut,It takes no storage.", "/data,Unreadable,,,,AccessDenied,No."], lines[3..5]);
     }
 
