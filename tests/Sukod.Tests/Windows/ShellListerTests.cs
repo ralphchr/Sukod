@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO.Pipelines;
 using System.Text;
 using Sukod.Core;
@@ -125,21 +126,25 @@ public class ShellListerTests
         Assert.Single(_entries);
     }
 
+    /// <summary>As a session waits for the next piece, but not a whole second.</summary>
+    internal static byte[]? Next(BlockingCollection<byte[]> answers, CancellationToken cancel) =>
+        answers.TryTake(out var piece, 10, cancel) ? piece : null;
+
     /// <summary>A su that starts but never says anything.</summary>
-    private ShellLister Silent(TimeSpan limit) => new(
+    private ShellLister Silent(Func<BlockingCollection<byte[]>, CancellationToken, byte[]?>? next) => new(
         () =>
         {
             _started++;
             _requests = new MemoryStream();
-            return new ShellSession(_requests, new Pipe().Reader.AsStream(), null, limit);
+            return new ShellSession(_requests, new Pipe().Reader.AsStream(), null, next);
         }, null);
 
     [Fact]
     public void Only_the_first_folder_waits_for_a_process_that_never_answers()
     {
-        var lister = Silent(TimeSpan.FromMilliseconds(100));
+        var lister = Silent(Next);
 
-        Assert.Contains("no answer", Assert.Throws<TimeoutException>(() => List(lister)).Message);
+        Assert.Contains("no answer for 60 seconds", Assert.Throws<TimeoutException>(() => List(lister)).Message);
         Assert.False(_requests.CanWrite);
         Assert.Contains("no answer", Assert.Throws<TimeoutException>(() => List(lister)).Message);
         Assert.Equal(1, _started);
@@ -151,7 +156,38 @@ public class ShellListerTests
         using var cancel = new CancellationTokenSource(100);
 
         Assert.Throws<OperationCanceledException>(
-            () => Silent(TimeSpan.FromMinutes(1)).List("/data/x", _entries, _issues, cancel.Token));
+            () => Silent(null).List("/data/x", _entries, _issues, cancel.Token));
+    }
+
+    /// <summary>
+    /// The answer comes after so many waits without one. While Android keeps an app frozen, one wait runs out, and the
+    /// answer needs a moment after that. A large folder is silent for minutes on a slow card, because find looks at some
+    /// ten thousand files before it prints the first.
+    /// </summary>
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(59, 299)]
+    public void Waits_without_an_answer_are_not_the_end(int start, int folder)
+    {
+        var pipe = new Pipe();
+        var results = pipe.Writer.AsStream();
+        var waits = 0;
+        var lister = new ShellLister(
+            () => new ShellSession(new MemoryStream(), pipe.Reader.AsStream(), null, (answers, _) =>
+            {
+                waits++;
+                if (waits == start + 1)
+                    results.Write(Encoding.Latin1.GetBytes(Mounts));
+                else if (waits == start + 1 + folder + 1)
+                    results.Write(Encoding.Latin1.GetBytes("./a/81a4 1 8 1 1 1\n/0 \0"));
+                else
+                    return null;
+                return answers.Take();
+            }), null);
+
+        List(lister);
+
+        Assert.Equal("a", Assert.Single(_entries).Name);
     }
 
     [Fact]
