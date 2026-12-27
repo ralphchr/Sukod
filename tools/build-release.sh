@@ -22,6 +22,8 @@ android)
     [ -z "${JAVA_HOME_21_X64:-}" ] || export JavaSdkDirectory="$JAVA_HOME_21_X64"
     publish Android android-arm64
     mv artifacts/Android/io.github.ralphchr.sukod.apk artifacts/Sukod-unsigned.apk
+    # signed with the debug key, and must never be published
+    rm artifacts/Android/io.github.ralphchr.sukod-Signed.apk
     sh tools/check-apk.sh artifacts/Sukod-unsigned.apk
     ;;
 *) sed -n '2,4s/^# //p' "$0" && exit 2 ;;
