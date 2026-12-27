@@ -143,8 +143,11 @@ public class LargeScanTests(ITestOutputHelper output)
         CheckDuplicates(files, tree, found);
 
         using var stop = new CancellationTokenSource();
+        progress.Value = null;
         var running = DuplicateFinder.FindAsync(tree, lister, progress, stop.Token);
-        await Task.Delay(clock.Elapsed / 4, TestContext.Current.CancellationToken);
+        // not by time, because the second search is much faster
+        while (!running.IsCompleted && !(progress.Value is { BytesRead: > 0 } now && now.FilesDone >= now.FilesTotal / 4))
+            await Task.Delay(5, TestContext.Current.CancellationToken);
         var time = await stop.CancelAndTimeAsync(running);
         output.WriteLine($"Cancel after a quarter: {time} ms");
         Assert.True((await running).Cancelled);
