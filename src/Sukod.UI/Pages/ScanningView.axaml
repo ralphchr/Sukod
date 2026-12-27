@@ -12,15 +12,15 @@
             <TextBlock Classes="soft" Text="{Binding DetailText}" />
           </StackPanel>
           <StackPanel>
-            <c:SizeText Classes="figure" FontSize="72" Bytes="{Binding Found}" />
+            <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><c:SizeText Classes="figure" FontSize="72" Bytes="{Binding Found}" /></Viewbox>
             <TextBlock Classes="soft" Text="found so far" IsVisible="{Binding !HasShare}" />
-            <TextBlock Classes="soft" Text="{Binding ShareText}" IsVisible="{Binding HasShare}" />
+            <TextBlock Classes="soft wrap" Text="{Binding ShareText}" IsVisible="{Binding HasShare}" />
           </StackPanel>
           <c:TickMeter Height="56" Value="{Binding Share}" IsVisible="{Binding HasShare}" />
           <UniformGrid Columns="3">
-            <StackPanel><TextBlock Classes="title" Text="{Binding FilesText}" /><TextBlock Classes="soft" Text="files" /></StackPanel>
-            <StackPanel><TextBlock Classes="title" Text="{Binding FoldersText}" /><TextBlock Classes="soft" Text="folders" /></StackPanel>
-            <StackPanel><TextBlock Classes="title" Text="{Binding IssuesText}" /><TextBlock Classes="soft" Text="not readable" /></StackPanel>
+            <StackPanel><Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock Classes="title" Text="{Binding FilesText}" /></Viewbox><TextBlock Classes="soft" Text="files" /></StackPanel>
+            <StackPanel><Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><TextBlock Classes="title" Text="{Binding FoldersText}" /></Viewbox><TextBlock Classes="soft" Text="folders" /></StackPanel>
+            <StackPanel><TextBlock Classes="title" Text="{Binding IssuesText}" /><TextBlock Classes="soft wrap" Text="not readable" /></StackPanel>
           </UniformGrid>
           <DockPanel>
             <Button DockPanel.Dock="Right" Classes="light" Content="Cancel" Command="{Binding Cancel}" IsEnabled="{Binding !IsCancelling}" Margin="24,0,0,0" />
