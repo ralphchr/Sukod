@@ -29,6 +29,9 @@ public sealed class LicencesTests : IDisposable
         Assert.Equal(Enumerable.Range(1, headings.Count - 1), headings.Skip(1).Select(heading => int.Parse(heading.Split('.')[0])));
         Assert.Contains(headings, heading => heading.EndsWith("Avalonia"));
         Assert.Contains(page.Texts, text => text is { IsPart: true, Text: "WPF" });
+        // lines that the file only wraps are one line, points of a list are not
+        Assert.Contains(page.Texts, text => text.Text.StartsWith("Permission is hereby granted, free of charge") && !text.Text.Contains('\n'));
+        Assert.Contains(page.Texts, text => text.Text.Split('\n') is ["Only in the Windows app", ['-', ..], ['-', ..]]);
 
         static string Words(IEnumerable<string> lines) => string.Join(" ", lines.SelectMany(line => line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
     }
