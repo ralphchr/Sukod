@@ -2,7 +2,9 @@ using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using Sukod.UI;
+using Sukod.UI.Pages;
 
 [assembly: AvaloniaTestApplication(typeof(Sukod.Tests.TestApp))]
 
@@ -27,6 +29,28 @@ public class AppTests
         window.Show();
         Assert.True(window.IsVisible);
         Assert.IsType<MainView>(window.Content);
+        Assert.NotNull(window.Icon);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Pages_fade_in_unless_effects_are_reduced(bool reduced)
+    {
+        using var platform = new SamplePlatform();
+        var shell = new Shell(platform);
+        shell.Settings.ReduceEffects = reduced;
+        using var screen = new Screen(new MainView(shell), 1280, 820);
+        screen.Settle();
+        shell.OpenSettings();
+        screen.Settle();
+        var page = screen.Window.GetVisualDescendants().OfType<SettingsView>().Single();
+        Assert.Equal(reduced, page.Opacity == 1);
+        await Wait.UntilAsync(() =>
+        {
+            screen.Settle();
+            return page.Opacity == 1;
+        });
     }
 
     [AvaloniaTheory]

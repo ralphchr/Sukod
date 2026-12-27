@@ -115,6 +115,11 @@ public sealed class OverviewPage : Page
 
     public bool CanScanAgain => !IsSaved;
 
+    /// <summary>Only Android tells what its apps use. A saved scan can be of another device.</summary>
+    public bool CanShowApps => !IsSaved && Shell.Platform.AppUsageState is not null;
+
+    public void ShowApps() => Shell.Open(new AppsPage(Shell));
+
     public void ShowIssues() => Shell.Open(new IssuesPage(Shell, IssueText,
         "Whatever has an unknown size is missing from all totals. Files where only the date is invalid are counted."
         + (_scan.Result.IsLimited ? " A scan with more access may read more." : ""),

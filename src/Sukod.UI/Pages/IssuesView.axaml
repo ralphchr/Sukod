@@ -9,7 +9,7 @@
     </Style>
   </UserControl.Styles>
   <DockPanel Classes="body">
-    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,24">
+    <DockPanel DockPanel.Dock="Top" Classes="top">
       <Button Classes="round" Margin="0,0,16,0" Command="{Binding Shell.Back}" AutomationProperties.Name="Back" ToolTip.Tip="Back">
         <c:Icon Data="{StaticResource IconBack}" />
       </Button>
