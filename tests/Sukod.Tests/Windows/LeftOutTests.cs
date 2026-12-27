@@ -26,7 +26,7 @@ public class LeftOutTests
                 var pipe = new Pipe();
                 var results = pipe.Writer.AsStream();
                 results.Write(Encoding.Latin1.GetBytes(mounts));
-                return new ShellSession(new Questions(results, answers), pipe.Reader.AsStream(), null, TimeSpan.FromSeconds(1));
+                return new ShellSession(new Questions(results, answers), pipe.Reader.AsStream(), null, ShellListerTests.Next);
             }, null);
         return await Scanner.ScanAsync(
             new ScanRequest(@"X:\", AccessMode.Root, new OnWindows(lister)), null, TestContext.Current.CancellationToken);
@@ -62,7 +62,7 @@ public class LeftOutTests
 
         var issue = Assert.Single(scan.Issues, issue => issue.Reason != IssueReason.LeftOut);
         Assert.Equal(@"X:\data", issue.Path);
-        Assert.Equal("Read error. The process with extra access gave no answer for 1 seconds.", Texts.Reason(issue));
+        Assert.Equal("Read error. The process with extra access gave no answer for 300 seconds.", Texts.Reason(issue));
         Assert.False(scan.IsComplete);
         Assert.Contains(Enumerable.Range(0, scan.Tree.Count), index => scan.Tree.Has(index, EntryFlags.Unreadable));
     }
