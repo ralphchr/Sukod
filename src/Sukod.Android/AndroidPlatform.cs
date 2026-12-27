@@ -24,9 +24,18 @@ public sealed class AndroidPlatform(Context context) : IPlatform
 
     public string DataFolder => context.FilesDir!.Path;
 
-    public ProtectedPaths ProtectedPaths =>
-        new([.. GetLocations(AccessMode.Standard).SelectMany(
-            location => (string[])[location.Path + "/Android/data", location.Path + "/Android/obb"])], []);
+    public ProtectedPaths ProtectedPaths
+    {
+        get
+        {
+            var folders = GetLocations(AccessMode.Standard).Select(location => location.Path + "/Android").ToArray();
+            return new([.. folders.SelectMany(folder => (string[])[folder + "/data", folder + "/obb"])], [])
+            {
+                // what an app keeps in Android/media goes when it is uninstalled
+                ProgramFolders = folders,
+            };
+        }
+    }
 
     public AccessState? AppUsageState =>
         ((AppOpsManager)context.GetSystemService(Context.AppOpsService)!)

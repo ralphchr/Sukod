@@ -83,10 +83,11 @@ public class DeletionRulesTests
     [InlineData(@"X:\Users\bob", @"AppData\x.dll", true)]
     [InlineData(@"\\?\X:\Users\bob\AppData\Roaming", "x.dll", true)]
     [InlineData(@"Y:\", @"Program Files\App\x.dll", false)]
-    [InlineData("/", "Program Files/x", false)]
+    [InlineData("/storage/emulated/0", "Android/media/com.example/photo.jpg", true)]
+    [InlineData("/storage/emulated/0", "DCIM/photo.jpg", false)]
     public void Files_of_programs_are_recognised_but_can_be_deleted(string root, string path, bool expected)
     {
-        var rules = new ProtectedPaths([], []) { ProgramFolders = [@"X:\Program Files", @"X:\Users\*\AppData"] };
+        var rules = new ProtectedPaths([], []) { ProgramFolders = [@"X:\Program Files", @"X:\Users\*\AppData", "/storage/emulated/0/Android"] };
         var (tree, index) = Tree(root, path);
 
         Assert.Equal(expected, Deletion.ProgramChecker(tree, rules)(index));
