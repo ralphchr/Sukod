@@ -9,6 +9,7 @@ namespace Sukod.Droid.Shell;
 /// </summary>
 internal sealed partial class MountTable
 {
+    /// <summary>What is mounted at a path now, without the mounts that others hide.</summary>
     private readonly Dictionary<string, Mount> _mounts = [];
 
     /// <summary>What a block device shows: "dm-36" is on "loop47", and "loop47" is the file "/data/apex/some.apex".</summary>
@@ -23,6 +24,7 @@ internal sealed partial class MountTable
     /// </param>
     public MountTable(string table)
     {
+        var all = new List<Mount>();
         foreach (var line in table.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
             if (Below().Match(line) is { Success: true } below)
@@ -35,9 +37,22 @@ internal sealed partial class MountTable
             var type = Array.IndexOf(fields, "-") + 1;
             if (type < 6 || type + 1 >= fields.Length)
                 throw new IOException("The list of mounts can't be read.");
-            var path = Unescape(fields[4]);
-            // a later mount hides an earlier one at the same place
-            _mounts[path] = new Mount(path, fields[2], Unescape(fields[3]), fields[type], Unescape(fields[type + 1]));
+            all.Add(new Mount(
+                fields[0], fields[1], Unescape(fields[4]), fields[2], Unescape(fields[3]), fields[type], Unescape(fields[type + 1])));
+        }
+
+        // from the outside in: a mount can only be seen when the one that it was put on is the one around it
+        var lowest = all.Find(mount => mount.Path == "/" && !all.Exists(other => other != mount && other.Id == mount.Parent))
+            ?? throw new IOException("The list of mounts can't be read.");
+        foreach (var level in all.GroupBy(mount => mount.Path).OrderBy(level => level.Key.Length))
+        {
+            var top = MountOf(level.Key);
+            var others = level.ToList();
+            while (others.FindLast(mount => top is null ? mount == lowest : mount.Parent == top.Id) is { } next)
+            {
+                others.Remove(next);
+                _mounts[level.Key] = top = next;
+            }
         }
 
         foreach (var mount in _mounts.Values)
@@ -94,6 +109,8 @@ internal sealed partial class MountTable
             "fuse" when mount.Source == "/dev/fuse" && name == "emulated" => "/data/media",
             "fuse" when mount.Source == "/dev/fuse" && _mounts.ContainsKey("/mnt/media_rw/" + name) => "/mnt/media_rw/" + name,
             "sdcardfs" or "esdfs" => mount.Source,
+            // apps that can be used while they are still downloading, with their blocks in this folder
+            "incremental-fs" => mount.Source,
             _ => FileOf(mount.Source),
         };
         if (source is ['/', ..] && MountOf(source) is { } holder && Decide(holder).IsCounted)
@@ -154,5 +171,5 @@ internal sealed partial class MountTable
     [GeneratedRegex("^/sys/block/([^/]+)/(?:loop/backing_file:|slaves/)(.+)")]
     private static partial Regex Below();
 
-    private sealed record Mount(string Path, string Device, string Root, string Type, string Source);
+    private sealed record Mount(string Id, string Parent, string Path, string Device, string Root, string Type, string Source);
 }

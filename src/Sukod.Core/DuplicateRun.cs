@@ -10,6 +10,7 @@ internal sealed class DuplicateRun(
     private readonly Lock _gate = new();
     private readonly List<ScanIssue> _issues = [];
     private readonly List<int> _skipped = [];
+    private readonly Trash _trash = new(tree);
     private DuplicateStage _stage;
     private long _done, _total, _bytesRead;
     private bool _cancelled;
@@ -76,7 +77,7 @@ internal sealed class DuplicateRun(
         {
             // files of one folder come one after another
             if (tree.Parent(file) != folder)
-                (folder, isTrash) = (tree.Parent(file), Trash.Covers(tree, tree.Parent(file)));
+                (folder, isTrash) = (tree.Parent(file), _trash.Covers(tree.Parent(file)));
             return isTrash || Trash.IsLeaving(tree.Name(file));
         }
     }

@@ -50,7 +50,7 @@ public class LargeScanTests(ITestOutputHelper output)
 
     private static void CheckDuplicates(GeneratedFiles files, FileTree tree, DuplicateResult found)
     {
-        Assert.Equal((0, 0, false), (found.Issues.Count, found.CloudOnlySkipped, found.Cancelled));
+        Assert.Equal((0, 0, false), (found.Issues.Count, found.Skipped.Count, found.Cancelled));
         Assert.Equal(files.Duplicates().OrderBy(size => size.Key), found.Groups.Select(group => KeyValuePair.Create(group.Size, group.Files.Count)).OrderBy(size => size.Key));
         Assert.All(found.Groups, group => Assert.All(group.Files, i => Assert.Equal(group.Size, tree.Size(i))));
         var all = found.Groups.SelectMany(group => group.Files).ToArray();

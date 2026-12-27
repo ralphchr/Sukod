@@ -67,6 +67,8 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
                 Kept_names_never_hide_a_change(_folder);
                 Changed_files_are_not_deleted(_folder);
                 A_folder_is_deleted_with_everything_in_it(platform, _folder);
+                foreach (var mode in platform.GetAccessModes().Where(mode => mode.Experimental))
+                    Check(mode.Explanation.Contains("only tested on an emulator"), $"{mode.Name} doesn't say what was tested");
                 results.PutString("platform", Granted_permissions_show_storage_and_apps(platform));
             }
 
@@ -359,6 +361,9 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
         var internalStorage = platform.GetLocations(AccessMode.Standard).Single(l => l.Kind == LocationKind.InternalStorage);
         Check(internalStorage.Path == "/storage/emulated/0" && internalStorage.Usage!.Used > 0, "internal storage is wrong");
         Check(platform.ProtectedPaths.Folders.Contains("/storage/emulated/0/Android/data"), "private folders are not protected");
+        Check(
+            platform.ProtectedPaths.ProgramFolders.SequenceEqual(platform.GetLocations(AccessMode.Standard).Select(location => location.Path + "/Android")),
+            "folders of apps are not known");
         Check(platform.GetUsage("/storage/emulated/0/Android") is null, "a folder has the usage of a volume");
 
         var (apps, missing) = platform.GetAppUsageAsync(default).GetAwaiter().GetResult();

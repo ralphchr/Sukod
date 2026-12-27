@@ -97,14 +97,15 @@ public static class Deletion
         var nested = items.Where(index => SelectedAround(tree, tree.Parent(index), items) >= 0).ToArray();
         items.ExceptWith(nested);
 
+        var trash = new Trash(tree);
         foreach (var group in duplicates ?? [])
         {
-            var losing = group.Files.Where(file => !tree.Has(file, EntryFlags.Removed | EntryFlags.ViewOnly) && !Trash.Contains(tree, file))
+            var losing = group.Files.Where(file => !tree.Has(file, EntryFlags.Removed | EntryFlags.ViewOnly) && !trash.Contains(file))
                 .Select(file => SelectedAround(tree, file, items)).ToArray();
             if (losing.Length == 0 || losing.Contains(-1))
                 continue;
-            // rather keep one file than a whole folder
-            var kept = losing.MinBy(item => tree.IsFolder(item));
+            // rather keep one file than a whole folder, and rather the user's own
+            var kept = losing.MinBy(item => (tree.IsFolder(item), rules.CanVanish(item)));
             items.Remove(kept);
             blocked.Add(new BlockedItem(kept, DeletionBlock.LastCopy));
         }

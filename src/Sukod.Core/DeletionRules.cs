@@ -35,8 +35,11 @@ internal sealed class DeletionRules
             .. rules.Files.SelectMany(BothPaths).Select(path => (path, IsMemoryFile(path) ? DeletionBlock.MemoryFile : DeletionBlock.BootFile)),
             .. rules.Folders.SelectMany(BothPaths).Select(path => (path, DeletionBlock.SystemFolder)),
         ];
-        _programs = [.. rules.ProgramFolders.SelectMany(path => path.Contains('*') ? [Canonical(path)] : BothPaths(path))];
+        _programs = [.. rules.ProgramFolders.SelectMany(ProgramPaths)];
     }
+
+    /// <summary>Where the scan really started, or null when that is unknown or on a network drive.</summary>
+    public string? RealRoot => _isNetwork ? null : _realRoot;
 
     public DeletionBlock Check(int index)
     {
@@ -76,6 +79,12 @@ internal sealed class DeletionRules
             .Select(root => Canonical(PathFrom(root, folder))).Any(path => _programs.Any(program => IsInside(path, program)));
     }
 
+    /// <summary>
+    /// True for what the system or a program keeps for itself. It can remove that at any time, so another copy is
+    /// always the better one to keep.
+    /// </summary>
+    public bool CanVanish(int index) => IsInProgramFolder(index) || Check(index) != DeletionBlock.None;
+
     /// <summary>False when this folder, or one on the way to it, was replaced by a link since the scan.</summary>
     public bool IsInPlace(int folder)
     {
@@ -105,6 +114,13 @@ internal sealed class DeletionRules
         }
 
         return IsMemoryFile(path) ? DeletionBlock.MemoryFile : DeletionBlock.None;
+    }
+
+    private IEnumerable<string> ProgramPaths(string path)
+    {
+        var star = path.IndexOf('*');
+        // only what comes before a * is a real folder
+        return star < 0 ? BothPaths(path) : BothPaths(path[..star]).Select(start => $"{start}*{Canonical(path[(star + 1)..])}");
     }
 
     /// <param name="folder">Can have a * in the place of one name.</param>

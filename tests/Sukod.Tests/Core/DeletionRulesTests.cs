@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
-using System.Text;
 using Sukod.Core;
 
 namespace Sukod.Tests;
@@ -74,25 +72,43 @@ public class DeletionRulesTests
         Assert.Equal(expected, Check(root, path, new(["/system", "/storage/emulated/0/Android"], []), EntryFlags.Folder));
 
     [Theory]
-    [InlineData(@"C:\", @"program files\App\x.dll", true)]
-    [InlineData(@"C:\", @"Program Files 2\App\x.dll", false)]
-    [InlineData(@"C:\", @"Users\bob\APPDATA\Local\App\x.dll", true)]
-    [InlineData(@"C:\", @"Users\bob\AppData\x.dll", true)]
-    [InlineData(@"C:\", @"Users\bob\AppData2\x.dll", false)]
-    [InlineData(@"C:\", @"Users\bob\Documents\AppData\x.dll", false)]
-    [InlineData(@"C:\", @"Users\AppData\x.dll", false)]
-    [InlineData(@"C:\", @"Users\x.dll", false)]
-    [InlineData(@"C:\Users\bob", @"AppData\x.dll", true)]
-    [InlineData(@"\\?\C:\Users\bob\AppData\Roaming", "x.dll", true)]
-    [InlineData(@"D:\", @"Program Files\App\x.dll", false)]
-    [InlineData("/", "Program Files/x", false)]
+    [InlineData(@"X:\", @"program files\App\x.dll", true)]
+    [InlineData(@"X:\", @"Program Files 2\App\x.dll", false)]
+    [InlineData(@"X:\", @"Users\bob\APPDATA\Local\App\x.dll", true)]
+    [InlineData(@"X:\", @"Users\bob\AppData\x.dll", true)]
+    [InlineData(@"X:\", @"Users\bob\AppData2\x.dll", false)]
+    [InlineData(@"X:\", @"Users\bob\Documents\AppData\x.dll", false)]
+    [InlineData(@"X:\", @"Users\AppData\x.dll", false)]
+    [InlineData(@"X:\", @"Users\x.dll", false)]
+    [InlineData(@"X:\Users\bob", @"AppData\x.dll", true)]
+    [InlineData(@"\\?\X:\Users\bob\AppData\Roaming", "x.dll", true)]
+    [InlineData(@"Y:\", @"Program Files\App\x.dll", false)]
+    [InlineData("/storage/emulated/0", "Android/media/com.example/photo.jpg", true)]
+    [InlineData("/storage/emulated/0", "DCIM/photo.jpg", false)]
     public void Files_of_programs_are_recognised_but_can_be_deleted(string root, string path, bool expected)
     {
-        var rules = new ProtectedPaths([], []) { ProgramFolders = [@"C:\Program Files", @"C:\Users\*\AppData"] };
+        var rules = new ProtectedPaths([], []) { ProgramFolders = [@"X:\Program Files", @"X:\Users\*\AppData", "/storage/emulated/0/Android"] };
         var (tree, index) = Tree(root, path);
 
         Assert.Equal(expected, Deletion.ProgramChecker(tree, rules)(index));
         Assert.Equal(DeletionBlock.None, Deletion.Check(tree, index, rules));
+    }
+
+    [Fact]
+    public void Files_of_programs_are_recognised_when_the_user_folders_are_moved()
+    {
+        using var folder = new TestFolder();
+        folder.File(@"other drive\People\bob\AppData\x.dll", 1);
+        folder.Junction("People", Path.Join(folder.Path, @"other drive\People"));
+        var rules = new ProtectedPaths([], []) { ProgramFolders = [Path.Join(folder.Path, @"People\*\AppData")] };
+
+        foreach (var root in new[] { Path.Join(folder.Path, @"other drive\People"), Path.Join(folder.Path, "People") })
+        {
+            var (tree, index) = Tree(root, @"bob\AppData\x.dll");
+            Assert.True(Deletion.ProgramChecker(tree, rules)(index));
+            (tree, index) = Tree(root, @"bob\Documents\x.dll");
+            Assert.False(Deletion.ProgramChecker(tree, rules)(index));
+        }
     }
 
     [Fact]
@@ -162,13 +178,8 @@ public class DeletionRulesTests
         using var folder = new TestFolder();
         var real = folder.Folder("a rather long name");
         folder.Folder(@"a rather long name\protected");
-        var name = new StringBuilder(1000);
-        Assert.NotEqual(0u, GetShortPathNameW(real, name, (uint)name.Capacity));
-        if (!name.ToString().Contains('~') || Path.GetFileName(name.ToString()) == Path.GetFileName(real))
-            Assert.Skip("This drive has no short names.");
-
         var rules = new ProtectedPaths([Path.Join(real, "protected")], []);
-        Assert.Equal(DeletionBlock.SystemFolder, Check(name.ToString(), "protected", rules, EntryFlags.Folder));
+        Assert.Equal(DeletionBlock.SystemFolder, Check(TestFolder.ShortPath(real), "protected", rules, EntryFlags.Folder));
     }
 
     [Fact]
@@ -257,7 +268,4 @@ public class DeletionRulesTests
         process.WaitForExit();
         Assert.Equal(0, process.ExitCode);
     }
-
-    [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern uint GetShortPathNameW(string path, StringBuilder name, uint size);
 }

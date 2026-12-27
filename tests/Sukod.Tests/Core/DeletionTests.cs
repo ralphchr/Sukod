@@ -561,6 +561,43 @@ public class DeletionTests
     }
 
     [Theory]
+    [InlineData("system")]
+    [InlineData("program")]
+    public async Task What_can_vanish_by_itself_only_counts_when_nothing_else_was_left(string other)
+    {
+        _disk.ProtectedPaths = new([$@"{FakeDisk.Root}\system"], []) { ProgramFolders = [$@"{FakeDisk.Root}\program"] };
+        _disk.File("1", "same", id: 1);
+        _disk.File("2", "same", id: 2);
+        _disk.File($@"{other}\3", "same", id: 3);
+        var tree = await _disk.Scan();
+        DuplicateGroup[] groups = [Group(tree, $@"{other}\3", "1", "2")];
+        _disk.File("2", "changed", id: 2);
+
+        var report = await Execute(tree, Plan(tree, "1"), duplicates: groups);
+        Assert.Equal(@"No identical copy of X:\data\1 would be left outside program and system folders.", Assert.Single(report.Failed).Detail);
+        Assert.Empty(_disk.Log);
+
+        // the user's own choice
+        tree.Remove(Find(tree, "2"));
+        Assert.Empty((await Execute(tree, Plan(tree, "1"), duplicates: groups)).Failed);
+        Assert.Equal(["recycle 1"], _disk.Log);
+    }
+
+    [Fact]
+    public async Task The_last_copy_that_stays_is_rather_not_one_of_a_program()
+    {
+        _disk.ProtectedPaths = new([], []) { ProgramFolders = [$@"{FakeDisk.Root}\program"] };
+        _disk.File(@"program\1", "same");
+        _disk.File("2", "same");
+        var tree = await _disk.Scan();
+        var all = new[] { Find(tree, @"program\1"), Find(tree, "2") };
+
+        var plan = Deletion.Plan(tree, all, _disk, [new DuplicateGroup(4, all)]);
+
+        Assert.Equal([new BlockedItem(all[1], DeletionBlock.LastCopy)], plan.Blocked);
+    }
+
+    [Theory]
     [InlineData("content")]
     [InlineData("date")]
     [InlineData("gone")]
