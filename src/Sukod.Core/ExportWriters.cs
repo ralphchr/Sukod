@@ -18,10 +18,10 @@ internal static class ExportWriters
 
         var tree = scan.Tree;
         var incomplete = tree.FindIncomplete();
-        var leftOut = scan.Issues.Count(issue => issue.Reason == IssueReason.LeftOut);
+        var leftOut = scan.Issues.Count - scan.UnreadableCount;
         Row(
             tree.RootPath, "Scan", Number(tree.Size(FileTree.Root)), OnDisk(FileTree.Root), Date(scan.StartedAt.UtcDateTime), "",
-            $"Access: {scan.Mode}. Limited: {YesNo(scan.IsLimited)}. Stopped early: {YesNo(scan.Cancelled)}. Unreadable items: {Number(scan.Issues.Count - leftOut)}."
+            $"Access: {scan.Mode}. Limited: {YesNo(scan.IsLimited)}. Stopped early: {YesNo(scan.Cancelled)}. Unreadable items: {Number(scan.UnreadableCount)}."
             + (leftOut > 0 ? $" Left out on purpose: {Number(leftOut)}." : "")
             + (incomplete[FileTree.Root] ? $" {Incomplete}." : ""));
         foreach (var (index, path) in Entries(tree, cancel))

@@ -48,11 +48,16 @@ public sealed class ScanResult
     /// <summary>Shown as "Limited": without extra access some folders are always out of reach.</summary>
     public bool IsLimited => Mode == AccessMode.Standard;
 
-    public bool IsComplete => !Cancelled && Issues.All(issue => issue.Reason == IssueReason.LeftOut);
+    /// <summary>How many places couldn't be read. Nothing is missing because of one that was left out on purpose.</summary>
+    public int UnreadableCount => CountUnreadable(Issues);
+
+    public bool IsComplete => !Cancelled && UnreadableCount == 0;
 
     /// <summary>Used space of the volume that the scan didn't find, or null when that can't be told.</summary>
     public long? Unaccounted =>
         Usage is null || Cancelled || !HasSizeOnDisk ? null : Usage.Used - FoundOnDisk;
+
+    internal static int CountUnreadable(IEnumerable<ScanIssue> issues) => issues.Count(issue => issue.Reason != IssueReason.LeftOut);
 }
 
 public static class Scanner
