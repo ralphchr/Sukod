@@ -22,6 +22,10 @@
     <ItemGroup>
       <Library Include="@(NativeCopyLocalItems)" Condition="'%(Extension)' == '.dll'" />
       <EmbeddedResource Include="$(IntermediateOutputPath)libraries.zip" LogicalName="libraries.zip" WithCulture="false" />
+      <!-- otherwise the list of files that .NET reads names them, and .NET looks for every library next to the exe first -->
+      <NativeCopyLocalItems>
+        <CopyToPublishDirectory>false</CopyToPublishDirectory>
+      </NativeCopyLocalItems>
     </ItemGroup>
     <Copy SourceFiles="@(Library)" DestinationFolder="$(IntermediateOutputPath)libraries" />
     <ZipDirectory SourceDirectory="$(IntermediateOutputPath)libraries" DestinationFile="$(IntermediateOutputPath)libraries.zip" Overwrite="true" />
