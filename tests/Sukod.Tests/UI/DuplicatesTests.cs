@@ -237,6 +237,44 @@ public sealed class DuplicatesTests : IDisposable
         Assert.Equal(0, page.MarkedCount);
     }
 
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Marks_are_free_again_after_a_stop_or_an_error(bool stop)
+    {
+        Copies("photo", 3, 1000);
+        var page = await SearchAsync();
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        page.KeepNewest();
+        screen.Capture();
+        var keep = screen.Window.GetVisualDescendants().OfType<Button>().Single(button => button.Content is "Keep newest");
+        using var gate = new ManualResetEventSlim();
+        _whileChecking = () =>
+        {
+            gate.Wait(TimeSpan.FromSeconds(30));
+            throw new InvalidOperationException("No.");
+        };
+
+        var deleting = page.DeleteAsync();
+        screen.Settle();
+        Assert.False(keep.IsEffectivelyEnabled);
+        if (stop)
+            _shell.Work!.Stop();
+        else
+            gate.Set();
+        await deleting;
+        gate.Set();
+
+        screen.Settle();
+        Assert.Equal((stop, true), (_shell.Notice is null, keep.IsEffectivelyEnabled));
+        Assert.Equal(2, page.MarkedCount);
+        Files(page)[1].Mark = false;
+        Assert.Equal(1, page.MarkedCount);
+        page.KeepNewest();
+        Assert.Equal(2, page.MarkedCount);
+        Assert.Empty(_disk.Log);
+    }
+
     [AvaloniaFact]
     public async Task Files_that_were_not_compared_are_counted_and_listed_with_the_reason()
     {

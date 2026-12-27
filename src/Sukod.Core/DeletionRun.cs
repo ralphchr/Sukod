@@ -8,6 +8,7 @@ internal sealed class DeletionRun(
     private const EntryFlags Kind = EntryFlags.Folder | EntryFlags.Link;
 
     private readonly DeletionRules _rules = new(tree, platform.ProtectedPaths);
+    private readonly Trash _trash = new(tree);
     private readonly HashSet<int> _items = [.. plan.Items];
     private readonly HashSet<int> _permanentItems = [.. plan.PermanentItems];
     private readonly Dictionary<int, DuplicateGroup> _groups = (duplicates ?? [])
@@ -379,7 +380,7 @@ internal sealed class DeletionRun(
     }
 
     private bool IsKept(int file) =>
-        !tree.Has(file, EntryFlags.Removed | EntryFlags.ViewOnly) && Deletion.SelectedAround(tree, file, _items) < 0 && !Trash.Contains(tree, file);
+        !tree.Has(file, EntryFlags.Removed | EntryFlags.ViewOnly) && Deletion.SelectedAround(tree, file, _items) < 0 && !_trash.Contains(file);
 
     private ContentHash Hash(int file) =>
         ContentHash.Of(reader, tree.FullPath(file), tree.Size(file), endsOnly: false, new byte[1 << 20], null, cancel);

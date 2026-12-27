@@ -97,9 +97,10 @@ public static class Deletion
         var nested = items.Where(index => SelectedAround(tree, tree.Parent(index), items) >= 0).ToArray();
         items.ExceptWith(nested);
 
+        var trash = new Trash(tree);
         foreach (var group in duplicates ?? [])
         {
-            var losing = group.Files.Where(file => !tree.Has(file, EntryFlags.Removed | EntryFlags.ViewOnly) && !Trash.Contains(tree, file))
+            var losing = group.Files.Where(file => !tree.Has(file, EntryFlags.Removed | EntryFlags.ViewOnly) && !trash.Contains(file))
                 .Select(file => SelectedAround(tree, file, items)).ToArray();
             if (losing.Length == 0 || losing.Contains(-1))
                 continue;

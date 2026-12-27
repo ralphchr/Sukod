@@ -35,8 +35,11 @@ internal sealed class DeletionRules
             .. rules.Files.SelectMany(BothPaths).Select(path => (path, IsMemoryFile(path) ? DeletionBlock.MemoryFile : DeletionBlock.BootFile)),
             .. rules.Folders.SelectMany(BothPaths).Select(path => (path, DeletionBlock.SystemFolder)),
         ];
-        _programs = [.. rules.ProgramFolders.SelectMany(path => path.Contains('*') ? [Canonical(path)] : BothPaths(path))];
+        _programs = [.. rules.ProgramFolders.SelectMany(ProgramPaths)];
     }
+
+    /// <summary>Where the scan really started, or null when that is unknown or on a network drive.</summary>
+    public string? RealRoot => _isNetwork ? null : _realRoot;
 
     public DeletionBlock Check(int index)
     {
@@ -105,6 +108,13 @@ internal sealed class DeletionRules
         }
 
         return IsMemoryFile(path) ? DeletionBlock.MemoryFile : DeletionBlock.None;
+    }
+
+    private IEnumerable<string> ProgramPaths(string path)
+    {
+        var star = path.IndexOf('*');
+        // only what comes before a * is a real folder
+        return star < 0 ? BothPaths(path) : BothPaths(path[..star]).Select(start => $"{start}*{Canonical(path[(star + 1)..])}");
     }
 
     /// <param name="folder">Can have a * in the place of one name.</param>

@@ -145,6 +145,23 @@ public class DuplicateFinderTests
         Assert.Equal((skipped, 1 - skipped / 2), (result.Skipped.Count, result.Groups.Count));
     }
 
+    [Theory]
+    [InlineData(@"$Recycle.Bin\S-1-5-21", true)]
+    [InlineData("Not a bin", false)]
+    public async Task A_link_into_the_trash_leads_to_trash(string name, bool isTrash)
+    {
+        using var folder = new TestFolder();
+        folder.File($@"{name}\one.jpg", 10);
+        folder.File($@"{name}\two.jpg", 10);
+        var link = folder.Junction("link", folder.Folder(name));
+        var reader = new PortableLister();
+        var tree = (await Scanner.ScanAsync(new ScanRequest(link, AccessMode.Standard, reader), null, TestContext.Current.CancellationToken)).Tree;
+
+        var result = await Find(tree, reader);
+
+        Assert.Equal(isTrash ? (0, 2) : (1, 0), (result.Groups.Count, result.Skipped.Count));
+    }
+
     /// <summary>A tree with these files, each 10 bytes and just as old. The first one can come before or after the others.</summary>
     private static FileTree Paths(string root, bool firstFirst, params string[] files)
     {
