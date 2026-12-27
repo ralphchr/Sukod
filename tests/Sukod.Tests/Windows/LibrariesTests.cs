@@ -91,7 +91,7 @@ public class LibrariesTests
         {
             var security = new DirectoryInfo(item).GetAccessControl();
             Assert.Equal(
-                "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)",
+                "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)",
                 security.GetSecurityDescriptorSddlForm(AccessControlSections.Owner | AccessControlSections.Access));
         }
 
