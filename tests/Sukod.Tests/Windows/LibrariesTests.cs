@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using Sukod.Core;
 using Sukod.Windows;
 
 namespace Sukod.Tests.Windows;
@@ -65,7 +66,62 @@ public class LibrariesTests
         Assert.Throws<IOException>(() => File.WriteAllBytes(files[0].Name, First));
         Assert.Throws<IOException>(() => File.Delete(files[0].Name));
         Assert.Throws<IOException>(() => Directory.Move(Path.Join(root.Path, "Sukod"), Path.Join(root.Path, "away")));
+
+        // Sukod is started again while the first one still has them open
+        Unpack(root.Path, false);
         files.ForEach(file => file.Dispose());
+    }
+
+    [Fact]
+    public async Task A_file_that_is_held_for_a_moment_is_replaced_afterwards()
+    {
+        using var root = new TestFolder();
+        var path = Path.Join(Unpack(root.Path, false), "second.dll");
+        File.WriteAllBytes(path, First);
+        var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+
+        var error = Assert.Throws<IOException>(() => Unpack(root.Path, false));
+        Assert.StartsWith($"{path} can't be replaced. ", error.Message);
+
+        var unpack = Task.Run(() => Unpack(root.Path, false), TestContext.Current.CancellationToken);
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        Assert.False(unpack.IsCompleted);
+        held.Dispose();
+        await unpack;
+    }
+
+    [Fact]
+    public void Starts_at_the_same_moment_all_get_the_files()
+    {
+        using var root = new TestFolder();
+        Parallel.For(0, 8, _ =>
+        {
+            using var packed = Packed();
+            Libraries.Unpack(packed, root.Path, "1.2.3", false).ForEach(file => file.Dispose());
+        });
+        Unpack(root.Path, false);
+    }
+
+    [Theory]
+    [InlineData(39)]
+    [InlineData(112)]
+    public void A_full_drive_is_named_with_the_space_that_is_needed(int error)
+    {
+        using var root = new TestFolder();
+        var folder = Directory.CreateDirectory(Path.Join(root.Path, "Sukod", "1.2.3")).FullName;
+        using var packed = new FullDrive(folder, error);
+
+        var message = Assert.Throws<IOException>(() => Libraries.Unpack(packed, root.Path, "1.2.3", false)).Message;
+        Assert.Equal($"The drive is full. It needs about {ByteSize.Format(First.Length + Second.Length)} for {folder}.", message);
+        Assert.Empty(Directory.GetFileSystemEntries(folder));
+    }
+
+    /// <summary>Fails like Windows does on a full drive, as soon as a file is made in the folder.</summary>
+    private sealed class FullDrive(string folder, int error) : MemoryStream(Packed().ToArray())
+    {
+        public override int Read(byte[] buffer, int offset, int count) =>
+            Directory.GetFileSystemEntries(folder).Length == 0 ? base.Read(buffer, offset, count)
+                : throw new IOException("", unchecked((int)0x80070000) | error);
     }
 
     [Fact]
@@ -78,6 +134,20 @@ public class LibrariesTests
         Assert.True(Libraries.IsProtected(new FileInfo(Path.Join(Environment.SystemDirectory, "kernel32.dll"))));
         Assert.False(Libraries.IsProtected(new DirectoryInfo(folder.Path)));
         Assert.False(Libraries.IsProtected(new FileInfo(folder["file"])));
+    }
+
+    [Fact]
+    public void Administrators_are_never_told_to_delete_the_folder_of_all_programs()
+    {
+        using var root = new TestFolder();
+        using var packed = Packed();
+
+        var error = Assert.Throws<IOException>(() => Libraries.Unpack(packed, root.Path, "1.2.3", true));
+        Assert.Equal(
+            $"The rights of {root.Path} were changed so that other programs can write to it. "
+            + "Sukod can't run with administrator rights here, but it can without them.",
+            error.Message);
+        Assert.Empty(Directory.GetFileSystemEntries(root.Path));
     }
 
     /// <summary>With administrator rights, which the tests have on GitHub.</summary>
@@ -143,7 +213,10 @@ public class LibrariesTests
     private static void Refuses(ProgramFolder root, string folder)
     {
         using var packed = Packed();
-        Assert.Contains(folder, Assert.Throws<IOException>(() => Libraries.Unpack(packed, root.Path, "1.2.3", true)).Message);
+        Assert.Equal(
+            $"With administrator rights it needs a folder that other programs can't change, and {folder} isn't one. "
+            + "Rename or delete that folder and start Sukod again.",
+            Assert.Throws<IOException>(() => Libraries.Unpack(packed, root.Path, "1.2.3", true)).Message);
     }
 
     private static FileSystemAccessRule EveryoneMay(FileSystemRights rights) =>

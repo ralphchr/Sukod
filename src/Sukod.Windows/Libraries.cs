@@ -4,8 +4,11 @@ using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using Avalonia;
+using Avalonia.Harfbuzz;
+using Sukod.Core;
 
-// our own calls into Windows never take a library that lies next to the exe
+// our own calls into Windows never take a library that lies next to the exe. .NET itself still looks there first for a
+// few of Windows' libraries, like kernel32.dll, and some of them are needed before the first line of this program runs.
 [assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 
 namespace Sukod.Windows;
@@ -46,7 +49,8 @@ internal static class Libraries
         }
 
         // without this, .NET would first look for each of them next to the exe
-        foreach (var type in (Type[])[typeof(SkiaSharp.SKObject), typeof(HarfBuzzSharp.Blob), typeof(Win32PlatformOptions)])
+        foreach (var type in (Type[])[
+            typeof(SkiaSharp.SKObject), typeof(HarfBuzzSharp.Blob), typeof(HarfBuzzTextShaper), typeof(Win32PlatformOptions)])
             NativeLibrary.SetDllImportResolver(type.Assembly, Find);
 
         nint Find(string name, Assembly assembly, DllImportSearchPath? _) =>
@@ -76,9 +80,11 @@ internal static class Libraries
             // does nothing when the folder is already there
             folder.Create(security);
             if (!IsProtected(folder))
-                throw new IOException(
-                    $"With administrator rights it needs a folder that other programs can't change, and {folder.FullName} isn't one. "
-                    + "Rename or delete that folder and start Sukod again.");
+                throw new IOException(name.Length == 0
+                    ? $"The rights of {folder.FullName} were changed so that other programs can write to it. "
+                        + "Sukod can't run with administrator rights here, but it can without them."
+                    : $"With administrator rights it needs a folder that other programs can't change, and {folder.FullName} isn't one. "
+                        + "Rename or delete that folder and start Sukod again.");
         }
 
         var files = new List<FileStream>();
@@ -88,7 +94,7 @@ internal static class Libraries
             foreach (var library in libraries.Entries)
             {
                 var path = Path.Join(folder.FullName, library.Name);
-                files.Add(OpenSame(library, path, isPrivileged) ?? Replace(library, path, isPrivileged));
+                files.Add(Open(library, path, isPrivileged));
             }
 
             return files;
@@ -100,24 +106,50 @@ internal static class Libraries
         }
     }
 
-    private static FileStream Replace(ZipArchiveEntry library, string path, bool isPrivileged)
+    /// <summary>The right file, written first when it is missing or different.</summary>
+    private static FileStream Open(ZipArchiveEntry library, string path, bool isPrivileged)
     {
         var unfinished = $"{path}.{Guid.NewGuid():N}";
         try
         {
-            library.ExtractToFile(unfinished);
-            File.Move(unfinished, path, true);
-        }
-        catch (Exception e) when ((e is IOException or UnauthorizedAccessException) && File.Exists(path))
-        {
-            // another start can have done the same just now, and then it is already in use
+            for (var end = Environment.TickCount64 + 1000; ; Thread.Sleep(50))
+            {
+                try
+                {
+                    return OpenSame(library, path, isPrivileged) ?? Replace();
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // ERROR_HANDLE_DISK_FULL and ERROR_DISK_FULL
+                    if ((e.HResult & 0xFFFF) is 39 or 112)
+                        throw new IOException(
+                            $"The drive is full. It needs about {ByteSize.Format(library.Archive.Entries.Sum(entry => entry.Length))} "
+                            + $"for {Path.GetDirectoryName(path)}.", e);
+                    // a virus scanner, or another start at the same moment, can hold a new file for a short time
+                    if (Environment.TickCount64 > end)
+                        throw new IOException($"{path} can't be replaced. {e.Message}", e);
+                }
+            }
         }
         finally
         {
-            File.Delete(unfinished);
+            try
+            {
+                File.Delete(unfinished);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // still held, and it does no harm there
+            }
         }
 
-        return OpenSame(library, path, isPrivileged) ?? throw new IOException($"{path} was changed and can't be replaced.");
+        FileStream Replace()
+        {
+            if (!File.Exists(unfinished))
+                library.ExtractToFile(unfinished);
+            File.Move(unfinished, path, true);
+            return OpenSame(library, path, isPrivileged) ?? throw new IOException("Another program changed it.");
+        }
     }
 
     /// <summary>The file when it has the right content, open in a way that keeps others from changing it.</summary>
