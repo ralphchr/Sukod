@@ -6,6 +6,7 @@ using Android.OS;
 using Android.Runtime;
 using Sukod.Core;
 using Sukod.Droid.Shell;
+using Process = System.Diagnostics.Process;
 
 namespace Sukod.Droid;
 
@@ -15,12 +16,16 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
 {
     private string _folder = "";
     private bool _refused;
+    private string? _mode;
 
     public override void OnCreate(Bundle? arguments)
     {
         base.OnCreate(arguments);
         _folder = arguments?.GetString("folder") ?? "";
         _refused = arguments?.GetString("permissions") == "refused";
+        _mode = arguments?.GetString("mode");
+        if (arguments?.GetString("su") is { } su)
+            RootAccess.Su = su.Split(' ');
         Start();
     }
 
@@ -31,7 +36,23 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
         try
         {
             var platform = new AndroidPlatform(Application.Context);
-            if (_refused)
+            if (_mode is "shizuku")
+            {
+                results.PutString("shizuku", Shizuku_shows_private_folders(platform));
+            }
+            else if (_mode is "shizuku-stops")
+            {
+                results.PutString("stopped", A_scan_survives_the_end_of_Shizuku(platform));
+            }
+            else if (_mode is "shizuku-missing")
+            {
+                results.PutString("missing", A_scan_works_without_Shizuku(platform, _folder));
+            }
+            else if (_mode is "root")
+            {
+                results.PutString("root", Root_shows_the_whole_device_once(platform));
+            }
+            else if (_refused)
             {
                 Refused_permissions_are_explained(platform, _folder);
             }
@@ -42,9 +63,12 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
                 Odd_names_and_unreadable_entries_are_kept();
                 Very_old_dates_are_still_known();
                 Reading_one_entry_gives_the_same_as_the_list(_folder);
+                A_plain_shell_lists_the_same_as_the_app(_folder);
                 Kept_names_never_hide_a_change(_folder);
                 Changed_files_are_not_deleted(_folder);
                 A_folder_is_deleted_with_everything_in_it(platform, _folder);
+                foreach (var mode in platform.GetAccessModes().Where(mode => mode.Experimental))
+                    Check(mode.Explanation.Contains("only tested on an emulator"), $"{mode.Name} doesn't say what was tested");
                 results.PutString("platform", Granted_permissions_show_storage_and_apps(platform));
             }
 
@@ -136,6 +160,181 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
         }
 
         File.Delete(folder + "/old");
+    }
+
+    /// <summary>The listing program without any extra rights, so that both ways of listing can be compared.</summary>
+    private static ShellSession OpenShell()
+    {
+        var process = Process.Start(new ProcessStartInfo("/system/bin/sh", ["-c", IO.Github.Ralphchr.Sukod.ListerService.Program])
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+        })!;
+        return new ShellSession(process.StandardInput.BaseStream, process.StandardOutput.BaseStream, process);
+    }
+
+    private static void A_plain_shell_lists_the_same_as_the_app(string root)
+    {
+        var lister = new ShellLister(OpenShell, null);
+        var odd = Application.Context.FilesDir!.Path + "/odd";
+        if (Directory.Exists(odd))
+            Directory.Delete(odd, true);
+        string[] names =
+            ["line\nbreak", "ends with a break\n", "it's \"quoted\"", "-rf", "$(id) `id`", @"\0 \", " spaces ", "*", "{}", "日本語"];
+        foreach (var name in names)
+        {
+            Directory.CreateDirectory($"{odd}/{name}");
+            File.WriteAllText($"{odd}/{name}/{name}", name);
+        }
+
+        File.CreateSymbolicLink(odd + "/link", odd);
+        foreach (var folder in names.Select(name => $"{odd}/{name}").Append(odd).Concat([root, root + "/plain", root + "/empty", "/system/lib64"]))
+        {
+            var entries = new List<NewEntry>();
+            var issues = new List<ScanIssue>();
+            lister.List(folder, entries, issues, default);
+            // the app still lists an entry it knows nothing about; the shell names it in an issue about the folder
+            var own = List(folder).ToLookup(entry => entry.Flags.HasFlag(EntryFlags.Unreadable));
+            Check(
+                own[true].Any() ? issues.Single().Path == folder : issues.Count == 0, $"{issues.FirstOrDefault()}");
+            Check(own[true].All(entry => issues[0].Detail.Contains(entry.Name)), "an entry got lost");
+            Check(
+                entries.OrderBy(entry => entry.Name, StringComparer.Ordinal).SequenceEqual(
+                    own[false].Select(entry => entry with { Flags = entry.Flags | EntryFlags.ViewOnly })
+                        .OrderBy(entry => entry.Name, StringComparer.Ordinal)),
+                $"the shell lists {folder} differently");
+        }
+
+        Check(Fails<DirectoryNotFoundException>(() => lister.List(odd + "/missing", [], [], default)), "a missing folder looks empty");
+        Check(Fails<IOException>(() => lister.List(odd + "/-rf/-rf", [], [], default)), "a file looks like an empty folder");
+        Check(Fails<UnauthorizedAccessException>(() => lister.List("/data/system", [], [], default)), "a closed folder looks empty");
+        Directory.Delete(odd, true);
+    }
+
+    private const string Private = "/storage/emulated/0/Android/data";
+
+    private static ScanResult Scan(AndroidPlatform platform, AccessMode mode, string root, CancellationToken cancel = default) =>
+        Scanner.ScanAsync(new ScanRequest(root, mode, platform.CreateLister(mode), platform.GetUsage(root)), null, cancel).Result;
+
+    private static string Totals(ScanResult scan) =>
+        $"files={scan.Tree.FileCount(0)} folders={scan.Tree.FolderCount(0)} size={scan.Tree.Size(0)} "
+        + $"allocated={scan.FoundOnDisk} issues={scan.Issues.Count} complete={scan.IsComplete} ms={scan.Duration.TotalMilliseconds:0}";
+
+    /// <summary>Needs a running Shizuku, and folders in Android/data/SukodDeviceTest that this app didn't create.</summary>
+    private static string Shizuku_shows_private_folders(AndroidPlatform platform)
+    {
+        var answer = platform.RequestAccessAsync(AccessMode.Shizuku, null).Result;
+        Check(answer == AccessRequestResult.Granted, $"Shizuku answered {answer}, state {platform.GetAccessModes()[1]}");
+        var folder = Private + "/SukodDeviceTest";
+        var alone = new List<ScanIssue>();
+        Check(!List(Private, alone).Exists(entry => entry.Name == "SukodDeviceTest") && alone.Count == 1, "the app sees it alone");
+
+        var scan = Scan(platform, AccessMode.Shizuku, "/storage/emulated/0");
+        var tree = scan.Tree;
+        var paths = Enumerable.Range(1, tree.Count - 1).ToLookup(index => tree.FullPath(index).StartsWith(folder + "/"));
+        Check(paths[true].Any() && paths[true].All(index => tree.Has(index, EntryFlags.ViewOnly)), "private files are not view only");
+        Check(
+            paths[false].Where(index => !tree.FullPath(index).StartsWith("/storage/emulated/0/Android/"))
+                .All(index => !tree.Has(index, EntryFlags.ViewOnly)), "own files are view only");
+        Check(scan.IsComplete, $"{scan.Issues.FirstOrDefault()}");
+        var file = paths[true].First(index => !tree.IsFolder(index));
+        Check(Deletion.Check(tree, file, platform.ProtectedPaths) != DeletionBlock.None, "a private file can be deleted");
+        Check(Fails<IOException>(
+            () => platform.CreateLister(AccessMode.Shizuku).OpenRead(tree.FullPath(file))), "a private file was opened");
+
+        using var cancel = new CancellationTokenSource();
+        var lister = new Slow(platform.CreateLister(AccessMode.Shizuku), 50, cancel.Cancel);
+        var stopped = Scanner.ScanAsync(new ScanRequest(folder, AccessMode.Shizuku, lister), null, cancel.Token);
+        var result = stopped.Result;
+        var delay = Stopwatch.GetElapsedTime(lister.At).TotalMilliseconds;
+        Check(result.Cancelled && !result.IsComplete && result.Tree.Count < paths[true].Count(), "the scan didn't stop");
+        return $"{Totals(scan)} private={paths[true].Count()} cancel: entries={result.Tree.Count} ms={delay:0}";
+    }
+
+    /// <summary>The script ends Shizuku while this scan runs.</summary>
+    private static string A_scan_survives_the_end_of_Shizuku(AndroidPlatform platform)
+    {
+        Check(platform.GetAccessModes()[1].State == AccessState.Granted, "Shizuku isn't ready");
+        var scan = Scan(platform, AccessMode.Shizuku, "/storage/emulated/0");
+        Check(!scan.IsComplete && scan.Issues.Count > 0, $"looks complete: {Totals(scan)}");
+        Check(!platform.CreateLister(AccessMode.Standard).ReportsSizeOnDisk || List("/storage/emulated/0").Count > 0, "the app stopped working");
+        return $"{Totals(scan)} state={platform.GetAccessModes()[1].State} first={scan.Issues[0].Reason}: {scan.Issues[0].Detail}";
+    }
+
+    /// <summary>For a device on which Shizuku isn't installed or isn't running.</summary>
+    private static string A_scan_works_without_Shizuku(AndroidPlatform platform, string root)
+    {
+        var mode = platform.GetAccessModes()[1];
+        Check(mode.State != AccessState.Granted, "Shizuku is there");
+        var answer = platform.RequestAccessAsync(AccessMode.Shizuku, null).Result;
+        var normal = Scan(platform, AccessMode.Standard, root);
+        Check(normal.IsComplete && normal.Tree.FileCount(0) > 0, $"normal scan: {Totals(normal)}");
+        // the app never starts this scan, but Shizuku can also end just before it
+        var other = Scan(platform, AccessMode.Shizuku, root);
+        return $"{mode.State}: {mode.Explanation} answer={answer} normal: {Totals(normal)} shizuku: {Totals(other)}";
+    }
+
+    /// <summary>Needs a su command, which the emulator only has when the "su" argument names one.</summary>
+    private static string Root_shows_the_whole_device_once(AndroidPlatform platform)
+    {
+        var before = platform.GetAccessModes()[2];
+        Check(before.State == AccessState.NeedsApproval && !platform.GetLocations(AccessMode.Root).Any(place => place.Path == "/"), $"before: {before}");
+        var answer = platform.RequestAccessAsync(AccessMode.Root, null).Result;
+        Check(answer == AccessRequestResult.Granted && platform.GetLocations(AccessMode.Root).Any(place => place.Path == "/"), $"root answered {answer}");
+
+        var name = $"once-{Guid.NewGuid():N}";
+        var file = $"/storage/emulated/0/SukodDeviceTest/{name}";
+        File.WriteAllBytes(file, new byte[5000]);
+        try
+        {
+            var scan = Scan(platform, AccessMode.Root, "/");
+            var tree = scan.Tree;
+            var all = Enumerable.Range(1, tree.Count - 1).ToList();
+            var found = all.Where(index => tree.Name(index).ToString() == name).Select(tree.FullPath).ToList();
+            Check(found.Count == 1, $"the new file was found {found.Count} times: {string.Join(", ", found)}");
+            Check(all.All(index => tree.Has(index, EntryFlags.ViewOnly)), "something can be deleted");
+            Check(Fails<IOException>(() => platform.CreateLister(AccessMode.Root).OpenRead(found[0])), "a file was opened");
+
+            using var cancel = new CancellationTokenSource();
+            var lister = new Slow(platform.CreateLister(AccessMode.Root), 200, cancel.Cancel);
+            var stopped = Scanner.ScanAsync(new ScanRequest("/", AccessMode.Root, lister), null, cancel.Token).Result;
+            var delay = Stopwatch.GetElapsedTime(lister.At).TotalMilliseconds;
+            Check(stopped.Cancelled && !stopped.IsComplete && stopped.Tree.Count < tree.Count, "the scan didn't stop");
+
+            File.WriteAllLines(
+                Application.Context.FilesDir!.Path + "/issues", scan.Issues.Select(issue => $"{issue.Reason}|{issue.Path}|{issue.Detail}"), System.Text.Encoding.UTF8);
+            File.WriteAllLines(
+                Application.Context.FilesDir!.Path + "/tops",
+                all.Where(index => tree.Parent(index) == 0).Select(index => $"{tree.FullPath(index)} {tree.Allocated(index)}"), System.Text.Encoding.UTF8);
+            return $"{Totals(scan)} usage={platform.GetUsage("/")} at={found[0].Replace(name, "")} cancel: entries={stopped.Tree.Count} ms={delay:0}";
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    /// <summary>Calls back after some folders.</summary>
+    private sealed class Slow(IFileLister inner, int after, Action then) : IFileLister
+    {
+        private int _count;
+
+        public long At { get; private set; }
+
+        public bool ReportsSizeOnDisk => true;
+
+        public void List(string folder, List<NewEntry> entries, List<ScanIssue> issues, CancellationToken cancel)
+        {
+            if (Interlocked.Increment(ref _count) == after)
+            {
+                At = Stopwatch.GetTimestamp();
+                then();
+            }
+
+            inner.List(folder, entries, issues, cancel);
+        }
+
+        public Stream OpenRead(string path) => inner.OpenRead(path);
     }
 
     private static void Refused_permissions_are_explained(AndroidPlatform platform, string root)

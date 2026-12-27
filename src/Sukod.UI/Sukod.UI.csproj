@@ -5,6 +5,7 @@
   <ItemGroup>
     <!-- the pictures of the icon are for the installers, the app itself doesn't need them -->
     <AvaloniaResource Include="Assets\**" Exclude="Assets\Icon\*.png;Assets\Icon\*.svg" />
+    <EmbeddedResource Include="..\..\THIRD-PARTY-NOTICES.md" LogicalName="THIRD-PARTY-NOTICES.md" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" />

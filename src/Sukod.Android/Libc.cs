@@ -9,7 +9,7 @@ internal static unsafe partial class Libc
     public const int EPERM = 1, ENOENT = 2, EACCES = 13, EBUSY = 16, ENOSYS = 38;
     public const int AT_FDCWD = -100;
     public const byte DT_UNKNOWN = 0, DT_DIR = 4, DT_LNK = 10;
-    public const uint S_IFMT = 0xF000, S_IFDIR = 0x4000, S_IFREG = 0x8000, S_IFLNK = 0xA000;
+    public const uint S_IFMT = 0xF000, S_IFREG = 0x8000;
 
     private const int O_CLOEXEC = 0x80000;
     private const int AT_SYMLINK_NOFOLLOW = 0x100, AT_NO_AUTOMOUNT = 0x800, AT_STATX_FORCE_SYNC = 0x2000,
