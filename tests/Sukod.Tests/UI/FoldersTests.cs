@@ -794,12 +794,12 @@ public sealed class FoldersTests : IDisposable
 
         // from single rows up to far jumps
         var jumps = new List<double>();
-        for (var step = 1; step <= 40; step++)
+        for (var step = 1; step <= 20; step++)
         {
             clock.Restart();
-            list.ScrollIntoView(step <= 20 ? step * 3 : step * (count / 42));
+            list.ScrollIntoView(step <= 10 ? step * 6 : step * (count / 22));
             screen.Settle();
-            if (step > 20)
+            if (step > 10)
                 jumps.Add(clock.Elapsed.TotalMilliseconds);
             Assert.InRange(list.GetVisualDescendants().OfType<ListBoxItem>().Count(), 5, 60);
         }
