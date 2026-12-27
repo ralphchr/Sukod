@@ -128,8 +128,12 @@ public partial class FoldersView : UserControl
             return;
         page.SelectedCount = List.Selection.Count;
         // behind a picture the list still loses rows, but the place belongs to the picture
-        if (page.IsList && List.SelectedItem is TreeRow row)
+        if (!page.IsList)
+            return;
+        if (List.SelectedItem is TreeRow row)
             page.LookAt(row);
+        else if (page.Scan.Selected is not null)
+            page.LookAt(page.Scan.Folder);
     }
 
     private void KeyPressed(object? sender, KeyEventArgs e)

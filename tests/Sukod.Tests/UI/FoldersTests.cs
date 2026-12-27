@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -125,9 +126,9 @@ public sealed class FoldersTests : IDisposable
         var arrow = row.GetVisualDescendants().OfType<Button>().First();
 
         DoubleClick(arrow, 0.5);
-        Assert.False(page.Rows[0].IsOpen);
+        Assert.Equal((false, "Open Videos"), (page.Rows[0].IsOpen, AutomationProperties.GetName(arrow)));
         DoubleClick(row, 0.3);
-        Assert.True(page.Rows[0].IsOpen);
+        Assert.Equal((true, "Close Videos"), (page.Rows[0].IsOpen, AutomationProperties.GetName(arrow)));
 
         void DoubleClick(Control control, double across)
         {
@@ -630,6 +631,67 @@ public sealed class FoldersTests : IDisposable
         // the next press counts again
         Tap(screen, list, 3);
         Assert.Equal([3], list.Selection.SelectedIndexes);
+    }
+
+    [AvaloniaFact]
+    public async Task Finger_that_rests_before_it_scrolls_marks_nothing()
+    {
+        var page = await ScanAsync();
+        using var screen = new Screen(new MainView(_shell), 412, 520);
+        screen.Capture();
+        var list = screen.Window.GetVisualDescendants().OfType<RowList>().Single();
+        await ScrollAsync(1);
+        Assert.Equal((0, false, null), (page.SelectedCount, list.IsMarking, _shell.Scan!.Selected));
+
+        // what was marked before stays
+        await HoldAsync(screen, list, 1);
+        await ScrollAsync(1);
+        Assert.Equal([1], list.Selection.SelectedIndexes);
+        await ScrollAsync(2);
+        Assert.Equal([1], list.Selection.SelectedIndexes);
+
+        async Task ScrollAsync(int row)
+        {
+            var held = false;
+            list.AddHandler(InputElement.HoldingEvent, (_, e) => held |= e.HoldingState == HoldingState.Started, handledEventsToo: true);
+            var place = Place(screen, list, row);
+            var finger = screen.Window.TouchBegin(place);
+            await Wait.UntilAsync(() => held);
+            Assert.True(list.Selection.IsSelected(row));
+            screen.Window.TouchMove(finger, place - new Point(0, 30));
+            screen.Window.TouchMove(finger, place - new Point(0, 60));
+            // so that the list doesn't roll on
+            await Task.Delay(300);
+            screen.Window.TouchEnd(finger, place - new Point(0, 60));
+            screen.Settle();
+            Assert.True(list.Scroll!.Offset.Y > 0);
+            list.Scroll.Offset = default;
+            screen.Settle();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Unmarked_row_is_not_marked_again_in_a_picture_or_after_the_search()
+    {
+        var page = await ScanAsync();
+        using var screen = new Screen(new MainView(_shell), 412, 915);
+        screen.Capture();
+        var list = screen.Window.GetVisualDescendants().OfType<RowList>().Single();
+        await HoldAsync(screen, list, 1);
+        Assert.Equal(page.Rows[1].Index, _shell.Scan!.Selected);
+        Tap(screen, list, 1);
+        page.View = FolderView.Map;
+        var map = await ChartAsync<TreemapView>(screen);
+        Assert.Equal((null, null, "Delete"), (map.Selected, page.Marked, page.DeleteText));
+
+        page.View = FolderView.List;
+        screen.Settle();
+        _shell.OpenSearch();
+        screen.Settle();
+        _shell.Back();
+        await page.Loaded;
+        screen.Settle();
+        Assert.Equal((page, 0), (_shell.Page, page.SelectedCount));
     }
 
     [AvaloniaFact]
