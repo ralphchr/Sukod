@@ -428,6 +428,30 @@ public class ScannerTests
     }
 
     [Fact]
+    public async Task What_the_drive_uses_beyond_the_files_is_unaccounted()
+    {
+        var lister = new FakeLister((path, entries, _, _) => entries.AddRange(path == @"X:\"
+            ? [Folder("d"), new("small", 100, 4096, 0, 0), new("sparse", 1_000_000, 8192, 0, 0), new("linked", 5000, 8192, 0, 0, 1)]
+            : [new("hidden", 3000, 4096, 0, EntryFlags.Hidden), new("second name", 5000, 8192, 0, 0, 1)])) { ReportsSizeOnDisk = true };
+        Task<ScanResult> On(DriveUsage? usage, IFileLister lister, bool stops = false) => Scanner.ScanAsync(
+            new ScanRequest(@"X:\", AccessMode.Standard, lister, usage), null, new CancellationToken(stops));
+
+        var scan = await On(new DriveUsage(Total: 100_000, Free: 60_000), lister);
+
+        // the size on disk counts, and a file with two names counts once
+        Assert.Equal(40_000 - 4096 - 8192 - 8192 - 4096, scan.Unaccounted);
+        // what is deleted later was found by the scan
+        scan.Tree.Remove(Find(scan.Tree, "small"));
+        Assert.Equal(15_424, scan.Unaccounted);
+        // files that were deleted during the scan
+        Assert.Equal(-4576, (await On(new DriveUsage(100_000, 80_000), lister)).Unaccounted);
+        // a guess would look like a fact
+        Assert.Null((await On(null, lister)).Unaccounted);
+        Assert.Null((await On(scan.Usage, lister, stops: true)).Unaccounted);
+        Assert.Null((await On(scan.Usage, new FakeLister(lister.List))).Unaccounted);
+    }
+
+    [Fact]
     public async Task Progress_is_reported_by_time_and_ends_with_the_totals()
     {
         var reports = new List<ScanProgress>();
