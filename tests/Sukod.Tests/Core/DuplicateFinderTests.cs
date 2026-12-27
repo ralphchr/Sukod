@@ -146,16 +146,19 @@ public class DuplicateFinderTests
     }
 
     [Theory]
-    [InlineData(@"$Recycle.Bin\S-1-5-21", true)]
-    [InlineData("Not a bin", false)]
-    public async Task A_link_into_the_trash_leads_to_trash(string name, bool isTrash)
+    [InlineData(@"$Recycle.Bin\S-1-5-21", false, true)]
+    // the name of the Recycle Bin is short already
+    [InlineData(".Trash-1000", true, true)]
+    [InlineData("Not a bin", false, false)]
+    public async Task Another_path_into_the_trash_leads_to_trash(string name, bool shortName, bool isTrash)
     {
         using var folder = new TestFolder();
         folder.File($@"{name}\one.jpg", 10);
         folder.File($@"{name}\two.jpg", 10);
-        var link = folder.Junction("link", folder.Folder(name));
+        var root = shortName ? TestFolder.ShortPath(folder.Folder(name)) : folder.Junction("link", folder.Folder(name));
+        Assert.DoesNotContain(name, root);
         var reader = new PortableLister();
-        var tree = (await Scanner.ScanAsync(new ScanRequest(link, AccessMode.Standard, reader), null, TestContext.Current.CancellationToken)).Tree;
+        var tree = (await Scanner.ScanAsync(new ScanRequest(root, AccessMode.Standard, reader), null, TestContext.Current.CancellationToken)).Tree;
 
         var result = await Find(tree, reader);
 

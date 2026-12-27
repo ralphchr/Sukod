@@ -79,6 +79,12 @@ internal sealed class DeletionRules
             .Select(root => Canonical(PathFrom(root, folder))).Any(path => _programs.Any(program => IsInside(path, program)));
     }
 
+    /// <summary>
+    /// True for what the system or a program keeps for itself. It can remove that at any time, so another copy is
+    /// always the better one to keep.
+    /// </summary>
+    public bool CanVanish(int index) => IsInProgramFolder(index) || Check(index) != DeletionBlock.None;
+
     /// <summary>False when this folder, or one on the way to it, was replaced by a link since the scan.</summary>
     public bool IsInPlace(int folder)
     {

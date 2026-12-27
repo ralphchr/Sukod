@@ -235,8 +235,8 @@ public sealed class DuplicatesPage : Page
     }
 
     /// <param name="keep">
-    /// Picks the copy to keep, or null to mark nothing. A program can delete its own copy at any time, for example a
-    /// temporary one, so it is only offered the others.
+    /// Picks the copy to keep, or null to mark nothing. A program or the system can delete its own copy at any time, for
+    /// example a temporary one, so it is only offered the others.
     /// </param>
     private void MarkAllExcept(Func<IEnumerable<CopyRow>, CopyRow?>? keep)
     {
@@ -343,9 +343,9 @@ public sealed class CopyGroup : DuplicateRow
             return;
         Copies = Copies.Where(copy => !IsGone(copy)).ToArray();
         CanFree = SpaceToFree();
-        // the only copy without a mark can be gone too, when it was deleted on another page
-        if (Copies.Count > 0 && Copies.All(copy => copy.IsMarked))
-            Copies[0].Set(false);
+        // the copy that was to stay can be gone too, when it was deleted on another page
+        if (Copies.Count > 0 && Copies.All(copy => copy.IsMarked || copy.IsProgram))
+            (Copies.FirstOrDefault(copy => !copy.IsProgram) ?? Copies[0]).Set(false);
         Update();
 
         bool IsGone(CopyRow copy) => Scan.Tree.Has(copy.Index, EntryFlags.Removed);
@@ -374,8 +374,8 @@ public sealed class CopyRow(CopyGroup group, int index, DeletionBlock block, boo
     /// <summary>False when it must stay, or when deleting it would free nothing.</summary>
     public bool CanGo => block == DeletionBlock.None && !HasOtherName;
 
-    /// <summary>In a folder where programs keep their own files, so it is only marked by hand.</summary>
-    public bool IsProgram => isProgram;
+    /// <summary>Kept by a program or the system for itself, so quick choices never mark it and never rely on it.</summary>
+    public bool IsProgram => isProgram || block != DeletionBlock.None;
 
     public bool IsMarked { get; private set; }
 

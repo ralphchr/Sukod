@@ -29,7 +29,7 @@ public sealed class DuplicatesTests : IDisposable
             "CreateLister" or "get_Remover" => _disk,
             "get_ProtectedPaths" => new ProtectedPaths([$@"{FakeDisk.Root}\Windows"], [])
             {
-                ProgramFolders = [$@"{FakeDisk.Root}\Program Files", $@"{FakeDisk.Root}\Users\*\AppData"],
+                ProgramFolders = [$@"{FakeDisk.Root}\Program Files", $@"{FakeDisk.Root}\Users\*\AppData", $@"{FakeDisk.Root}\Android"],
             },
             // read right before the question
             "get_SyncedFolders" => Synced(),
@@ -96,7 +96,7 @@ public sealed class DuplicatesTests : IDisposable
         _disk.File("oldest", "a", modified: 100, size: 1000);
         _disk.File("newest", "a", modified: 300, size: 1000);
         _disk.File("unknown", "a", modified: 0, size: 1000);
-        // copies often have the same date, then the one that has to stay is enough
+        // the system can remove its own copy, so that one is never enough
         _disk.File("user", "b", modified: 100, size: 900);
         _disk.File(@"Windows\system", "b", modified: 100, size: 900);
         _disk.File("no date 1", "c", modified: 0, size: 800);
@@ -104,10 +104,10 @@ public sealed class DuplicatesTests : IDisposable
         var page = await SearchAsync();
 
         page.KeepNewest();
-        Assert.Equal(["newest", "system", "no date 1"], Files(page).Where(copy => !copy.IsMarked).Select(copy => copy.File.Name));
+        Assert.Equal(["newest", "system", "user", "no date 1"], Files(page).Where(copy => !copy.IsMarked).Select(copy => copy.File.Name));
         page.KeepOldest();
-        Assert.Equal(["oldest", "system", "no date 1"], Files(page).Where(copy => !copy.IsMarked).Select(copy => copy.File.Name));
-        Assert.Equal(5, page.MarkedCount);
+        Assert.Equal(["oldest", "system", "user", "no date 1"], Files(page).Where(copy => !copy.IsMarked).Select(copy => copy.File.Name));
+        Assert.Equal(4, page.MarkedCount);
     }
 
     [AvaloniaFact]
@@ -131,8 +131,8 @@ public sealed class DuplicatesTests : IDisposable
 
         system.Mark = linked.Mark = true;
         page.KeepNewest();
-        Assert.Equal(["shared.dll", "not linked"], Files(page).Where(copy => copy.IsMarked).Select(copy => copy.File.Name));
-        Assert.Equal((3000, 3000), (page.CanFree, page.MarkedSize));
+        Assert.Equal(["not linked"], Files(page).Where(copy => copy.IsMarked).Select(copy => copy.File.Name));
+        Assert.Equal((3000, 1000), (page.CanFree, page.MarkedSize));
     }
 
     [AvaloniaFact]
@@ -179,21 +179,29 @@ public sealed class DuplicatesTests : IDisposable
         _disk.File(@"Users\bob\AppData\Local\App\tool.dll", "tool", modified: 100, size: 3000);
         _disk.File(@"Program Files\App\logo.png", "logo", modified: 100, size: 2000);
         _disk.File(@"Program Files\Other\logo.png", "logo", modified: 200, size: 2000);
+        // gone when Windows cleans up, and when the app is uninstalled
+        _disk.File(@"Windows\Temp\setup.exe", "setup", modified: 300, size: 1500);
+        _disk.File(@"Downloads\setup.exe", "setup", modified: 200, size: 1500);
+        _disk.File(@"Backup\setup.exe", "setup", modified: 100, size: 1500);
+        _disk.File(@"Android\media\com.example\photo.jpg", "photo", modified: 300, size: 1000);
+        _disk.File(@"DCIM\photo.jpg", "photo", modified: 200, size: 1000);
+        _disk.File(@"Backup\photo.jpg", "photo", modified: 100, size: 1000);
         var page = await SearchAsync();
         const string hint = "Apps can need their own copy of a file";
-        Assert.Equal((hint, 9), (page.Hint, Files(page).Count(copy => copy.CanGo)));
+        Assert.Equal((hint, 14), (page.Hint, Files(page).Count(copy => copy.CanGo)));
 
         page.KeepNewest();
-        Assert.Equal([@"Backup\film.mp4"], Marked());
-        Assert.Equal($"{hint}. 6 copies in program folders were not marked.", page.Hint);
+        Assert.Equal([@"Backup\film.mp4", @"Backup\setup.exe", @"Backup\photo.jpg"], Marked());
+        // the one of Windows can't be marked anyway
+        Assert.Equal($"{hint}. 7 copies in program folders were not marked.", page.Hint);
         page.KeepOldest();
-        Assert.Equal([@"Videos\film.mp4"], Marked());
+        Assert.Equal([@"Videos\film.mp4", @"Downloads\setup.exe", @"DCIM\photo.jpg"], Marked());
         page.ClearMarks();
         Assert.Empty(Marked());
         Assert.Equal(hint, page.Hint);
 
         // by hand they are like any other copy
-        Files(page).Single(copy => copy.File.Folder.EndsWith("Temp")).Mark = true;
+        Files(page).Single(copy => copy.File.Folder.EndsWith(@"Local\Temp")).Mark = true;
         Assert.Equal([@"Users\bob\AppData\Local\Temp\film.mp4"], Marked());
 
         string[] Marked() => Files(page).Where(copy => copy.IsMarked).Select(copy => _shell.Scan!.Tree.FullPath(copy.Index)[(FakeDisk.Root.Length + 1)..]).ToArray();
@@ -381,6 +389,23 @@ public sealed class DuplicatesTests : IDisposable
 
         Assert.Equal([("photo 2", false), ("photo 1", true)], Files(page).Select(copy => (copy.File.Name, copy.IsMarked)));
         Assert.Equal((1, 1000, 1000), (page.MarkedCount, page.MarkedSize, page.CanFree));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(@"Windows\photo")]
+    [InlineData(@"Program Files\photo")]
+    public async Task A_copy_of_the_system_or_a_program_never_replaces_the_one_that_was_kept(string other)
+    {
+        Copies("photo", 2, 1000);
+        _disk.File(other, "photo", modified: 5000, size: 1000);
+        var page = await SearchAsync();
+        page.KeepNewest();
+        Assert.Equal(["photo 1"], Files(page).Where(copy => copy.IsMarked).Select(copy => copy.File.Name));
+
+        _shell.Scan!.Tree.Remove(FakeDisk.Find(_shell.Scan.Tree, "photo 2"));
+        _shell.Scan.ReportChange();
+
+        Assert.Equal((2, 0), (Files(page).Length, page.MarkedCount));
     }
 
     [AvaloniaFact]

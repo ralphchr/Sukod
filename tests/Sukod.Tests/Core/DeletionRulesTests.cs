@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
-using System.Text;
 using Sukod.Core;
 
 namespace Sukod.Tests;
@@ -179,13 +177,8 @@ public class DeletionRulesTests
         using var folder = new TestFolder();
         var real = folder.Folder("a rather long name");
         folder.Folder(@"a rather long name\protected");
-        var name = new StringBuilder(1000);
-        Assert.NotEqual(0u, GetShortPathNameW(real, name, (uint)name.Capacity));
-        if (!name.ToString().Contains('~') || Path.GetFileName(name.ToString()) == Path.GetFileName(real))
-            Assert.Skip("This drive has no short names.");
-
         var rules = new ProtectedPaths([Path.Join(real, "protected")], []);
-        Assert.Equal(DeletionBlock.SystemFolder, Check(name.ToString(), "protected", rules, EntryFlags.Folder));
+        Assert.Equal(DeletionBlock.SystemFolder, Check(TestFolder.ShortPath(real), "protected", rules, EntryFlags.Folder));
     }
 
     [Fact]
@@ -274,7 +267,4 @@ public class DeletionRulesTests
         process.WaitForExit();
         Assert.Equal(0, process.ExitCode);
     }
-
-    [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern uint GetShortPathNameW(string path, StringBuilder name, uint size);
 }
