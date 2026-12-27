@@ -254,7 +254,7 @@ public sealed class ShellTests : IDisposable
     [AvaloniaTheory]
     [InlineData(0, 0, "Everything in this folder was read.", null)]
     [InlineData(0, 2, "Everything was read. 2 items left out on purpose.", "2 items left out on purpose")]
-    [InlineData(1, 2, "1 item couldn't be read", "1 item couldn't be read")]
+    [InlineData(1, 2, "1 item couldn't be read, 2 items left out on purpose", "1 item couldn't be read, 2 items left out on purpose")]
     [InlineData(1, 0, "1 item couldn't be read", "1 item couldn't be read")]
     public void Places_left_out_on_purpose_are_listed_but_never_missing(int unread, int leftOut, string text, string? title)
     {
@@ -263,8 +263,8 @@ public sealed class ShellTests : IDisposable
         tree.Complete();
         _shell.Use(SamplePlatform.Scan(tree, mode: AccessMode.Root, issues:
         [
-            .. Enumerable.Repeat(new ScanIssue("/data/closed", IssueReason.ReadError, "No answer."), unread),
             .. Enumerable.Repeat(new ScanIssue("/proc", IssueReason.LeftOut, "This is made up by the system."), leftOut),
+            .. Enumerable.Repeat(new ScanIssue("/data/closed", IssueReason.ReadError, "No answer."), unread),
         ]));
         var overview = Assert.IsType<OverviewPage>(_shell.Page);
         Assert.Equal((unread, unread + leftOut > 0, text, false), (overview.IssueCount, overview.HasIssues, overview.IssueText, overview.IsIncomplete));
@@ -275,6 +275,8 @@ public sealed class ShellTests : IDisposable
         var page = Assert.IsType<IssuesPage>(_shell.Page);
         Assert.Equal((title, unread + leftOut), (page.Title, page.Rows.Count));
         Assert.Equal((unread > 0, leftOut > 0), (page.Explanation.Contains("missing from all totals"), page.Explanation.Contains("nothing is missing because of it")));
+        // what is missing comes first
+        Assert.Equal(unread > 0, page.Rows[0].Path == "/data/closed");
         Assert.Equal(leftOut, page.Rows.Count(row => row is { Path: "/proc", Reason: "Left out on purpose. This is made up by the system." }));
     }
 

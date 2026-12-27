@@ -108,13 +108,17 @@ public sealed class OverviewPage : Page
     /// <summary>The list also names what was left out.</summary>
     public bool HasIssues => _scan.Result.Issues.Count > 0;
 
-    public string IssueText => IssueCount > 0 ? $"{Texts.Items(IssueCount)} couldn't be read"
+    public string IssueTitle => HasIssues && IssueCount == 0 ? "Left out" : "Not readable";
+
+    public string IssueText => IssueCount > 0 ? $"{Texts.Items(IssueCount)} couldn't be read{(LeftOutCount > 0 ? $", {LeftOutText}" : "")}"
         : IsCancelled ? "Nothing failed until the scan was cancelled. What comes after that is not known."
         : IsIncomplete ? "Some sizes are unknown."
         : HasIssues ? $"Everything was read. {LeftOutText}."
         : "Everything in this folder was read.";
 
-    private string LeftOutText => $"{Texts.Items(_scan.Result.Issues.Count - IssueCount)} left out on purpose";
+    private int LeftOutCount => _scan.Result.Issues.Count - IssueCount;
+
+    private string LeftOutText => $"{Texts.Items(LeftOutCount)} left out on purpose";
 
     public bool IsCancelled => _scan.Result.Cancelled;
 
@@ -130,9 +134,9 @@ public sealed class OverviewPage : Page
         {
             IssueCount > 0 ? "Whatever has an unknown size is missing from all totals. Files where only the date is invalid are counted." : "",
             IssueCount > 0 && _scan.Result.IsLimited ? "A scan with more access may read more." : "",
-            IssueCount < _scan.Result.Issues.Count ? "What was left out on purpose holds no files of its own or is counted elsewhere, so nothing is missing because of it." : "",
+            LeftOutCount > 0 ? "What was left out on purpose holds no files of its own or is counted elsewhere, so nothing is missing because of it." : "",
         }.Where(part => part.Length > 0)),
-        _scan.Result.Issues.Select(issue => new IssueRow(issue.Path, Texts.Reason(issue))).ToList()));
+        _scan.Result.Issues.OrderBy(issue => issue.Reason == IssueReason.LeftOut).Select(issue => new IssueRow(issue.Path, Texts.Reason(issue))).ToList()));
 
     public Task ScanAgain() => Shell.Start.ScanAsync(Path, Title);
 
