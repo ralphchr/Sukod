@@ -766,9 +766,9 @@ public sealed class FoldersTests : IDisposable
     {
         await Timing.CheckAsync(async () =>
         {
-            // a short list shows how fast the PC is at the moment
-            var few = await TimeListAsync(10_000);
+            // a short list shows how fast the PC is at the moment; it comes last, because the first list takes longer
             var many = await TimeListAsync(1_000_000);
+            var few = await TimeListAsync(10_000);
             var times = $"open {many.Open:0} ms, jump {many.Jump:0} ms, in a short list {few.Jump:0} ms";
             if (Environment.GetEnvironmentVariable("SUKOD_SHOTS") is { } shots)
                 File.WriteAllText(Path.Combine(shots, "million.txt"), times);

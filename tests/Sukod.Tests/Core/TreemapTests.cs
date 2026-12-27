@@ -258,13 +258,14 @@ public class TreemapTests
         var tree = Flat([File("huge", 3L * count), .. Enumerable.Range(0, count).Select(i => File($"{i}", 1))]);
 
         IReadOnlyList<TreemapTile> tiles = [];
+        // looking at every name shows how fast the PC is at the moment; the first look is slow and would allow too much
+        var look = () => Enumerable.Range(0, tree.Count).CountBy(i => TreeQueries.CategoryOf(tree.Name(i))).Single().Value;
+        Assert.Equal(tree.Count, look());
         await Timing.CheckAsync(() =>
         {
-            // looking at every name once shows how fast the PC is at the moment
             var clock = Stopwatch.StartNew();
-            var kinds = Enumerable.Range(0, tree.Count).Select(i => TreeQueries.CategoryOf(tree.Name(i))).Distinct().Count();
+            look();
             var once = clock.Elapsed;
-            Assert.Equal(1, kinds);
             clock.Restart();
             tiles = LayOut(tree);
             return Task.FromResult((clock.Elapsed < once * 5, $"{clock.ElapsedMilliseconds} ms, one look {once.TotalMilliseconds:0} ms"));
