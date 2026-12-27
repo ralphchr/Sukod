@@ -7,7 +7,8 @@
     <Style Selector="TextBlock.cell"><Setter Property="Width" Value="96" /><Setter Property="TextAlignment" Value="Right" /></Style>
     <!-- room for texts like "at least 999.9 GB" -->
     <Style Selector="TextBlock.size"><Setter Property="Width" Value="136" /></Style>
-    <Style Selector=".narrow TextBlock.size"><Setter Property="Width" Value="124" /></Style>
+    <!-- the name gets everything else -->
+    <Style Selector=".narrow TextBlock.size"><Setter Property="Width" Value="NaN" /><Setter Property="Margin" Value="12,0,0,0" /></Style>
     <Style Selector="StackPanel.share"><Setter Property="Orientation" Value="Horizontal" /><Setter Property="Width" Value="190" /></Style>
     <!-- the switch stays where it is while the button next to it comes, goes and grows -->
     <Style Selector="Border.segments"><Setter Property="HorizontalAlignment" Value="Right" /></Style>
@@ -19,7 +20,7 @@
   </UserControl.Styles>
 
   <DockPanel Classes="body">
-    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,24">
+    <DockPanel DockPanel.Dock="Top" Classes="top">
       <DockPanel Classes="actions" HorizontalSpacing="8">
         <Panel Name="DeletePlace" Classes="waits">
           <Button Name="Delete" IsVisible="{Binding CanDelete}" IsEnabled="{Binding HasSelection}" AutomationProperties.Name="{Binding DeleteText}">
@@ -49,46 +50,63 @@
           </Button>
           <StackPanel Grid.Column="1" VerticalAlignment="Center">
             <TextBlock Classes="strong" Text="{Binding Place}" TextTrimming="PathSegmentEllipsis" />
-            <TextBlock Classes="soft small cut" Text="{Binding MarkedText}" IsVisible="{Binding MarkedText.Length}" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" HorizontalAlignment="Left" IsVisible="{Binding MarkedText.Length}">
+              <TextBlock Classes="soft small cut name" Text="{Binding MarkedText}" />
+              <TextBlock Name="MarkedSize" Grid.Column="1" Classes="small" Text="{Binding MarkedSize}" VerticalAlignment="Bottom" />
+            </Grid>
           </StackPanel>
         </Grid>
         <!-- a small phone has too little height for either picture -->
-        <ScrollViewer Name="Picture" />
+        <Panel>
+          <ScrollViewer Name="Picture" />
+          <!-- the picture fades out while there is more of it below -->
+          <Border Name="More" Height="28" VerticalAlignment="Bottom" Background="{DynamicResource Card}" IsHitTestVisible="False" IsVisible="False">
+            <Border.OpacityMask>
+              <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                <GradientStop Offset="0" Color="Transparent" />
+                <GradientStop Offset="1" Color="Black" />
+              </LinearGradientBrush>
+            </Border.OpacityMask>
+          </Border>
+        </Panel>
       </DockPanel>
       <DockPanel IsVisible="{Binding IsList}">
         <Grid DockPanel.Dock="Top" Classes="big-screen" ColumnDefinitions="*,Auto,Auto,Auto,Auto" Margin="12,4,12,8">
           <TextBlock Classes="soft small" Text="Name" Margin="44,0,0,0" />
-          <StackPanel Grid.Column="1" Classes="share"><TextBlock Classes="soft small" Text="Part of its folder" /></StackPanel>
-          <TextBlock Grid.Column="2" Classes="soft small cell" Text="Files" />
+          <StackPanel Grid.Column="1" Classes="share wide-screen"><TextBlock Classes="soft small" Text="Part of its folder" /></StackPanel>
+          <TextBlock Grid.Column="2" Classes="soft small cell wide-screen" Text="Files" />
           <TextBlock Grid.Column="3" Classes="soft small cell size" Text="Size" />
           <TextBlock Grid.Column="4" Classes="soft small cell size" Text="On disk" IsVisible="{Binding HasSizeOnDisk}" />
         </Grid>
-        <ListBox Name="List" Classes="rows" ItemsSource="{Binding Rows}" SelectionMode="Multiple" AutomationProperties.Name="Folders and files">
-          <ListBox.ItemTemplate>
+        <c:RowList x:Name="List" Classes="rows" ItemsSource="{Binding Rows}" AutomationProperties.Name="Folders and files">
+          <c:RowList.ItemTemplate>
             <DataTemplate DataType="p:TreeRow">
               <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
                 <DockPanel>
-                  <Border Width="{Binding Indent}" />
+                  <Border Classes="big-screen" Width="{Binding Indent}" />
+                  <Border Classes="small-screen" Width="{Binding SmallIndent}" />
                   <Panel Width="44">
                     <Button Classes="round plain" Focusable="False" Command="{Binding Toggle}" IsVisible="{Binding CanOpen}"
                             AutomationProperties.Name="{Binding ArrowLabel}">
                       <c:Icon Data="{Binding Arrow, Converter={x:Static c:Icon.FromKey}}" />
                     </Button>
+                    <!-- the arrow alone already says that it is a folder -->
+                    <Panel Classes="small-screen"><c:Icon Data="{Binding Icon, Converter={x:Static c:Icon.FromKey}}" IsVisible="{Binding !CanOpen}" /></Panel>
                   </Panel>
-                  <c:Icon Margin="0,0,12,0" Data="{Binding Icon, Converter={x:Static c:Icon.FromKey}}" />
+                  <c:Icon Classes="big-screen" Margin="0,0,12,0" Data="{Binding Icon, Converter={x:Static c:Icon.FromKey}}" />
                   <ItemsControl DockPanel.Dock="Right" Classes="big-screen" ItemsSource="{Binding Badges}" Margin="12,0" VerticalAlignment="Center">
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                   </ItemsControl>
                   <StackPanel VerticalAlignment="Center">
-                    <TextBlock Classes="cut" Text="{Binding Name}" />
-                    <TextBlock Classes="small-screen soft small cut" Text="{Binding Details}" />
+                    <TextBlock Classes="cut name" Text="{Binding Name}" />
+                    <Panel Classes="small-screen"><TextBlock Classes="soft small cut" Text="{Binding Details}" IsVisible="{Binding Details.Length}" /></Panel>
                   </StackPanel>
                 </DockPanel>
-                <StackPanel Grid.Column="1" Classes="share big-screen" Spacing="12">
+                <StackPanel Grid.Column="1" Classes="share wide-screen" Spacing="12">
                   <c:TickMeter Width="118" Height="12" Value="{Binding Share}" VerticalAlignment="Center" />
                   <TextBlock Classes="soft" Text="{Binding ShareText}" VerticalAlignment="Center" />
                 </StackPanel>
-                <TextBlock Grid.Column="2" Classes="soft cell big-screen" Text="{Binding FilesText}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2" Classes="soft cell wide-screen" Text="{Binding FilesText}" VerticalAlignment="Center" />
                 <StackPanel Grid.Column="3" VerticalAlignment="Center">
                   <TextBlock Classes="strong cell size" Text="{Binding SizeText}" />
                   <TextBlock Classes="small-screen soft small cell size" Text="{Binding ShareText}" />
@@ -98,8 +116,8 @@
                 </Panel>
               </Grid>
             </DataTemplate>
-          </ListBox.ItemTemplate>
-        </ListBox>
+          </c:RowList.ItemTemplate>
+        </c:RowList>
       </DockPanel>
       </Panel>
     </Border>

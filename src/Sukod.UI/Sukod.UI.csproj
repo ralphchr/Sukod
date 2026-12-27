@@ -3,7 +3,8 @@
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
-    <AvaloniaResource Include="Assets\**" />
+    <!-- the pictures of the icon are for the installers, the app itself doesn't need them -->
+    <AvaloniaResource Include="Assets\**" Exclude="Assets\Icon\*.png;Assets\Icon\*.svg" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" />
