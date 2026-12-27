@@ -64,7 +64,13 @@ public sealed record AppIssue(string Package, string Reason);
 public sealed record AppUsageList(IReadOnlyList<AppUsage> Apps, IReadOnlyList<AppIssue> Missing);
 
 /// <summary>Paths that must never be deleted. They cover everything inside them.</summary>
-public sealed record ProtectedPaths(IReadOnlyList<string> Folders, IReadOnlyList<string> Files);
+public sealed record ProtectedPaths(IReadOnlyList<string> Folders, IReadOnlyList<string> Files)
+{
+    /// <summary>
+    /// Folders where programs keep their own files. These can be deleted, but are never suggested. A * stands for any one name.
+    /// </summary>
+    public IReadOnlyList<string> ProgramFolders { get; init; } = [];
+}
 
 /// <summary>What each app head provides to the shared code.</summary>
 public interface IPlatform

@@ -8,9 +8,15 @@
       <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
       <Setter Property="Padding" Value="12,8" />
     </Style>
+    <Style Selector="WrapPanel#Actions"><Setter Property="DockPanel.Dock" Value="Bottom" /><Setter Property="Margin" Value="0,12,0,0" /></Style>
+    <Style Selector=".low :is(UserControl).wide WrapPanel#Actions">
+      <Setter Property="DockPanel.Dock" Value="Right" />
+      <Setter Property="Orientation" Value="Vertical" />
+      <Setter Property="Margin" Value="12,0,0,0" />
+    </Style>
   </UserControl.Styles>
   <DockPanel>
-    <WrapPanel DockPanel.Dock="Bottom" Margin="0,12,0,0" ItemSpacing="8" LineSpacing="8">
+    <WrapPanel Name="Actions" ItemSpacing="8" LineSpacing="8">
       <Button Name="Show" Content="Show in folders" IsEnabled="{Binding HasOneSelected}" />
       <Panel Classes="waits">
         <Button Name="Delete" IsVisible="{Binding CanDelete}" IsEnabled="{Binding HasSelection}">
@@ -21,13 +27,13 @@
         </Button>
       </Panel>
     </WrapPanel>
-    <ListBox Name="List" Classes="rows" ItemsSource="{Binding Rows}" SelectionMode="Multiple" AutomationProperties.Name="Files">
-      <ListBox.ItemTemplate>
+    <c:RowList x:Name="List" Classes="rows" ItemsSource="{Binding Rows}" AutomationProperties.Name="Files">
+      <c:RowList.ItemTemplate>
         <DataTemplate DataType="p:FileRow">
           <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12">
             <c:Icon Data="{Binding Icon, Converter={x:Static c:Icon.FromKey}}" />
             <StackPanel Grid.Column="1" VerticalAlignment="Center">
-              <TextBlock Classes="cut" Text="{Binding Name}" />
+              <TextBlock Classes="cut name" Text="{Binding Name}" />
               <TextBlock Classes="big-screen soft small" Text="{Binding Folder}" TextTrimming="PathSegmentEllipsis" />
               <TextBlock Classes="small-screen soft small" Text="{Binding Details}" TextTrimming="PathSegmentEllipsis" />
             </StackPanel>
@@ -40,7 +46,7 @@
             </StackPanel>
           </Grid>
         </DataTemplate>
-      </ListBox.ItemTemplate>
-    </ListBox>
+      </c:RowList.ItemTemplate>
+    </c:RowList>
   </DockPanel>
 </UserControl>

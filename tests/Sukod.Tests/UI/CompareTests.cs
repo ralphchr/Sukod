@@ -199,10 +199,10 @@ public sealed class CompareTests : IDisposable
         screen.Settle();
         Assert.Equal(before, scroll.Offset.Y, 1.0);
 
-        // a row that is pressed beside the page buttons stays under the pointer
+        // a row that is pressed right above the page buttons stays under the pointer
         var selected = list.SelectedIndex;
         before = scroll.Offset.Y;
-        screen.Window.MouseDown(new(315, 600), MouseButton.Left);
+        screen.Window.MouseDown(new(315, 566), MouseButton.Left);
         screen.Settle();
         Assert.NotEqual(selected, list.SelectedIndex);
         Assert.Equal(before, scroll.Offset.Y);
@@ -231,6 +231,9 @@ public sealed class CompareTests : IDisposable
         await _shell.Start.Saved[0].Compare();
         Check("compare");
         var scroll = screen.Window.GetVisualDescendants().OfType<CompareView>().Single().GetVisualDescendants().OfType<ScrollViewer>().First();
+        scroll.ScrollToEnd();
+        // the list only knows how long it is after its first rows are drawn
+        screen.Window.UpdateLayout();
         scroll.ScrollToEnd();
         Check("compare-end");
         // the last row is above the floating page buttons

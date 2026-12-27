@@ -9,6 +9,8 @@ internal sealed class DuplicateRun(
 
     private readonly Lock _gate = new();
     private readonly List<ScanIssue> _issues = [];
+    private readonly List<int> _skipped = [];
+    private readonly Trash _trash = new(tree);
     private DuplicateStage _stage;
     private long _done, _total, _bytesRead;
     private bool _cancelled;
@@ -18,7 +20,7 @@ internal sealed class DuplicateRun(
     {
         _total = tree.FileCount(FileTree.Root);
         Report();
-        var files = SameSizes(out var cloudOnly);
+        var files = SameSizes();
 
         var groups = new List<DuplicateGroup>();
         var unsure = new List<int>();
@@ -36,14 +38,14 @@ internal sealed class DuplicateRun(
             groups.Add(new DuplicateGroup(tree.Size(same[0]), same));
 
         groups.Sort((a, b) => b.Wasted.CompareTo(a.Wasted));
-        return new DuplicateResult(groups, _issues, cloudOnly, _cancelled);
+        return new DuplicateResult(groups, _issues, _skipped, _cancelled);
     }
 
     /// <summary>Files that share their size with another one, in the order of the tree so neighbours are read together.</summary>
-    private List<int> SameSizes(out int cloudOnly)
+    private List<int> SameSizes()
     {
-        cloudOnly = 0;
         var files = new List<int>();
+        var (folder, isTrash) = (-1, false);
         var walk = new TreeWalk(tree, EntryFilter.Everything, FileTree.Root);
         while (walk.Next(out var index))
         {
@@ -59,8 +61,8 @@ internal sealed class DuplicateRun(
                 _issues.Add(new ScanIssue(tree.FullPath(index), IssueReason.ReadError, "Its size is unknown, so it can't be compared."));
             if (tree.Size(index) == 0)
                 continue;
-            if (tree.Has(index, EntryFlags.CloudOnly))
-                cloudOnly++;
+            if (tree.Has(index, EntryFlags.CloudOnly | EntryFlags.ViewOnly) || IsInTrash(index))
+                _skipped.Add(index);
             else
                 files.Add(index);
         }
@@ -70,6 +72,14 @@ internal sealed class DuplicateRun(
             counts[tree.Size(index)] = counts.GetValueOrDefault(tree.Size(index)) + 1;
         files.RemoveAll(index => counts[tree.Size(index)] == 1);
         return files;
+
+        bool IsInTrash(int file)
+        {
+            // files of one folder come one after another
+            if (tree.Parent(file) != folder)
+                (folder, isTrash) = (tree.Parent(file), _trash.Covers(tree.Parent(file)));
+            return isTrash || Trash.IsLeaving(tree.Name(file));
+        }
     }
 
     /// <summary>Hashes the files and returns those with the same size and hash together.</summary>

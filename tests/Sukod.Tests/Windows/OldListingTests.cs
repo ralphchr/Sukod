@@ -142,6 +142,20 @@ public sealed class OldListingTests : IDisposable
     }
 
     [Fact]
+    public async Task Two_names_of_one_file_are_never_duplicates_of_each_other()
+    {
+        Names("first", @"folder\third", 10, 90_000, alsoOld: "second");
+        File.Copy(_folder[@"folder\third"], _folder["copy"]);
+        var tree = (await Scan(_folder.Path)).Tree;
+
+        var result = await DuplicateFinder.FindAsync(tree, new WindowsLister(), null, TestContext.Current.CancellationToken);
+
+        Assert.Empty(result.Issues);
+        // one name stands for the file, and only with the real size it is found next to its copy
+        Assert.Equal(["copy", "first"], Assert.Single(result.Groups).Files.Select(tree.Name).Order());
+    }
+
+    [Fact]
     public async Task A_file_changed_through_a_name_outside_is_kept_until_the_next_scan()
     {
         Names(@"scanned\file", @"outside\other", 100, 5000);
