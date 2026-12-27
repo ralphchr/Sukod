@@ -70,7 +70,8 @@ public sealed class StartPage(Shell shell) : Page(shell)
     public async Task ContinueAsync()
     {
         _ = Task.Run(Shell.SavedScans.RemoveLeftovers);
-        await RefreshAsync();
+        // Android can close the app's window during the visit to the system settings and make a new one after it
+        await Shell.ResumedAsync();
         if (Shell.Platform.StartupScanPath is not { } path || BestGranted() is not { } mode)
             return;
         Select(mode);

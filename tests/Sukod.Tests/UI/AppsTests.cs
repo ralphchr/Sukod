@@ -60,6 +60,18 @@ public sealed class AppsTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task New_window_after_the_visit_to_the_settings_shows_the_apps()
+    {
+        var page = await OpenAsync();
+        await page.Allow();
+        Assert.True(page.NeedsAccess);
+        _platform.AppUsageState = AccessState.Granted;
+        using var screen = new Screen(new MainView(_shell), 412, 915);
+        await Wait.UntilAsync(() => page.HasRows);
+        Assert.Same(page, _shell.Page);
+    }
+
+    [AvaloniaFact]
     public async Task Apps_are_listed_by_all_their_space_and_missing_ones_are_named()
     {
         _platform.AppUsageState = AccessState.Granted;

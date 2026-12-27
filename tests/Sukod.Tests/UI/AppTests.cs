@@ -1,9 +1,12 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using Sukod.UI;
+using Sukod.UI.Controls;
 using Sukod.UI.Pages;
 
 [assembly: AvaloniaTestApplication(typeof(Sukod.Tests.TestApp))]
@@ -51,6 +54,29 @@ public class AppTests
             screen.Settle();
             return page.Opacity == 1;
         });
+    }
+
+    [AvaloniaFact]
+    public async Task Pages_run_on_behind_the_gesture_bar_but_not_behind_the_clock()
+    {
+        using var platform = new SamplePlatform();
+        var shell = new Shell(platform);
+        using var screen = new Screen(new MainView(shell) { Padding = new Thickness(0, 24) }, 412, 700);
+        await shell.Start.RefreshAsync();
+        screen.Settle();
+        var scroller = screen.Window.GetVisualDescendants().OfType<PageScroller>().Single();
+        scroller.Offset = new Vector(0, 100);
+        screen.Settle();
+        Assert.Equal((true, false), (IsPage(690), IsPage(10)));
+
+        // a question darkens both
+        _ = shell.AskAsync(new Dialog("Remove this saved scan?", "", "Remove"));
+        screen.Settle();
+        Assert.Equal(("Scrim", "Scrim"), (At(690)?.Name, At(10)?.Name));
+
+        Control? At(double y) => screen.Window.InputHitTest(new Point(100, y)) as Control;
+
+        bool IsPage(double y) => At(y) is { } hit && scroller.IsVisualAncestorOf(hit);
     }
 
     [AvaloniaTheory]

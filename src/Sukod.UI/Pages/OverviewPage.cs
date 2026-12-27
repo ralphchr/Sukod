@@ -102,14 +102,23 @@ public sealed class OverviewPage : Page
         _ => "Used on the drive but not found. File system data, snapshots and files that changed during the scan end up here.",
     };
 
-    public int IssueCount => _scan.Result.Issues.Count;
+    /// <summary>What couldn't be read. Nothing is missing because of a place that was left out on purpose.</summary>
+    public int IssueCount => _scan.Result.Issues.Count(issue => issue.Reason != IssueReason.LeftOut);
 
-    public bool HasIssues => IssueCount > 0;
+    /// <summary>The list also names what was left out.</summary>
+    public bool HasIssues => _scan.Result.Issues.Count > 0;
 
-    public string IssueText => HasIssues ? $"{Texts.Items(IssueCount)} couldn't be read"
+    public string IssueTitle => HasIssues && IssueCount == 0 ? "Left out" : "Not readable";
+
+    public string IssueText => IssueCount > 0 ? $"{Texts.Items(IssueCount)} couldn't be read{(LeftOutCount > 0 ? $", {LeftOutText}" : "")}"
         : IsCancelled ? "Nothing failed until the scan was cancelled. What comes after that is not known."
         : IsIncomplete ? "Some sizes are unknown."
+        : HasIssues ? $"Everything was read. {LeftOutText}."
         : "Everything in this folder was read.";
+
+    private int LeftOutCount => _scan.Result.Issues.Count - IssueCount;
+
+    private string LeftOutText => $"{Texts.Items(LeftOutCount)} left out on purpose";
 
     public bool IsCancelled => _scan.Result.Cancelled;
 
@@ -120,10 +129,14 @@ public sealed class OverviewPage : Page
 
     public void ShowApps() => Shell.Open(new AppsPage(Shell));
 
-    public void ShowIssues() => Shell.Open(new IssuesPage(Shell, IssueText,
-        "Whatever has an unknown size is missing from all totals. Files where only the date is invalid are counted."
-        + (_scan.Result.IsLimited ? " A scan with more access may read more." : ""),
-        _scan.Result.Issues.Select(issue => new IssueRow(issue.Path, Texts.Reason(issue))).ToList()));
+    public void ShowIssues() => Shell.Open(new IssuesPage(Shell, IssueCount > 0 ? IssueText : LeftOutText,
+        string.Join(" ", new[]
+        {
+            IssueCount > 0 ? "Whatever has an unknown size is missing from all totals. Files where only the date is invalid are counted." : "",
+            IssueCount > 0 && _scan.Result.IsLimited ? "A scan with more access may read more." : "",
+            LeftOutCount > 0 ? "What was left out on purpose holds no files of its own or is counted elsewhere, so nothing is missing because of it." : "",
+        }.Where(part => part.Length > 0)),
+        _scan.Result.Issues.OrderBy(issue => issue.Reason == IssueReason.LeftOut).Select(issue => new IssueRow(issue.Path, Texts.Reason(issue))).ToList()));
 
     public Task ScanAgain() => Shell.Start.ScanAsync(Path, Title);
 
