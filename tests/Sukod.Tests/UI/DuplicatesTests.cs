@@ -421,27 +421,30 @@ public sealed class DuplicatesTests : IDisposable
     {
         for (var i = 1; i <= 20; i++)
             Copies($"photo {i}", 2, 1000 + i);
-        using var gate = new ManualResetEventSlim();
-        var opened = 0;
-        _disk.AfterOpen = _ =>
-        {
-            // the first ones are read, all others hang like on a drive that is gone
-            if (Interlocked.Increment(ref opened) > 20)
-                gate.Wait(TimeSpan.FromSeconds(30));
-        };
         var page = await ScanAsync();
-        var searching = page.SearchAsync();
-        await Wait.UntilAsync(() => page.ProgressText == "20 of 40 files");
-        Assert.Equal((true, false, "Step 2 of 3"), (page.IsSearching, page.CanSearch, page.Explanation));
-        Assert.Equal((page.Headline, 0.5), (_shell.Work!.Text, page.ProgressShare));
-        Assert.True(page.BytesRead > 0);
+        await Timing.WithinASecondAsync(async () =>
+        {
+            using var gate = new ManualResetEventSlim();
+            var opened = 0;
+            _disk.AfterOpen = _ =>
+            {
+                // the first ones are read, all others hang like on a drive that is gone
+                if (Interlocked.Increment(ref opened) > 20)
+                    gate.Wait(TimeSpan.FromSeconds(30));
+            };
+            var searching = page.SearchAsync();
+            await Wait.UntilAsync(() => page.ProgressText == "20 of 40 files");
+            Assert.Equal((true, false, "Step 2 of 3"), (page.IsSearching, page.CanSearch, page.Explanation));
+            Assert.Equal((page.Headline, 0.5), (_shell.Work!.Text, page.ProgressShare));
+            Assert.True(page.BytesRead > 0);
 
-        var clock = Stopwatch.StartNew();
-        _shell.Work.Stop();
-        Assert.Equal("Stopping", _shell.Work.Text);
-        await searching;
-        gate.Set();
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(1), $"{clock.Elapsed}");
+            var clock = Stopwatch.StartNew();
+            _shell.Work.Stop();
+            Assert.Equal("Stopping", _shell.Work.Text);
+            await searching;
+            gate.Set();
+            return clock.ElapsedMilliseconds;
+        });
         Assert.InRange(Groups(page).Length, 8, 10);
         Assert.StartsWith("At least ", page.Summary);
         Assert.StartsWith("The search was stopped, so there can be more duplicates.", page.Note);

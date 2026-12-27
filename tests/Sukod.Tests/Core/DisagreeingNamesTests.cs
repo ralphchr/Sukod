@@ -177,7 +177,7 @@ public class DisagreeingNamesTests
     }
 
     [Fact]
-    public async Task Cancel_returns_within_a_second_while_a_name_is_read_again()
+    public Task Cancel_returns_within_a_second_while_a_name_is_read_again() => Timing.WithinASecondAsync(async () =>
     {
         using var stuck = new ManualResetEventSlim();
         using var release = new ManualResetEventSlim();
@@ -194,7 +194,7 @@ public class DisagreeingNamesTests
         var scan = Scan(lister, cancel: cancel.Token);
         Assert.True(stuck.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
 
-        Assert.InRange(await cancel.CancelAndTimeAsync(scan), 0, 1000);
+        var time = await cancel.CancelAndTimeAsync(scan);
 
         var result = await scan;
         release.Set();
@@ -204,5 +204,6 @@ public class DisagreeingNamesTests
         Assert.Empty(result.Issues);
         Assert.Equal(1, result.Tree.Size(FileTree.Root));
         Assert.True(result.Tree.FindIncomplete()[FileTree.Root]);
-    }
+        return time;
+    });
 }

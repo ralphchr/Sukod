@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using Sukod.Core;
@@ -352,7 +353,7 @@ public class ScannerTests
     }
 
     [Fact]
-    public async Task Cancel_returns_within_a_second_and_late_workers_change_nothing()
+    public Task Cancel_returns_within_a_second_and_late_workers_change_nothing() => Timing.WithinASecondAsync(async () =>
     {
         using var release = new ManualResetEventSlim();
         using var cancel = new CancellationTokenSource();
@@ -377,7 +378,7 @@ public class ScannerTests
 
         var scan = Scan(@"X:\r", lister, null, cancel.Token);
         Assert.True(stuck.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
-        Assert.InRange(await cancel.CancelAndTimeAsync(scan), 0, 1000);
+        var time = await cancel.CancelAndTimeAsync(scan);
         var result = await scan;
 
         release.Set();
@@ -391,7 +392,8 @@ public class ScannerTests
         Assert.Equal(5, result.Tree.Size(FileTree.Root));
         // nobody should mistake these for empty folders
         Assert.True(result.Tree.Has(Find(result.Tree, "stuck1"), EntryFlags.Unreadable));
-    }
+        return time;
+    });
 
     [Fact]
     public async Task Cancel_keeps_what_was_found_and_marks_unreached_folders()
@@ -455,7 +457,14 @@ public class ScannerTests
     public async Task Progress_is_reported_by_time_and_ends_with_the_totals()
     {
         var reports = new List<ScanProgress>();
-        var progress = new DirectProgress(reports.Add);
+        using var hasFiles = new ManualResetEventSlim();
+        var progress = new DirectProgress(report =>
+        {
+            reports.Add(report);
+            if (report.Files > 0)
+                hasFiles.Set();
+        });
+        var listed = 0;
         var lister = new FakeLister((path, entries, _, _) =>
         {
             if (path == @"X:\r")
@@ -464,13 +473,18 @@ public class ScannerTests
                 return;
             }
 
+            // the last folder ends after a report, also on a PC that is slow to send one
+            if (Interlocked.Increment(ref listed) == 200)
+                hasFiles.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
             Thread.Sleep(10);
             entries.AddRange(Enumerable.Range(0, 100).Select(i => File($"{i}", 1)));
         });
 
+        var clock = Stopwatch.StartNew();
         await Scan(@"X:\r", lister, progress);
 
-        Assert.InRange(reports.Count, 2, 40);
+        // ten in a second and one at the end, not one for each folder
+        Assert.InRange(reports.Count, 2, clock.ElapsedMilliseconds / 100 + 1);
         Assert.Contains(reports, report => report.Files is > 0 and < 20_000);
         var last = reports[^1];
         Assert.Equal((20_000, 200, 20_000, 0), (last.Files, last.Folders, last.Bytes, last.Issues));

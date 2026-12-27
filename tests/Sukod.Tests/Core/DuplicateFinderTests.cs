@@ -264,7 +264,7 @@ public class DuplicateFinderTests
     }
 
     [Fact]
-    public async Task Cancel_returns_within_a_second_with_the_groups_found_so_far()
+    public Task Cancel_returns_within_a_second_with_the_groups_found_so_far() => Timing.WithinASecondAsync(async () =>
     {
         using var release = new ManualResetEventSlim();
         using var cancel = new CancellationTokenSource();
@@ -284,7 +284,7 @@ public class DuplicateFinderTests
 
         Assert.True(stuck.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
         Assert.True(SpinWait.SpinUntil(() => last.LastOrDefault()?.FilesDone == 2, TimeSpan.FromSeconds(10)));
-        Assert.InRange(await cancel.CancelAndTimeAsync(search), 0, 1000);
+        var time = await cancel.CancelAndTimeAsync(search);
         var result = await search;
 
         release.Set();
@@ -293,7 +293,8 @@ public class DuplicateFinderTests
         Assert.True(result.Cancelled);
         Assert.Equal(["a", "b"], Names(tree, Assert.Single(result.Groups)));
         Assert.Empty(result.Issues);
-    }
+        return time;
+    });
 
     [Fact]
     public async Task Progress_goes_through_all_stages()
