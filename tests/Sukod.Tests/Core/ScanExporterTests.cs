@@ -61,6 +61,21 @@ public class ScanExporterTests
     }
 
     [Fact]
+    public async Task What_was_left_out_on_purpose_is_not_unreadable()
+    {
+        var tree = new FileTree("/");
+        tree.AddChildren(FileTree.Root, [new("proc", 0, 0, 1, EntryFlags.Folder | EntryFlags.Link)]);
+        tree.Complete();
+        var scan = SavedScansTests.Result(
+            tree, new("/proc", IssueReason.LeftOut, "It takes no storage."), new("/data", IssueReason.AccessDenied, "No."));
+
+        var lines = Encoding.UTF8.GetString(await Export(ScanExporter.WriteCsvAsync, scan)).Split("\r\n");
+
+        Assert.Contains("Unreadable items: 1.", lines[1]);
+        Assert.Equal(["/proc,Left out,,,,LeftOut,It takes no storage.", "/data,Unreadable,,,,AccessDenied,No."], lines[3..5]);
+    }
+
+    [Fact]
     public async Task Json_contains_the_scan_its_issues_and_all_entries()
     {
         using var json = JsonDocument.Parse(await Export(ScanExporter.WriteJsonAsync, Sample()));

@@ -320,7 +320,7 @@ internal sealed class ScanRun(ScanRequest request, IProgress<ScanProgress>? prog
     {
         lock (_gate)
             return new ScanProgress(
-                _files, _folders, _bytes, _issues.Count, Volatile.Read(ref _currentFolder), _clock.Elapsed);
+                _files, _folders, _bytes, _issues.Count(issue => issue.Reason != IssueReason.LeftOut), Volatile.Read(ref _currentFolder), _clock.Elapsed);
     }
 
     internal static IssueReason ReasonOf(Exception error) => error switch

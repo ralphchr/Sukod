@@ -413,6 +413,21 @@ public class ScannerTests
     }
 
     [Fact]
+    public async Task What_is_left_out_on_purpose_does_not_count_as_unreadable()
+    {
+        var last = new List<ScanProgress>();
+        var lister = new FakeLister((_, entries, issues, _) =>
+        {
+            entries.AddRange([File("a", 5), new("proc", 0, 0, 0, EntryFlags.Folder | EntryFlags.Link)]);
+            issues.AddRange([new(@"X:\r\proc", IssueReason.LeftOut, "It takes no storage."), new(@"X:\r\a", IssueReason.ReadError, "No.")]);
+        });
+
+        var result = await Scan(@"X:\r", lister, new DirectProgress(last.Add));
+
+        Assert.Equal((2, 1), (result.Issues.Count, last[^1].Issues));
+    }
+
+    [Fact]
     public async Task Progress_is_reported_by_time_and_ends_with_the_totals()
     {
         var reports = new List<ScanProgress>();
