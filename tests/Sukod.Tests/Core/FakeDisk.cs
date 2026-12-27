@@ -10,7 +10,7 @@ public sealed class FakeDisk : FakePlatform, IFileLister, IFileRemover
 
     private readonly SortedDictionary<string, Item> _items = new(StringComparer.Ordinal);
 
-    private sealed record Item(EntryFlags Flags, byte[] Content, uint Modified, UInt128 Id);
+    private sealed record Item(EntryFlags Flags, byte[] Content, uint Modified, UInt128 Id, long Size);
 
     /// <summary>Everything that was deleted, in order.</summary>
     public List<string> Log { get; } = [];
@@ -31,18 +31,19 @@ public sealed class FakeDisk : FakePlatform, IFileLister, IFileRemover
 
     public string[] Names => [.. _items.Keys];
 
-    public void File(string name, string content = "x", EntryFlags flags = 0, uint modified = 1000, UInt128 id = default)
+    /// <param name="size">Fills the file up with zeros to this size.</param>
+    public void File(string name, string content = "x", EntryFlags flags = 0, uint modified = 1000, UInt128 id = default, long? size = null)
     {
         if (name.Contains('\\') && !_items.ContainsKey(Parent(name)))
             Folder(Parent(name));
-        _items[name] = new Item(flags, Encoding.UTF8.GetBytes(content), modified, id);
+        _items[name] = new Item(flags, Encoding.UTF8.GetBytes(content), modified, id, size ?? Encoding.UTF8.GetByteCount(content));
     }
 
     public void Folder(string name, EntryFlags flags = 0, uint modified = 1000)
     {
         if (name.Contains('\\') && !_items.ContainsKey(Parent(name)))
             Folder(Parent(name));
-        _items[name] = new Item(flags | EntryFlags.Folder, [], modified, 0);
+        _items[name] = new Item(flags | EntryFlags.Folder, [], modified, 0, 0);
     }
 
     public void Lose(string name)
@@ -92,12 +93,13 @@ public sealed class FakeDisk : FakePlatform, IFileLister, IFileRemover
     {
         var item = _items[name];
         return new NewEntry(
-            name[(name.LastIndexOf('\\') + 1)..], item.Content.Length, item.Content.Length * 10, item.Modified, item.Flags, item.Id);
+            name[(name.LastIndexOf('\\') + 1)..], item.Size, item.Size * 10, item.Modified, item.Flags, item.Id);
     }
 
     Stream IFileLister.OpenRead(string path)
     {
-        var stream = new MemoryStream(_items[Relative(path)].Content);
+        var item = _items[Relative(path)];
+        var stream = new FilledUp(item.Content, item.Size);
         AfterOpen?.Invoke(Relative(path));
         return stream;
     }
@@ -124,7 +126,7 @@ public sealed class FakeDisk : FakePlatform, IFileLister, IFileRemover
         Assert.Equal(name.Split('\\')[^1], expected.Name);
         // the scan adds marks for hard links, which no disk has
         const EntryFlags marks = EntryFlags.HardLinked | EntryFlags.HardLinkCopy;
-        if ((item.Flags, item.Content.Length, item.Id) != (expected.Flags & ~marks, expected.Size, expected.FileId)
+        if ((item.Flags, item.Size, item.Id) != (expected.Flags & ~marks, expected.Size, expected.FileId)
             || (!isFolder && item.Modified != expected.Modified))
             throw new IOException("The item is not the expected one.");
         if (_items.Keys.Any(key => Parent(key) == name))
@@ -134,6 +136,42 @@ public sealed class FakeDisk : FakePlatform, IFileLister, IFileRemover
     }
 
     public override IFileRemover Remover => this;
+}
+
+/// <summary>A file of any size that takes no memory: the start, then zeros.</summary>
+public sealed class FilledUp(byte[] start, long size) : Stream
+{
+    public override bool CanRead => true;
+
+    public override bool CanSeek => true;
+
+    public override bool CanWrite => false;
+
+    public override long Length => size;
+
+    public override long Position { get; set; }
+
+    public override int Read(byte[] buffer, int offset, int count)
+    {
+        var got = (int)Math.Min(count, Math.Max(size - Position, 0));
+        var target = buffer.AsSpan(offset, got);
+        target.Clear();
+        if (Position < start.Length)
+            start.AsSpan((int)Position)[..(int)Math.Min(got, start.Length - Position)].CopyTo(target);
+        Position += got;
+        return got;
+    }
+
+    public override long Seek(long offset, SeekOrigin origin) =>
+        Position = offset + (origin == SeekOrigin.Begin ? 0 : origin == SeekOrigin.Current ? Position : size);
+
+    public override void Flush()
+    {
+    }
+
+    public override void SetLength(long value) => throw new NotSupportedException();
+
+    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 }
 
 /// <summary>Really deletes, but only inside one generated folder.</summary>

@@ -199,10 +199,10 @@ public sealed class CompareTests : IDisposable
         screen.Settle();
         Assert.Equal(before, scroll.Offset.Y, 1.0);
 
-        // a row that is pressed beside the page buttons stays under the pointer
+        // a row that is pressed right above the page buttons stays under the pointer
         var selected = list.SelectedIndex;
         before = scroll.Offset.Y;
-        screen.Window.MouseDown(new(315, 600), MouseButton.Left);
+        screen.Window.MouseDown(new(315, 566), MouseButton.Left);
         screen.Settle();
         Assert.NotEqual(selected, list.SelectedIndex);
         Assert.Equal(before, scroll.Offset.Y);
