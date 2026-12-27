@@ -1,0 +1,81 @@
+# Builds the files of a release and keeps them for a few days. It needs no secrets: the apk is signed later, on the
+# owner's PC, with tools/sign-apk.ps1. Only files from a run on main are for publishing: a pull request, which anyone can
+# open, makes files with the same names.
+name: release files
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - tools/**
+      - src/Sukod.Windows/**
+      - '**/*.csproj'
+      - Directory.*.props
+      - global.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  AVALONIA_TELEMETRY_OPTOUT: 1
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: sh tools/build-release.sh windows && sha256sum artifacts/Sukod.exe
+        shell: bash
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Sukod-windows
+          path: artifacts/Sukod.exe
+          if-no-files-found: error
+          retention-days: 5
+
+  start:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: Sukod-windows
+          path: downloaded
+      - name: start the exe on a PC without .NET
+        shell: powershell
+        run: |
+          Rename-Item 'C:\Program Files\dotnet' 'dotnet-away'
+          if (Get-Command dotnet -ErrorAction SilentlyContinue) { throw '.NET is still here.' }
+          tools\check-exe.ps1 downloaded\Sukod.exe
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: dotnet workload install android
+      - run: sh tools/build-release.sh android && sha256sum artifacts/Sukod-unsigned.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Sukod-android-unsigned
+          path: artifacts/Sukod-unsigned.apk
+          if-no-files-found: error
+          retention-days: 5

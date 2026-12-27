@@ -32,28 +32,88 @@ public sealed class WindowsPlatformTests : IDisposable
         }
     }
 
+    /// <summary>Scans on GitHub are the only proof of this mode, so there it must never be left out.</summary>
     [Fact]
-    public void Full_access_reads_folders_that_deny_it()
+    public async Task Full_access_reads_folders_that_deny_it_and_changes_nothing()
     {
-        Assert.SkipUnless(Environment.IsPrivilegedProcess, "Needs administrator rights.");
+        var cancel = TestContext.Current.CancellationToken;
         using var folder = new TestFolder();
-        folder.File("inside");
-        var info = new DirectoryInfo(folder.Path);
+        var file = folder.File(@"closed\deeper\inside", 5000, FileAttributes.Hidden);
+        byte[] bytes = [.. Enumerable.Range(0, 5000).Select(i => (byte)(i * 7))];
+        using (var stream = File.OpenWrite(file)) // File.WriteAllBytes refuses hidden files
+            stream.Write(bytes);
+        var closed = new DirectoryInfo(folder[@"closed"]);
+        FileSystemInfo[] items = [new FileInfo(file), new DirectoryInfo(folder[@"closed\deeper"]), closed];
+        var before = Details();
         var rule = new FileSystemAccessRule(
-            new SecurityIdentifier(WellKnownSidType.WorldSid, null), FileSystemRights.ListDirectory, AccessControlType.Deny);
-        var security = info.GetAccessControl();
-        security.AddAccessRule(rule);
-        info.SetAccessControl(security);
+            new SecurityIdentifier(WellKnownSidType.WorldSid, null), FileSystemRights.Read, AccessControlType.Deny);
+        foreach (var item in items)
+            Change(item, security => security.AddAccessRule(rule));
         try
         {
-            var entries = new List<NewEntry>();
-            _platform.CreateLister(AccessMode.Full).List(folder.Path, entries, [], TestContext.Current.CancellationToken);
-            Assert.Equal("inside", Assert.Single(entries).Name);
+            var closedOff = Permissions();
+
+            // the same process without the privilege, or the test would prove nothing
+            WindowsPlatform.SetBackupPrivilege(false);
+            var limited = await Scan(AccessMode.Standard);
+            Assert.Equal((closed.FullName, IssueReason.AccessDenied), limited.Issues.Select(issue => (issue.Path, issue.Reason)).Single());
+            Assert.Equal((false, 0L), (limited.IsComplete, limited.Tree.Size(FileTree.Root)));
+            Assert.Throws<UnauthorizedAccessException>(() => _platform.CreateLister(AccessMode.Standard).OpenRead(file).Dispose());
+
+            Assert.SkipUnless(
+                Environment.IsPrivilegedProcess || Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true",
+                "Needs administrator rights.");
+            var full = await Scan(AccessMode.Full);
+            Assert.Empty(full.Issues);
+            Assert.Equal((true, 5000L), (full.IsComplete, full.Tree.Size(FileTree.Root)));
+            Assert.Equal(file, full.Tree.FullPath(full.Tree.Count - 1));
+            using (var content = _platform.CreateLister(AccessMode.Full).OpenRead(file))
+            {
+                var read = new byte[bytes.Length];
+                content.ReadExactly(read);
+                Assert.Equal(bytes, read);
+                Assert.Equal(-1, content.ReadByte());
+            }
+
+            Assert.Equal(closedOff, Permissions());
         }
         finally
         {
-            security.RemoveAccessRule(rule);
-            info.SetAccessControl(security);
+            foreach (var item in items.Reverse())
+                Change(item, security => security.RemoveAccessRule(rule));
+        }
+
+        Assert.Equal(before, Details());
+        Assert.Equal(bytes, File.ReadAllBytes(file));
+
+        Task<ScanResult> Scan(AccessMode mode) =>
+            Scanner.ScanAsync(new ScanRequest(folder.Path, mode, _platform.CreateLister(mode)), null, cancel);
+
+        string[] Permissions() =>
+        [
+            .. items.Select(item => SecurityOf(item).GetSecurityDescriptorSddlForm(
+                AccessControlSections.Owner | AccessControlSections.Group | AccessControlSections.Access)),
+        ];
+
+        // everything below the test folder, so that nothing new goes unnoticed; reading a file may change its access date
+        string[] Details() =>
+        [
+            .. new DirectoryInfo(folder.Path).EnumerateFileSystemInfos("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 })
+                .Select(item => $"{item.FullName} {item.Attributes} {item.CreationTimeUtc:O} {item.LastWriteTimeUtc:O} {(item as FileInfo)?.Length}")
+                .Order(StringComparer.Ordinal),
+        ];
+
+        static FileSystemSecurity SecurityOf(FileSystemInfo item) =>
+            item is DirectoryInfo inner ? inner.GetAccessControl() : ((FileInfo)item).GetAccessControl();
+
+        static void Change(FileSystemInfo item, Action<FileSystemSecurity> change)
+        {
+            var security = SecurityOf(item);
+            change(security);
+            if (item is DirectoryInfo inner)
+                inner.SetAccessControl((DirectorySecurity)security);
+            else
+                ((FileInfo)item).SetAccessControl((FileSecurity)security);
         }
     }
 
