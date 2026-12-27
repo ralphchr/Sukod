@@ -18,21 +18,24 @@ internal sealed class ShellSession : IDisposable
 {
     private readonly Stream _requests, _results;
     private readonly IDisposable? _process;
-    private readonly TimeSpan _limit;
+    private readonly Func<BlockingCollection<byte[]>, CancellationToken, byte[]?> _next;
     private readonly BlockingCollection<byte[]> _answers = [];
     private byte[] _buffer = [];
     private int _start;
 
-    /// <param name="limit">How long the program may say nothing before it counts as stuck.</param>
-    public ShellSession(Stream requests, Stream results, IDisposable? process = null, TimeSpan? limit = null)
+    /// <param name="next">Takes the next piece of an answer, or null after a second without one. Tests don't wait that long.</param>
+    public ShellSession(
+        Stream requests, Stream results, IDisposable? process = null,
+        Func<BlockingCollection<byte[]>, CancellationToken, byte[]?>? next = null)
     {
-        (_requests, _results, _process, _limit) = (requests, results, process, limit ?? TimeSpan.FromMinutes(1));
+        (_requests, _results, _process) = (requests, results, process);
+        _next = next ?? ((answers, cancel) => answers.TryTake(out var piece, 1000, cancel) ? piece : null);
         new Thread(Receive) { IsBackground = true }.Start();
     }
 
     public string ReadMounts(CancellationToken cancel)
     {
-        var mounts = UnixName.Decode(ReadTo(0, cancel));
+        var mounts = UnixName.Decode(ReadTo(0, 60, cancel));
         return !mounts.EndsWith(RootCommand.Hidden, StringComparison.Ordinal) ? mounts
             : throw new InvalidOperationException(
                 "Your root app starts Sukod's commands in a place where Android hides the folders of other apps, so a scan would "
@@ -43,17 +46,19 @@ internal sealed class ShellSession : IDisposable
     /// <param name="folder">A full path without a zero, which would count as the end of one question.</param>
     public string List(string folder, List<NewEntry> entries, CancellationToken cancel)
     {
+        // find looks at some ten thousand files before it prints the first, which takes minutes on a very slow card
+        const int seconds = 300;
         _requests.Write([.. UnixName.Encode(folder), 0]);
         _requests.Flush();
 
-        while (ReadTo((byte)'/', cancel).Length > 0)
+        while (ReadTo((byte)'/', seconds, cancel).Length > 0)
         {
             cancel.ThrowIfCancellationRequested();
-            var name = UnixName.Decode(ReadTo((byte)'/', cancel));
-            entries.Add(Parse(name, Encoding.ASCII.GetString(ReadTo((byte)'\n', cancel)).Split(' ')));
+            var name = UnixName.Decode(ReadTo((byte)'/', seconds, cancel));
+            entries.Add(Parse(name, Encoding.ASCII.GetString(ReadTo((byte)'\n', seconds, cancel)).Split(' ')));
         }
 
-        var end = UnixName.Decode(ReadTo(0, cancel));
+        var end = UnixName.Decode(ReadTo(0, seconds, cancel));
         var split = end.IndexOf(' ');
         return end[(split + 1)..] is { Length: > 0 } errors ? errors
             : end[..split] == "0" ? "" : $"The listing failed with status {end[..split]}.";
@@ -95,7 +100,8 @@ internal sealed class ShellSession : IDisposable
     }
 
     /// <summary>The bytes before the next separator.</summary>
-    private ReadOnlySpan<byte> ReadTo(byte separator, CancellationToken cancel)
+    /// <param name="seconds">How long the program may say nothing before it counts as stuck.</param>
+    private ReadOnlySpan<byte> ReadTo(byte separator, int seconds, CancellationToken cancel)
     {
         var searched = 0;
         while (true)
@@ -111,9 +117,16 @@ internal sealed class ShellSession : IDisposable
             }
 
             searched = _buffer.Length - _start;
-            if (!_answers.TryTake(out var piece, (int)_limit.TotalMilliseconds, cancel))
-                throw _answers.IsCompleted ? new IOException("The process with extra access has stopped.")
-                    : new TimeoutException($"The process with extra access gave no answer for {_limit.TotalSeconds:0} seconds.");
+            byte[]? piece;
+            // one long wait would also end while Android keeps the app frozen, with the answer about to come
+            for (var waits = 1; (piece = _next(_answers, cancel)) is null; waits++)
+            {
+                if (_answers.IsCompleted)
+                    throw new IOException("The process with extra access has stopped.");
+                if (waits == seconds)
+                    throw new TimeoutException($"The process with extra access gave no answer for {seconds} seconds.");
+            }
+
             _buffer = [.. _buffer.AsSpan(_start), .. piece];
             _start = 0;
         }
