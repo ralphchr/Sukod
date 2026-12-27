@@ -1,7 +1,10 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 
 namespace Sukod.UI.Controls;
@@ -14,6 +17,7 @@ public sealed class PageScroller : ScrollViewer
 
     public PageScroller()
     {
+        ClipToBounds = false;
         AddHandler(KeyDownEvent, OnKey, RoutingStrategies.Tunnel);
         AddHandler(PointerPressedEvent, (_, _) => _isUsingKeys = false, RoutingStrategies.Tunnel);
     }
@@ -21,6 +25,14 @@ public sealed class PageScroller : ScrollViewer
     protected override Type StyleKeyOverride => typeof(ScrollViewer);
 
     private Thickness Bars => (Content as Control)?.Margin ?? default;
+
+    protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
+    {
+        base.OnApplyTemplate(e);
+        // cut only at the top, where a phone has its clock: at the bottom the page runs on behind the gesture bar
+        if (e.NameScope.Find<ScrollContentPresenter>("PART_ContentPresenter") is { } presenter)
+            (presenter.ClipToBounds, presenter.Clip) = (false, new RectangleGeometry(new Rect(-1000, 0, 100_000, 100_000)));
+    }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {

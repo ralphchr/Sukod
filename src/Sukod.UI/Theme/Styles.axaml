@@ -378,6 +378,9 @@
   <Style Selector="RadioButton.choice:checked /template/ Ellipse#Dot"><Setter Property="IsVisible" Value="True" /></Style>
 
   <!-- short feedback, only when motion is allowed -->
+  <!-- a page that scrolls runs on behind the gesture bar of a phone -->
+  <Style Selector="ContentControl#Body, :is(UserControl).page"><Setter Property="ClipToBounds" Value="False" /></Style>
+
   <Style Selector=".motion Button /template/ Border#Shine">
     <Setter Property="Transitions"><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.14" /></Transitions></Setter>
   </Style>

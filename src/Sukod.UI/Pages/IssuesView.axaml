@@ -19,7 +19,7 @@
       </StackPanel>
     </DockPanel>
     <Border Classes="card" Padding="12">
-      <ListBox ItemsSource="{Binding Rows}" AutomationProperties.Name="Items that couldn't be read">
+      <ListBox ItemsSource="{Binding Rows}" AutomationProperties.Name="{Binding Title}">
         <ListBox.ItemTemplate>
           <DataTemplate DataType="p:IssueRow">
             <StackPanel Margin="0,10">
