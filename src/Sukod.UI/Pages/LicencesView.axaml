@@ -19,7 +19,7 @@
       <ListBox ItemsSource="{Binding Texts}" AutomationProperties.Name="Licences">
         <ListBox.ItemTemplate>
           <DataTemplate DataType="p:LicenceText">
-            <Panel>
+            <Panel MaxWidth="760" HorizontalAlignment="Left">
               <TextBlock Classes="title wrap" Text="{Binding Text}" IsVisible="{Binding IsHeading}" Margin="0,16,0,4" />
               <TextBlock Classes="strong wrap" Text="{Binding Text}" IsVisible="{Binding IsPart}" Margin="0,12,0,4" />
               <TextBlock Classes="small wrap" Text="{Binding Text}" IsVisible="{Binding IsPlain}" Margin="0,4" />
