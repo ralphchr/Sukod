@@ -20,6 +20,7 @@ public sealed class DuplicatesTests : IDisposable
     private readonly FakeDisk _disk = new();
     private readonly Shell _shell;
     private Action? _whileChecking;
+    private Action? _afterComparing;
 
     public DuplicatesTests()
     {
@@ -27,10 +28,8 @@ public sealed class DuplicatesTests : IDisposable
         _shell = new Shell(Fake.Of<IPlatform>((name, arguments) => name switch
         {
             "CreateLister" or "get_Remover" => _disk,
-            "get_ProtectedPaths" => new ProtectedPaths([$@"{FakeDisk.Root}\Windows"], [])
-            {
-                ProgramFolders = [$@"{FakeDisk.Root}\Program Files", $@"{FakeDisk.Root}\Users\*\AppData", $@"{FakeDisk.Root}\Android"],
-            },
+            // read after the files were compared, right before the groups are made ready
+            "get_ProtectedPaths" => Protected(),
             // read right before the question
             "get_SyncedFolders" => Synced(),
             _ => typeof(IPlatform).GetMethod(name)!.Invoke(_sample, arguments),
@@ -38,6 +37,15 @@ public sealed class DuplicatesTests : IDisposable
     }
 
     public void Dispose() => _sample.Dispose();
+
+    private ProtectedPaths Protected()
+    {
+        _afterComparing?.Invoke();
+        return new([$@"{FakeDisk.Root}\Windows"], [])
+        {
+            ProgramFolders = [$@"{FakeDisk.Root}\Program Files", $@"{FakeDisk.Root}\Users\*\AppData", $@"{FakeDisk.Root}\Android"],
+        };
+    }
 
     private string[] Synced()
     {
@@ -442,6 +450,31 @@ public sealed class DuplicatesTests : IDisposable
         _disk.AfterOpen = null;
         await page.SearchAsync();
         Assert.Equal((20, ""), (Groups(page).Length, page.Note));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_stop_while_the_list_is_made_ready_leaves_out_the_smallest(bool isLate)
+    {
+        for (var i = 0; i < 6000; i++)
+            Copies($@"{i / 100}\{i}", 2, 1000 + i);
+        var page = await ScanAsync();
+        _afterComparing = () =>
+        {
+            _shell.Work!.Stop();
+            if (isLate)
+                Thread.Sleep(700);
+        };
+
+        await page.SearchAsync();
+
+        var groups = Groups(page);
+        Assert.Equal(6999, groups[0].Source.Size);
+        // without a delay the time is enough for all, unless the PC is very busy, and then it says so
+        Assert.Equal(groups.Length < 6000, page.Note.StartsWith("The search was stopped, so there can be more duplicates."));
+        if (isLate)
+            Assert.Equal((5000, 2000), (groups.Length, groups[^1].Source.Size));
     }
 
     [AvaloniaFact]

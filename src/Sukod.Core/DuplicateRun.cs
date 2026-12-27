@@ -99,7 +99,7 @@ internal sealed class DuplicateRun(
             _closed = _cancelled;
         }
 
-        var seen = new Dictionary<(long, ContentHash), int>();
+        var seen = new Dictionary<(long, ContentHash), int>(hashes.Length);
         var groups = new Dictionary<(long, ContentHash), List<int>>();
         for (var i = 0; i < hashes.Length; i++)
         {
