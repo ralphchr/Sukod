@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
 using Sukod.Core;
 
 namespace Sukod.Tests;
@@ -51,6 +53,18 @@ public sealed class TestFolder : IDisposable
         _junctions.Add(path);
         return path;
     }
+
+    /// <summary>The same path with short names, such as PROGRA~1. Skips the test on a drive without them.</summary>
+    public static string ShortPath(string path)
+    {
+        var name = new StringBuilder(1000);
+        Assert.NotEqual(0u, GetShortPathNameW(path, name, (uint)name.Capacity));
+        Assert.SkipWhen(System.IO.Path.GetFileName(name.ToString()) == System.IO.Path.GetFileName(path), "This drive has no short names.");
+        return name.ToString();
+    }
+
+    [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint GetShortPathNameW(string path, StringBuilder name, uint size);
 
     public void Dispose()
     {
