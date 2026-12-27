@@ -38,17 +38,20 @@ public sealed class WindowsPlatformTests : IDisposable
     {
         var cancel = TestContext.Current.CancellationToken;
         using var folder = new TestFolder();
-        var file = folder.File(@"closed\deeper\inside", 5000);
+        var file = folder.File(@"closed\deeper\inside", 5000, FileAttributes.Hidden);
+        byte[] bytes = [.. Enumerable.Range(0, 5000).Select(i => (byte)(i * 7))];
+        using (var stream = File.OpenWrite(file)) // File.WriteAllBytes refuses hidden files
+            stream.Write(bytes);
         var closed = new DirectoryInfo(folder[@"closed"]);
         FileSystemInfo[] items = [new FileInfo(file), new DirectoryInfo(folder[@"closed\deeper"]), closed];
-        var dates = Dates();
+        var before = Details();
         var rule = new FileSystemAccessRule(
             new SecurityIdentifier(WellKnownSidType.WorldSid, null), FileSystemRights.Read, AccessControlType.Deny);
         foreach (var item in items)
             Change(item, security => security.AddAccessRule(rule));
         try
         {
-            var before = Permissions();
+            var closedOff = Permissions();
 
             // the same process without the privilege, or the test would prove nothing
             WindowsPlatform.SetBackupPrivilege(false);
@@ -65,9 +68,14 @@ public sealed class WindowsPlatformTests : IDisposable
             Assert.Equal((true, 5000L), (full.IsComplete, full.Tree.Size(FileTree.Root)));
             Assert.Equal(file, full.Tree.FullPath(full.Tree.Count - 1));
             using (var content = _platform.CreateLister(AccessMode.Full).OpenRead(file))
-                Assert.Equal(5000, content.Length);
+            {
+                var read = new byte[bytes.Length];
+                content.ReadExactly(read);
+                Assert.Equal(bytes, read);
+                Assert.Equal(-1, content.ReadByte());
+            }
 
-            Assert.Equal(before, Permissions());
+            Assert.Equal(closedOff, Permissions());
         }
         finally
         {
@@ -75,7 +83,8 @@ public sealed class WindowsPlatformTests : IDisposable
                 Change(item, security => security.RemoveAccessRule(rule));
         }
 
-        Assert.Equal(dates, Dates());
+        Assert.Equal(before, Details());
+        Assert.Equal(bytes, File.ReadAllBytes(file));
 
         Task<ScanResult> Scan(AccessMode mode) =>
             Scanner.ScanAsync(new ScanRequest(folder.Path, mode, _platform.CreateLister(mode)), null, cancel);
@@ -86,7 +95,13 @@ public sealed class WindowsPlatformTests : IDisposable
                 AccessControlSections.Owner | AccessControlSections.Group | AccessControlSections.Access)),
         ];
 
-        DateTime[] Dates() => [.. items.Select(item => File.GetLastWriteTimeUtc(item.FullName))];
+        // everything below the test folder, so that nothing new goes unnoticed; reading a file may change its access date
+        string[] Details() =>
+        [
+            .. new DirectoryInfo(folder.Path).EnumerateFileSystemInfos("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 })
+                .Select(item => $"{item.FullName} {item.Attributes} {item.CreationTimeUtc:O} {item.LastWriteTimeUtc:O} {(item as FileInfo)?.Length}")
+                .Order(StringComparer.Ordinal),
+        ];
 
         static FileSystemSecurity SecurityOf(FileSystemInfo item) =>
             item is DirectoryInfo inner ? inner.GetAccessControl() : ((FileInfo)item).GetAccessControl();

@@ -2,6 +2,13 @@
 # apksigner asks for the password itself, so it never gets into a command, a file or this script.
 # Usage: powershell -ExecutionPolicy Bypass -File tools\sign-apk.ps1 <key file>
 #
+# The files come from a run on main that was started by hand, never from a pull request, which anyone can open:
+#   gh workflow run release.yml --ref main
+# and when it is done:
+#   $run = gh run list --workflow release.yml --branch main --event workflow_dispatch --status success --limit 1 --json databaseId --jq '.[0].databaseId'
+#   gh run download $run -n Sukod-windows -D artifacts
+#   gh run download $run -n Sukod-android-unsigned -D artifacts
+#
 # The key is made once and then used for every version, because Android only updates an app with the same key.
 # Keep it outside this folder, with a copy in a second safe place. The name in it can be seen by everyone.
 #   keytool -genkeypair -keystore "$HOME\sukod-release.keystore" -alias sukod -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=ralphchr"

@@ -1,13 +1,17 @@
 # Builds the files of a release and keeps them for a few days. It needs no secrets: the apk is signed later, on the
-# owner's PC, with tools/sign-apk.ps1.
+# owner's PC, with tools/sign-apk.ps1. Only files from a run on main are for publishing: a pull request, which anyone can
+# open, makes files with the same names.
 name: release files
 
 on:
   workflow_dispatch:
+  push:
+    tags: ['v*']
   pull_request:
     paths:
       - .github/workflows/release.yml
       - tools/**
+      - src/Sukod.Windows/**
       - '**/*.csproj'
       - Directory.*.props
       - global.json
