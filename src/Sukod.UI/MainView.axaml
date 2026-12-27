@@ -18,6 +18,7 @@
     <DataTemplate DataType="p:DuplicatesPage"><p:DuplicatesView /></DataTemplate>
     <DataTemplate DataType="p:ComparePage"><p:CompareView /></DataTemplate>
     <DataTemplate DataType="p:AppsPage"><p:AppsView /></DataTemplate>
+    <DataTemplate DataType="p:LicencesPage"><p:LicencesView /></DataTemplate>
 
     <!-- rows that several pages show -->
     <DataTemplate DataType="p:ShareRow">
@@ -151,7 +152,8 @@
       </StackPanel>
     </Panel>
 
-    <Border Name="Scrim" Background="{DynamicResource Scrim}" IsVisible="{Binding Dialog, Converter={x:Static ObjectConverters.IsNotNull}}">
+    <!-- also behind the clock and the gesture bar -->
+    <Border Name="Scrim" Margin="-200" Padding="200" Background="{DynamicResource Scrim}" IsVisible="{Binding Dialog, Converter={x:Static ObjectConverters.IsNotNull}}">
       <c:Glass Name="Question" MaxWidth="520" Margin="24" Padding="32" HorizontalAlignment="Center" VerticalAlignment="Center"
                DataContext="{Binding Dialog}" x:DataType="ui:Dialog" KeyboardNavigation.TabNavigation="Cycle"
                AutomationProperties.Name="{Binding Title}">

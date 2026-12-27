@@ -100,7 +100,7 @@
 
         <Border Classes="card" c:TilePanel.Span="5" IsVisible="{Binding !HasUsage}">
           <StackPanel Spacing="12">
-            <TextBlock Classes="title" Text="Not readable" />
+            <TextBlock Classes="title" Text="{Binding IssueTitle}" />
             <TextBlock Classes="wrap" Text="{Binding IssueText}" />
             <Button Content="Show the list" Command="{Binding ShowIssues}" IsVisible="{Binding HasIssues}" />
           </StackPanel>

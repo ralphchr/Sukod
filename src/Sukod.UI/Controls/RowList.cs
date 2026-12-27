@@ -15,6 +15,7 @@ public class RowList : ListBox
 {
     private bool _isHeld;
     private object? _pressed;
+    private object? _justMarked;
 
     public RowList()
     {
@@ -28,6 +29,7 @@ public class RowList : ListBox
         };
         // before a button in the row takes it
         AddHandler(PointerPressedEvent, (_, e) => (_isHeld, _pressed) = (false, RowOf(e) is { } row ? ItemFromContainer(row) : null), RoutingStrategies.Tunnel);
+        AddHandler(ScrollGestureEvent, (_, _) => Scrolled(), handledEventsToo: true);
     }
 
     /// <summary>True from a long press until no row is marked any more.</summary>
@@ -68,7 +70,20 @@ public class RowList : ListBox
         if (!IsMarking)
             Selection.Clear();
         SelectionMode = SelectionMode.Multiple | SelectionMode.Toggle;
-        Selection.Select(IndexFromContainer(row));
+        var index = IndexFromContainer(row);
+        _justMarked = Selection.IsSelected(index) ? null : _pressed;
+        Selection.Select(index);
+    }
+
+    // a finger that rested on a row before it scrolls never meant the row, which may be out of sight soon
+    private void Scrolled()
+    {
+        if (!_isHeld || _justMarked is not { } item)
+            return;
+        _justMarked = null;
+        // gone in the meantime means -1, and that would unmark the first row
+        if (ItemsView.IndexOf(item) is >= 0 and var index)
+            Selection.Deselect(index);
     }
 
     private static ListBoxItem? RowOf(RoutedEventArgs e) => (e.Source as Visual)?.FindAncestorOfType<ListBoxItem>(true);

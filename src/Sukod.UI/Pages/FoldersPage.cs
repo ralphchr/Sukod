@@ -268,6 +268,7 @@ public sealed class TreeRow(FoldersPage page, int index, int depth) : Observable
             if (!Set(ref _isOpen, value))
                 return;
             Changed(nameof(Arrow));
+            Changed(nameof(ArrowLabel));
             Changed(nameof(Label));
         }
     }
