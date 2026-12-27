@@ -1,6 +1,10 @@
 namespace Sukod.UI.Pages;
 
-public sealed record LicenceText(string Text, bool IsHeading);
+/// <param name="IsPart">The name of a smaller part below a heading.</param>
+public sealed record LicenceText(string Text, bool IsHeading = false, bool IsPart = false)
+{
+    public bool IsPlain => !IsHeading && !IsPart;
+}
 
 /// <summary>The licences of everything that is in the app.</summary>
 public sealed class LicencesPage(Shell shell) : Page(shell)
@@ -16,7 +20,8 @@ public sealed class LicencesPage(Shell shell) : Page(shell)
         return [.. file.ReadToEnd().ReplaceLineEndings("\n").Split("\n\n", StringSplitOptions.RemoveEmptyEntries)
             .Select(text => text.Trim('\n')).Where(text => text.Length > 0)
             // a heading of the file stands between two rulers
-            .Select(text => text.Split('\n') is [_, ['#', '#', ' ', .. var heading], _] ? new LicenceText(heading, true)
-                : text.StartsWith("# ") ? new LicenceText(text[2..], true) : new LicenceText(text, false))];
+            .Select(text => text.Split('\n') is [_, ['#', '#', ' ', .. var heading], _] ? new LicenceText(heading, IsHeading: true)
+                : text.StartsWith("# ") ? new LicenceText(text[2..], IsHeading: true)
+                : text.StartsWith("### ") ? new LicenceText(text[4..], IsPart: true) : new LicenceText(text))];
     }
 }

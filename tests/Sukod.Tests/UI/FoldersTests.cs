@@ -838,6 +838,34 @@ public sealed class FoldersTests : IDisposable
     }
 
     /// <summary>One folder with many generated files.</summary>
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Coming_back_to_a_huge_folder_keeps_what_was_marked_meanwhile(bool marked)
+    {
+        var tree = new FileTree(@"S:\");
+        var folder = tree.AddChildren(FileTree.Root, [new NewEntry("Many", 0, 0, 0, EntryFlags.Folder), new NewEntry("Notes.txt", 5, 5, 1, EntryFlags.None)]);
+        tree.AddChildren(folder, Enumerable.Range(0, 200_000).Select(i => new NewEntry($"{i}.bin", 100, 100, 1, EntryFlags.None)).ToArray());
+        tree.Complete();
+        _shell.Use(SamplePlatform.Scan(tree));
+        var page = (FoldersPage)_shell.Tabs[2].Page;
+        await page.Loaded;
+        _shell.Show(page);
+        using var screen = new Screen(new MainView(_shell), 412, 915);
+        screen.Capture();
+        page.View = FolderView.Map;
+        page.LookAt(folder);
+        page.View = FolderView.List;
+        var list = screen.Window.GetVisualDescendants().OfType<RowList>().Single();
+        Assert.Equal((2, 0), (page.Rows.Count, page.SelectedCount));
+        if (marked)
+            list.Selection.Select(1);
+        await Wait.UntilAsync(() => page.Rows.Count > 2);
+        await Task.Delay(100);
+        screen.Settle();
+        Assert.Equal(marked ? "Notes.txt" : "Many", Assert.IsType<TreeRow>(Assert.Single(list.Selection.SelectedItems)).Name);
+    }
+
     private FoldersPage ShowMany(int count)
     {
         var tree = new FileTree(@"S:\");

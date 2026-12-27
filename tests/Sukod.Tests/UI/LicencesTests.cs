@@ -23,11 +23,12 @@ public sealed class LicencesTests : IDisposable
         using var file = new StreamReader(typeof(App).Assembly.GetManifestResourceStream("THIRD-PARTY-NOTICES.md")!);
         var page = new LicencesPage(_shell);
         Assert.Equal(Words(file.ReadToEnd().Split('\n').Where(line => !line.StartsWith("=====")).Select(line => line.TrimStart('#'))),
-            Words(page.Texts.SelectMany(text => text.Text.Split('\n')).Where(line => !line.StartsWith("====="))));
+            Words(page.Texts.SelectMany(text => text.Text.Split('\n')).Where(line => !line.StartsWith("=====")).Select(line => line.TrimStart('#'))));
         var headings = page.Texts.Where(text => text.IsHeading).Select(text => text.Text).ToList();
         Assert.Equal("Third-party notices", headings[0]);
         Assert.Equal(Enumerable.Range(1, headings.Count - 1), headings.Skip(1).Select(heading => int.Parse(heading.Split('.')[0])));
         Assert.Contains(headings, heading => heading.EndsWith("Avalonia"));
+        Assert.Contains(page.Texts, text => text is { IsPart: true, Text: "WPF" });
 
         static string Words(IEnumerable<string> lines) => string.Join(" ", lines.SelectMany(line => line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
     }

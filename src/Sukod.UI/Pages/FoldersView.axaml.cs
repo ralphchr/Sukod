@@ -77,7 +77,9 @@ public partial class FoldersView : UserControl
     private async Task ShowPlaceAsync(bool takeFocus)
     {
         ShowChart(Page.View switch { FolderView.Map => new TreemapView(), FolderView.Ring => new PieChart(), _ => null });
-        if (Page.IsList && await Page.RevealAsync() is { } row && IsLoaded && Page.IsList)
+        if (Page.IsList && await Page.RevealAsync() is { } row && IsLoaded && Page.IsList
+            // a huge folder takes a moment, and Delete must never get more than the user marked in it
+            && List.Selection.Count == 0)
             GoTo(row, takeFocus);
     }
 
