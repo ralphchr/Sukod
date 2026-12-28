@@ -473,6 +473,35 @@ public sealed class DeleteFlowTests : IDisposable
         Assert.False(DeleteFlow.TouchesSyncedFolder(tree, [index], []));
     }
 
+    [AvaloniaFact]
+    public async Task Phone_never_mentions_a_bin_except_that_it_has_none()
+    {
+        _platform.Files.HasRecycleBin = false;
+        var tree = new FileTree("/storage/emulated/0");
+        var file = tree.AddChildren(FileTree.Root, [new NewEntry("Sample.bin", 5, 5, 0, EntryFlags.Hidden), new NewEntry("Copy.bin", 5, 5, 0, 0)]);
+        tree.Complete();
+
+        // these files don't exist, so this also gets to the texts about a failure
+        var deleting = DeleteFlow.RunAsync(_shell, SamplePlatform.Scan(tree), [file, file + 1]);
+        var first = await QuestionAsync();
+        await AgreeAsync();
+        var second = await QuestionAsync();
+        await AgreeAsync();
+        await deleting;
+        _shell.Notice!.Act();
+        var problems = Assert.IsType<IssuesPage>(_shell.Page);
+        // a copy that went together with its duplicate is gone and a problem
+        var report = new DeletionReport([file, file + 1], [new(tree.FullPath(file), IssueReason.ReadError, "It went too.")], 5, 0, true);
+        Assert.Equal("Stopped. 1 item deleted. 5 B freed. Also gone: 1 item.", DeleteFlow.Summary(tree, report));
+
+        Assert.EndsWith("This is deleted for good.", first.Text);
+        Assert.StartsWith("Android has no Recycle Bin. 2 files will be gone at once", second.Text);
+        Assert.All(
+            [first.Title, first.Text, .. first.Notes, .. first.Items, second.Title, second.Text.Replace("Android has no Recycle Bin.", ""), .. second.Items,
+                problems.Title, .. problems.Rows.Select(row => row.ToString())],
+            text => Assert.DoesNotContain("Recycle Bin", text));
+    }
+
     [Theory]
     [InlineData(0, true, "1 item will be gone at once")]
     [InlineData(7, true, "7 files will be gone at once")]
