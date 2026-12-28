@@ -73,21 +73,54 @@ public class LibrariesTests
     }
 
     [Fact]
-    public async Task A_file_that_is_held_for_a_moment_is_replaced_afterwards()
+    public void A_file_that_is_held_for_good_is_named()
     {
         using var root = new TestFolder();
         var path = Path.Join(Unpack(root.Path, false), "second.dll");
         File.WriteAllBytes(path, First);
-        var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        using var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
 
         var error = Assert.Throws<IOException>(() => Unpack(root.Path, false));
         Assert.StartsWith($"{path} can't be replaced. ", error.Message);
+    }
 
-        var unpack = Task.Run(() => Unpack(root.Path, false), TestContext.Current.CancellationToken);
-        await Task.Delay(300, TestContext.Current.CancellationToken);
-        Assert.False(unpack.IsCompleted);
-        held.Dispose();
-        await unpack;
+    [Fact]
+    public void A_held_file_is_tried_again_no_matter_how_long_it_takes_to_write_the_new_one()
+    {
+        using var root = new TestFolder();
+        var folder = Unpack(root.Path, false);
+        File.WriteAllBytes(folder + @"\second.dll", First);
+        using var held = new FileStream(folder + @"\second.dll", FileMode.Open, FileAccess.Read, FileShare.Read);
+        var isSlow = true;
+        using var packed = new Watched(() =>
+        {
+            var unfinished = new DirectoryInfo(folder).GetFiles().SingleOrDefault(file => file.Extension != ".dll");
+            if (unfinished is { Length: > 0 })
+                held.Dispose(); // it is written completely, so the first attempt to replace the held file has failed
+            else if (unfinished is not null && isSlow)
+            {
+                Thread.Sleep(1100);
+                isSlow = false;
+            }
+        });
+
+        Libraries.Unpack(packed, root.Path, "1.2.3", false).ForEach(file => file.Dispose());
+        Assert.False(held.CanRead);
+        Unpack(root.Path, false);
+    }
+
+    [Fact]
+    public void No_file_stays_open_when_the_packed_copy_cannot_be_read()
+    {
+        using var root = new TestFolder();
+        var path = Path.Join(Unpack(root.Path, false), "first.dll");
+        using var packed = new Watched(CheckClosed);
+
+        Assert.Throws<IOException>(() => Libraries.Unpack(packed, root.Path, "1.2.3", false));
+        CheckClosed();
+
+        // throws while anything has the file open
+        void CheckClosed() => File.OpenWrite(path).Dispose();
     }
 
     [Fact]
@@ -109,19 +142,25 @@ public class LibrariesTests
     {
         using var root = new TestFolder();
         var folder = Directory.CreateDirectory(Path.Join(root.Path, "Sukod", "1.2.3")).FullName;
-        using var packed = new FullDrive(folder, error);
+        using var packed = new Watched(() =>
+        {
+            if (Directory.GetFileSystemEntries(folder).Length > 0)
+                throw new IOException("", unchecked((int)0x80070000) | error);
+        });
 
         var message = Assert.Throws<IOException>(() => Libraries.Unpack(packed, root.Path, "1.2.3", false)).Message;
         Assert.Equal($"The drive is full. It needs about {ByteSize.Format(First.Length + Second.Length)} for {folder}.", message);
         Assert.Empty(Directory.GetFileSystemEntries(folder));
     }
 
-    /// <summary>Fails like Windows does on a full drive, as soon as a file is made in the folder.</summary>
-    private sealed class FullDrive(string folder, int error) : MemoryStream(Packed().ToArray())
+    /// <summary>The packed files, with an action that runs before each time they are read.</summary>
+    private sealed class Watched(Action beforeRead) : MemoryStream(Packed().ToArray())
     {
-        public override int Read(byte[] buffer, int offset, int count) =>
-            Directory.GetFileSystemEntries(folder).Length == 0 ? base.Read(buffer, offset, count)
-                : throw new IOException("", unchecked((int)0x80070000) | error);
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            beforeRead();
+            return base.Read(buffer, offset, count);
+        }
     }
 
     [Fact]

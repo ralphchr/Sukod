@@ -112,7 +112,7 @@ internal static class Libraries
         var unfinished = $"{path}.{Guid.NewGuid():N}";
         try
         {
-            for (var end = Environment.TickCount64 + 1000; ; Thread.Sleep(50))
+            for (var attempt = 1; ; attempt++, Thread.Sleep(50))
             {
                 try
                 {
@@ -126,7 +126,7 @@ internal static class Libraries
                             $"The drive is full. It needs about {ByteSize.Format(library.Archive.Entries.Sum(entry => entry.Length))} "
                             + $"for {Path.GetDirectoryName(path)}.", e);
                     // a virus scanner, or another start at the same moment, can hold a new file for a short time
-                    if (Environment.TickCount64 > end)
+                    if (attempt == 20)
                         throw new IOException($"{path} can't be replaced. {e.Message}", e);
                 }
             }
@@ -158,18 +158,27 @@ internal static class Libraries
         if (!File.Exists(path) || (isPrivileged && !IsProtected(new FileInfo(path))))
             return null;
         var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        using var content = library.Open();
-        byte[] expected = new byte[1 << 16], found = new byte[1 << 16];
-        while (true)
+        try
         {
-            var count = content.ReadAtLeast(expected, expected.Length, false);
-            var same = expected.AsSpan(0, count).SequenceEqual(found.AsSpan(0, file.ReadAtLeast(found, found.Length, false)));
-            if (same && count > 0)
-                continue;
-            if (same)
-                return file;
+            using var content = library.Open();
+            byte[] expected = new byte[1 << 16], found = new byte[1 << 16];
+            while (true)
+            {
+                var count = content.ReadAtLeast(expected, expected.Length, false);
+                var same = expected.AsSpan(0, count).SequenceEqual(found.AsSpan(0, file.ReadAtLeast(found, found.Length, false)));
+                if (same && count > 0)
+                    continue;
+                if (same)
+                    return file;
+                file.Dispose();
+                return null;
+            }
+        }
+        catch
+        {
+            // left open, it would keep every further attempt from replacing it
             file.Dispose();
-            return null;
+            throw;
         }
     }
 
