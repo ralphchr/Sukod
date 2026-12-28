@@ -46,6 +46,9 @@ public partial class FoldersView : UserControl
 
     private FoldersPage Page => (FoldersPage)DataContext!;
 
+    /// <summary>Where Delete stays off until the user marks something. Coming back to a place marks nothing there.</summary>
+    private bool IsPhone => this.FindAncestorOfType<MainView>()!.Classes.Contains("tight");
+
     protected override void OnLoaded(RoutedEventArgs e)
     {
         base.OnLoaded(e);
@@ -80,11 +83,15 @@ public partial class FoldersView : UserControl
         if (Page.IsList && await Page.RevealAsync() is { } row && IsLoaded && Page.IsList
             // a huge folder takes a moment, and Delete must never get more than the user marked in it
             && List.Selection.Count == 0)
-            GoTo(row, takeFocus);
+            // on a phone the row gets the focus instead of a mark
+            GoTo(row, takeFocus || (IsPhone && !IsUsingKeys()), !IsPhone);
+
+        bool IsUsingKeys() => TopLevel.GetTopLevel(this)?.FocusManager.GetFocusedElement() is Control focused && focused.Classes.Contains(":focus-visible");
     }
 
     private void ShowChart(EntryChart? chart)
     {
+        var isNewPlace = IsPhone && _chart is null && List.Selection.Count == 0;
         _chart = chart;
         Picture.Content = chart;
         SizeMap(Picture.Bounds.Height);
@@ -98,7 +105,7 @@ public partial class FoldersView : UserControl
         chart.Tree = scan.Tree;
         chart.IsIncomplete = scan.IsIncomplete;
         chart.Folder = scan.Folder;
-        chart.Selected = scan.Selected;
+        chart.Selected = isNewPlace ? null : scan.Selected;
         chart.PlaceChanged += (_, _) => page.LookAt(chart.Folder, chart.Selected);
         // or a small tile that the arrow keys reach could stay under the fade
         chart.AddHandler(RequestBringIntoViewEvent, (_, e) =>
@@ -171,12 +178,13 @@ public partial class FoldersView : UserControl
         }
     }
 
-    private void GoTo(TreeRow row, bool takeFocus = true)
+    private void GoTo(TreeRow row, bool takeFocus = true, bool mark = true)
     {
         var index = Page.Rows.IndexOf(row);
         if (index < 0)
             return;
-        List.SelectedIndex = index;
+        if (mark)
+            List.SelectedIndex = index;
         List.ScrollIntoView(index);
         // rows out of sight exist only after the next layout
         if (takeFocus)

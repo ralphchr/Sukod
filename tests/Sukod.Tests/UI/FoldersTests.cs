@@ -371,9 +371,10 @@ public sealed class FoldersTests : IDisposable
         _shell.Use(SamplePlatform.Scan(tree));
         var page = (FoldersPage)_shell.Tabs[2].Page;
         page.View = FolderView.Map;
-        page.LookAt(FileTree.Root, 1);
         _shell.Show(page);
         using var screen = new Screen(new MainView(_shell), width, 700);
+        await ChartAsync<TreemapView>(screen);
+        page.LookAt(FileTree.Root, 1);
         await ChartAsync<TreemapView>(screen);
         screen.Capture($"folders-map-{width}-long");
         var size = screen.Window.GetVisualDescendants().OfType<TextBlock>().Single(text => text is { Name: "MarkedSize" });
@@ -459,9 +460,9 @@ public sealed class FoldersTests : IDisposable
         page.SelectedCount = 12_345;
         screen.Capture($"folders-actions-{width}");
         screen.CheckFits("actions");
-        page.LookAt(page.Rows[0].Index, page.Rows[2].Index);
         page.View = FolderView.List;
         page.View = view;
+        page.LookAt(page.Rows[0].Index, page.Rows[2].Index);
         await Check("-inside");
         Assert.Equal(("Marked: Videos part 1", page.Scan.SizeText(page.Marked!.Value)), (page.MarkedText, page.MarkedSize));
         Assert.All([page.MarkedText, page.MarkedSize], shown => Assert.Contains(screen.Window.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible && text.Text == shown));
@@ -601,12 +602,64 @@ public sealed class FoldersTests : IDisposable
         }
 
         Assert.True(page.Rows[0].IsOpen);
-        Assert.Equal([0], list.Selection.SelectedIndexes);
+        Assert.Equal(inPicture ? [] : [0], list.Selection.SelectedIndexes);
         await HoldAsync(screen, list, 3);
         Tap(screen, list, 4);
         // the folder around them would take everything else in it along
         Assert.Equal([3, 4], list.Selection.SelectedIndexes);
         Assert.Equal("Delete 2 items", page.DeleteText);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(412, 915, true)]
+    [InlineData(915, 412, true)]
+    [InlineData(1280, 820, false)]
+    public async Task Coming_back_shows_the_place_and_marks_it_only_on_a_large_screen(int width, int height, bool isPhone)
+    {
+        var page = await ScanAsync();
+        using var screen = new Screen(new MainView(_shell), width, height);
+        screen.Capture();
+        var folder = page.Rows[^3].Index;
+        page.View = FolderView.Map;
+        await ChartAsync<TreemapView>(screen);
+        page.LookAt(FileTree.Root, folder);
+        await ChartAsync<TreemapView>(screen);
+        Assert.Equal((folder, "Delete 1 item"), (page.Marked, page.DeleteText));
+
+        page.View = FolderView.List;
+        Check();
+        _shell.OpenSearch();
+        screen.Settle();
+        Assert.True(_shell.Back());
+        await page.Loaded;
+        Check();
+
+        // the map agrees with the list, also when the search was opened from there
+        page.View = FolderView.Map;
+        await ChartAsync<TreemapView>(screen);
+        Assert.Equal(isPhone ? null : folder, page.Marked);
+        page.LookAt(FileTree.Root, folder);
+        Assert.Equal(folder, page.Marked);
+        page.View = FolderView.Ring;
+        await ChartAsync<PieChart>(screen);
+        Assert.Equal(folder, page.Marked);
+        _shell.OpenSearch();
+        screen.Settle();
+        Assert.True(_shell.Back());
+        await ChartAsync<PieChart>(screen);
+        Assert.Equal(isPhone ? null : folder, page.Marked);
+
+        void Check()
+        {
+            screen.Settle();
+            var list = screen.Window.GetVisualDescendants().OfType<RowList>().Single();
+            Assert.Equal(isPhone ? (0, "Delete") : (1, "Delete 1 item"), (list.Selection.Count, page.DeleteText));
+            Assert.Equal(!isPhone, screen.Window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "Delete").IsEffectivelyEnabled);
+            var row = list.ContainerFromIndex(page.Rows.Count - 3)!;
+            Assert.InRange(row.TranslatePoint(default, list)!.Value.Y, 0, list.Bounds.Height - row.Bounds.Height);
+            if (isPhone)
+                Assert.Contains(":focus-visible", row.Classes);
+        }
     }
 
     [AvaloniaFact]
@@ -668,6 +721,43 @@ public sealed class FoldersTests : IDisposable
             list.Scroll.Offset = default;
             screen.Settle();
         }
+    }
+
+    [AvaloniaFact]
+    public async Task Second_finger_that_scrolls_leaves_no_mark_out_of_sight()
+    {
+        var page = ShowMany(200);
+        await page.Loaded;
+        await page.OpenAsync(page.Rows[0]);
+        _shell.Show(page);
+        using var screen = new Screen(new MainView(_shell), 412, 915);
+        screen.Capture();
+        var list = screen.Window.GetVisualDescendants().OfType<RowList>().Single();
+        list.Selection.Clear();
+        var (place, other) = (Place(screen, list, 1), Place(screen, list, 9));
+        var first = screen.Window.TouchBegin(place);
+        await Wait.UntilAsync(() => list.Selection.IsSelected(1));
+        for (var i = 0; i < 4; i++)
+        {
+            var second = screen.Window.TouchBegin(other);
+            // resting first, so that it could mark a row as well
+            await Task.Delay(400);
+            screen.Settle();
+            for (var y = 20; y <= 400; y += 20)
+                screen.Window.TouchMove(second, other - new Point(0, y));
+            screen.Window.TouchEnd(second, other - new Point(0, 400));
+            screen.Settle();
+        }
+
+        Assert.InRange(list.Scroll!.Offset.Y, 1000, 10_000);
+        screen.Window.TouchEnd(first, place);
+        screen.Settle();
+        Assert.Equal((0, false), (page.SelectedCount, list.IsMarking));
+
+        // the next finger counts again
+        screen.Window.TouchEnd(screen.Window.TouchBegin(other), other);
+        screen.Settle();
+        Assert.Equal(1, page.SelectedCount);
     }
 
     [AvaloniaFact]
@@ -913,7 +1003,7 @@ public sealed class FoldersTests : IDisposable
         var page = (FoldersPage)_shell.Tabs[2].Page;
         await page.Loaded;
         _shell.Show(page);
-        using var screen = new Screen(new MainView(_shell), 412, 915);
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
         screen.Capture();
         page.View = FolderView.Map;
         page.LookAt(folder);
