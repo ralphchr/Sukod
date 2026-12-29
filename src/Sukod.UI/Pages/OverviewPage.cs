@@ -108,13 +108,12 @@ public sealed class OverviewPage : Page
     /// <summary>The list also names what was left out.</summary>
     public bool HasIssues => _scan.Result.Issues.Count > 0;
 
-    public string IssueTitle => HasIssues && IssueCount == 0 ? "Left out" : "Not readable";
+    public string IssueTitle => HasIssues && IssueCount == 0 && !IsCancelled && !IsIncomplete ? "Left out" : "Not readable";
 
     public string IssueText => IssueCount > 0 ? $"{Texts.Items(IssueCount)} couldn't be read{(LeftOutCount > 0 ? $", {LeftOutText}" : "")}"
-        : IsCancelled ? "Nothing failed until the scan was cancelled. What comes after that is not known."
-        : IsIncomplete ? "Some sizes are unknown."
-        : HasIssues ? $"Everything was read. {LeftOutText}."
-        : "Everything in this folder was read.";
+        : (IsCancelled ? "Nothing failed until the scan was cancelled. What comes after that is not known."
+            : IsIncomplete ? "Some sizes are unknown."
+            : HasIssues ? "Everything was read." : "Everything in this folder was read.") + (HasIssues ? $" {LeftOutText}." : "");
 
     private int LeftOutCount => _scan.Result.Issues.Count - IssueCount;
 

@@ -20,18 +20,24 @@ public sealed class LicencesTests : IDisposable
     [AvaloniaFact]
     public void Whole_file_is_shown_with_a_heading_for_each_part()
     {
-        using var file = new StreamReader(typeof(App).Assembly.GetManifestResourceStream("THIRD-PARTY-NOTICES.md")!);
         var page = new LicencesPage(_shell);
-        Assert.Equal(Words(file.ReadToEnd().Split('\n').Where(line => !line.StartsWith("=====")).Select(line => line.TrimStart('#'))),
+        Assert.Equal(Words($"Sukod\n{File("LICENSE")}\n{File("THIRD-PARTY-NOTICES.md")}".Split('\n').Where(line => !line.StartsWith("=====")).Select(line => line.TrimStart('#'))),
             Words(page.Texts.SelectMany(text => text.Text.Split('\n')).Where(line => !line.StartsWith("=====")).Select(line => line.TrimStart('#'))));
         var headings = page.Texts.Where(text => text.IsHeading).Select(text => text.Text).ToList();
-        Assert.Equal("Third-party notices", headings[0]);
-        Assert.Equal(Enumerable.Range(1, headings.Count - 1), headings.Skip(1).Select(heading => int.Parse(heading.Split('.')[0])));
+        Assert.Equal(["Sukod", "Third-party notices"], headings[..2]);
+        Assert.Equal(["Sukod", "MIT License", "Copyright (c) 2026 ralphchr"], page.Texts.Take(3).Select(text => text.Text));
+        Assert.Equal(Enumerable.Range(1, headings.Count - 2), headings.Skip(2).Select(heading => int.Parse(heading.Split('.')[0])));
         Assert.Contains(headings, heading => heading.EndsWith("Avalonia"));
         Assert.Contains(page.Texts, text => text is { IsPart: true, Text: "WPF" });
         // lines that the file only wraps are one line, points of a list are not
         Assert.Contains(page.Texts, text => text.Text.StartsWith("Permission is hereby granted, free of charge") && !text.Text.Contains('\n'));
         Assert.Contains(page.Texts, text => text.Text.Split('\n') is ["Only in the Windows app", ['-', ..], ['-', ..]]);
+
+        static string File(string name)
+        {
+            using var file = new StreamReader(typeof(App).Assembly.GetManifestResourceStream(name)!);
+            return file.ReadToEnd();
+        }
 
         static string Words(IEnumerable<string> lines) => string.Join(" ", lines.SelectMany(line => line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
     }

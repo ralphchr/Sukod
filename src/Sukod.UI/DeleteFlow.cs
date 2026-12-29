@@ -59,7 +59,7 @@ public static class DeleteFlow
             return new Dialog("Nothing here can be deleted", "", null) { Items = items };
 
         var target = permanent.Count == 0 ? "Goes to the Recycle Bin."
-            : permanent.Count == plan.Items.Count ? "This can't go to the Recycle Bin and is deleted for good."
+            : permanent.Count == plan.Items.Count ? IsAndroid(tree) ? "This is deleted for good." : "This can't go to the Recycle Bin and is deleted for good."
             : $"To the Recycle Bin: {Texts.Items(plan.Items.Count - permanent.Count)}. Deleted for good: {Texts.Items(permanent.Count)}.";
         var notes = new List<string>();
         if (plan.FilesWithOtherNames > 0)
@@ -86,10 +86,13 @@ public static class DeleteFlow
     }
 
     private static Dialog PermanentQuestion(FileTree tree, DeletionPlan plan) => new(
-        "Delete for good?", PermanentText(plan, OperatingSystem.IsAndroid()), "Delete for good")
+        "Delete for good?", PermanentText(plan, IsAndroid(tree)), "Delete for good")
     {
         IsDangerous = true, Items = plan.PermanentItems.Select(tree.FullPath).ToList(),
     };
+
+    // only scans of this device can delete, and Windows never has this one
+    private static bool IsAndroid(FileTree tree) => tree.Separator == '/';
 
     public static string PermanentText(DeletionPlan plan, bool isAndroid) => isAndroid
         ? $"Android has no Recycle Bin. {(plan.FileCount > 0 ? Texts.Files(plan.FileCount) : Texts.Items(plan.Items.Count))} will be gone at once, and Sukod can't bring anything back. Make sure you have a copy of what you still need."
@@ -124,7 +127,7 @@ public static class DeleteFlow
         if (report.RecycledSize > 0)
             parts.Add($"{ByteSize.Format(report.RecycledSize)} moved to the Recycle Bin. Empty it to free the space.");
         if (notRecycled > 0)
-            parts.Add($"Gone, but not in the Recycle Bin: {Texts.Items(notRecycled)}.");
+            parts.Add($"{(IsAndroid(tree) ? "Also gone" : "Gone, but not in the Recycle Bin")}: {Texts.Items(notRecycled)}.");
         if (stillThere > 0)
             parts.Add($"{Texts.Items(stillThere)} couldn't be deleted.");
         return string.Join(" ", parts);

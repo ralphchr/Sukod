@@ -280,6 +280,20 @@ public sealed class ShellTests : IDisposable
         Assert.Equal(leftOut, page.Rows.Count(row => row is { Path: "/proc", Reason: "Left out on purpose. This is made up by the system." }));
     }
 
+    [AvaloniaTheory]
+    [InlineData(false, false, "Left out", "Everything was read. 1 item left out on purpose.")]
+    [InlineData(true, false, "Not readable", "Nothing failed until the scan was cancelled. What comes after that is not known. 1 item left out on purpose.")]
+    [InlineData(false, true, "Not readable", "Some sizes are unknown. 1 item left out on purpose.")]
+    public void Card_is_only_about_places_left_out_when_nothing_is_missing(bool cancelled, bool incomplete, string title, string text)
+    {
+        var tree = new FileTree("/");
+        tree.AddChildren(FileTree.Root, [new("a", 0, 0, 1, EntryFlags.Folder | (incomplete ? EntryFlags.Unreadable : 0))]);
+        tree.Complete();
+        _shell.Use(SamplePlatform.Scan(tree, mode: AccessMode.Root, cancelled: cancelled, issues: [new("/proc", IssueReason.LeftOut, "This is made up by the system.")]));
+        var overview = Assert.IsType<OverviewPage>(_shell.Page);
+        Assert.Equal((incomplete, title, text), (overview.IsIncomplete, overview.IssueTitle, overview.IssueText));
+    }
+
     [AvaloniaFact]
     public async Task Overview_adds_up_and_leads_to_the_unreadable_items()
     {

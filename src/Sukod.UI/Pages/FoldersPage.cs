@@ -158,7 +158,7 @@ public sealed class FoldersPage : Page
         Changed(nameof(CanGoUp));
     }
 
-    /// <summary>In a picture, to the folder around this one, with the mark where the user came from.</summary>
+    /// <summary>In a picture, to the folder around this one, at the entry the user came from.</summary>
     public override bool Back()
     {
         if (IsList || !CanGoUp)

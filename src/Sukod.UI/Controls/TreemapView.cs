@@ -196,10 +196,12 @@ public class TreemapView : EntryChart
                     context.DrawRectangle(ink, null, shape, corner, corner);
             }
 
+            if (!IsMarked && !IsPlace)
+                return;
+            context.DrawRectangle(null, new Pen(ink, 3), Shrink(shape, 1.5), corner, corner);
             if (!IsMarked)
                 return;
             // two lines, so one of them stands out from any colour
-            context.DrawRectangle(null, new Pen(ink, 3), Shrink(shape, 1.5), corner, corner);
             context.DrawRectangle(null, new Pen(ChartColours.Brush(this, "Canvas"), 2), Shrink(shape, 4), corner * 0.6, corner * 0.6);
         }
 
