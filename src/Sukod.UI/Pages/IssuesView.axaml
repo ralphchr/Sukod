@@ -6,7 +6,6 @@
   <UserControl.Styles>
     <Style Selector="ListBoxItem" x:DataType="p:IssueRow">
       <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
-      <Setter Property="Padding" Value="12,8" />
     </Style>
   </UserControl.Styles>
   <DockPanel Classes="body">
@@ -23,7 +22,7 @@
       <ListBox Classes="rows" ItemsSource="{Binding Rows}" AutomationProperties.Name="{Binding Title}">
         <ListBox.ItemTemplate>
           <DataTemplate DataType="p:IssueRow">
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="0,4">
               <c:Icon Data="{Binding Icon, Converter={x:Static c:Icon.FromKey}}" />
               <!-- never cut, because nothing else shows the whole path -->
               <StackPanel Grid.Column="1" VerticalAlignment="Center">
