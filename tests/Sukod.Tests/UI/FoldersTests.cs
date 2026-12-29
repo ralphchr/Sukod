@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using Sukod.Core;
 using Sukod.UI;
@@ -525,6 +526,115 @@ public sealed class FoldersTests : IDisposable
             edge.Opacity = 0;
             screen.CheckText(name);
             edge.Opacity = 1;
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(1280, false)]
+    [InlineData(1280, true)]
+    [InlineData(412, false)]
+    [InlineData(412, true)]
+    public async Task Lines_lead_into_open_folders_and_marks_are_easy_to_see(int width, bool dark)
+    {
+        const long GB = 1L << 30;
+        var tree = new FileTree(@"S:\");
+        var users = tree.AddChildren(FileTree.Root, [Folder("Users"), Folder("Programs"), new("pagefile.sys", 9 * GB, 9 * GB, 1, EntryFlags.Protected)]);
+        tree.AddChildren(users + 1, [new("Editor.exe", 30 * GB, 30 * GB, 1, 0)]);
+        var sam = tree.AddChildren(users, [Folder("Sam"), new("Shared notes.txt", GB / 5, GB / 5, 1, 0)]);
+        var data = tree.AddChildren(sam, [Folder("AppData", EntryFlags.Hidden), new("Holiday.mp4", 21 * GB, 21 * GB, 1, 0)]);
+        var local = tree.AddChildren(data, [Folder("Local"), Folder("Roaming")]);
+        tree.AddChildren(local + 1, [new("Mail.db", 12 * GB, 12 * GB, 1, 0)]);
+        var apps = tree.AddChildren(local, [Folder("Packages"), Folder("Photo editor"), Folder("Temp"), new("Icons.cache", GB, GB, 1, 0)]);
+        for (var i = 0; i < 3; i++)
+            tree.AddChildren(apps + i, [new("Data.bin", (22 - 6 * i) * GB, (22 - 6 * i) * GB, 1, 0)]);
+        tree.Complete();
+        _shell.Use(SamplePlatform.Scan(tree));
+        var page = (FoldersPage)_shell.Tabs[2].Page;
+        await page.Loaded;
+        string[] open = ["Users", "Sam", "AppData", "Local", "Photo editor"];
+        foreach (var name in open)
+            await page.OpenAsync(Row(page, name));
+        _shell.Show(page);
+        using var screen = new Screen(new MainView(_shell), width, 820, dark);
+        screen.Window.FocusManager!.Focus(null);
+        var shot = $"folders-tree-{width}{(dark ? "-dark" : "")}";
+        // the first one can still show the page on its way in
+        screen.Capture();
+        var pixels = screen.Capture(shot);
+        screen.CheckText(shot);
+
+        // every branch has its own colour, and never the one of the branch around it
+        Assert.Equal(["Branch0", "Branch1", "Branch2", "Branch3", "Branch1"], open.Select(name => Row(page, name).Colour));
+        Assert.Null(Row(page, "Packages").Colour);
+
+        // the last ones can be under the fade
+        var rows = screen.Window.GetVisualDescendants().OfType<TreeLines>().Where(row => row.IsEffectivelyVisible).Take(8).ToList();
+        foreach (var row in rows)
+        {
+            // one line for each open folder around it, right below the arrow of that folder, and nothing between two lines
+            var depth = ((TreeRow)row.DataContext!).Depth;
+            var card = At(row, row.Bounds.Width - 10);
+            for (var level = 1; level <= depth; level++)
+            {
+                Assert.True(Contrast.Between(At(row, row.ArrowMiddle - level * row.Step), card) > 1.3);
+                Assert.Equal(card, At(row, row.ArrowMiddle - (level - 0.5) * row.Step));
+            }
+        }
+
+        // the colour of a marked row starts where the row starts, and not at the edge of the list
+        var list = screen.Window.GetVisualDescendants().OfType<RowList>().Single(part => part.IsEffectivelyVisible);
+        list.SelectedIndex = 3;
+        pixels = screen.Capture(shot + "-marked");
+        screen.CheckText(shot + "-marked");
+        Assert.NotEqual(At(rows[1], rows[1].Bounds.Width - 10), At(rows[3], rows[3].Bounds.Width - 10));
+        Assert.Equal(At(rows[1], rows[1].Bounds.Width - 10), At(rows[3], -4));
+
+        page.Close(page.Rows[0]);
+        screen.Capture();
+        Assert.All(screen.Window.GetVisualDescendants().OfType<TreeLines>().Where(row => row.IsEffectivelyVisible), row => Assert.Equal(0, row.Indent.Left));
+
+        static NewEntry Folder(string name, EntryFlags flags = 0) => new(name, 0, 0, 1, EntryFlags.Folder | flags);
+        Color At(TreeLines row, double x) => row.TranslatePoint(new Point(x, 4), screen.Window)!.Value is var place ? pixels[(int)place.X, (int)place.Y] : default;
+    }
+
+    [AvaloniaFact]
+    public async Task Boxes_mark_several_rows_and_the_row_itself_marks_only_one()
+    {
+        var page = await ScanAsync();
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        screen.Capture();
+        var list = screen.Window.GetVisualDescendants().OfType<RowList>().Single(part => part.IsEffectivelyVisible);
+        list.Selection.Clear();
+
+        foreach (var index in new[] { 1, 3, 4 })
+            ClickBox(index);
+        screen.Capture("folders-boxes");
+        Assert.Equal([1, 3, 4], list.Selection.SelectedIndexes);
+        Assert.Equal(3, page.SelectedCount);
+        ClickBox(3);
+        Assert.Equal([1, 4], list.Selection.SelectedIndexes);
+
+        Click(screen.PointIn(Row(2), 0.4));
+        Assert.Equal([2], list.Selection.SelectedIndexes);
+        ClickBox(2);
+        Assert.Empty(list.Selection.SelectedIndexes);
+        Assert.False(page.HasSelection);
+
+        Control Row(int index) => list.ContainerFromIndex(index)!;
+
+        void ClickBox(int index)
+        {
+            // the box is there as soon as the pointer is
+            screen.Window.MouseMove(screen.PointIn(Row(index), 0.4));
+            screen.Settle();
+            Click(screen.PointIn(Row(index).GetVisualDescendants().OfType<CheckBox>().Single(box => box.IsEffectivelyVisible)));
+        }
+
+        void Click(Point at)
+        {
+            screen.Window.MouseDown(at, MouseButton.Left);
+            screen.Window.MouseUp(at, MouseButton.Left);
+            screen.Settle();
         }
     }
 
@@ -1141,7 +1251,7 @@ public sealed class FoldersTests : IDisposable
         Assert.Contains(rows, row => row.DataContext is TreeRow { CanOpen: false });
         if (width > 720)
         {
-            Assert.All(rows, row => Assert.Equal((44, list.Bounds.Width - 8), (row.Bounds.Height, row.Bounds.Width)));
+            Assert.All(rows, row => Assert.Equal((44, list.Bounds.Width - 8), (row.Bounds.Height, row.Bounds.Right)));
             Assert.Equal(Left("Name"), Left(page.Rows[0].Name), 1.0);
         }
 
