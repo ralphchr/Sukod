@@ -413,7 +413,7 @@
     <Setter Property="Foreground" Value="{DynamicResource Ink}" />
     <Setter Property="FocusAdorner">
       <FocusAdornerTemplate>
-        <Border BorderThickness="2" BorderBrush="{DynamicResource Ink}" CornerRadius="14" />
+        <Border BorderThickness="2" BorderBrush="{DynamicResource AccentTick}" CornerRadius="14" />
       </FocusAdornerTemplate>
     </Setter>
     <Setter Property="Template">
