@@ -14,8 +14,8 @@ using Sukod.Core;
 namespace Sukod.UI.Controls;
 
 /// <summary>
-/// A picture of one folder. Folders open with a click or Enter, Backspace goes back, and the arrow keys move between
-/// entries. A line below always says in words what is under the pointer or marked.
+/// A picture of one folder. Folders open with a click or Enter, and the arrow keys move between entries. The way back is up
+/// to the page. A line below always says in words what is under the pointer or marked.
 /// </summary>
 public abstract class EntryChart : Panel
 {
@@ -45,6 +45,7 @@ public abstract class EntryChart : Panel
     private FolderContent? _shown;
     private ChartItem? _pointed;
     private int? _marked;
+    private int? _place;
     private string _summary = "";
     // the summary has more to say than the total
     private bool _isNews;
@@ -74,7 +75,7 @@ public abstract class EntryChart : Panel
         });
     }
 
-    /// <summary>Raised after the user opened a folder, went back or marked an entry, and when what was shown or marked is gone.</summary>
+    /// <summary>Raised after the user opened a folder or marked an entry, and when what was shown or marked is gone.</summary>
     public event EventHandler? PlaceChanged;
 
     /// <summary>Setting it goes to its root, so set the folder after it.</summary>
@@ -108,6 +109,20 @@ public abstract class EntryChart : Panel
         private set => SetAndRaise(MarkedProperty, ref _marked, value);
     }
 
+    /// <summary>
+    /// An entry that is only shown, with a ring and not marked, until the user marks something. Set it after
+    /// <see cref="Folder"/>.
+    /// </summary>
+    public int? Place
+    {
+        get => _place;
+        set
+        {
+            _place = value;
+            Tell();
+        }
+    }
+
     public EntryFilter Filter
     {
         get => GetValue(FilterProperty);
@@ -124,8 +139,6 @@ public abstract class EntryChart : Panel
         set => SetValue(IsIncompleteProperty, value);
     }
 
-    public bool CanGoBack => Folder != FileTree.Root;
-
     /// <summary>Completes when the current folder is on screen.</summary>
     public Task Ready { get; private set; } = Task.CompletedTask;
 
@@ -136,13 +149,6 @@ public abstract class EntryChart : Panel
 
     /// <summary>Room for the picture, without the line below it.</summary>
     protected Rect Area { get; private set; }
-
-    /// <summary>Goes to the folder around this one and marks where the user came from.</summary>
-    public void Back()
-    {
-        if (CanGoBack)
-            GoTo(Tree!.Parent(Folder), Folder);
-    }
 
     /// <summary>Call it after entries were deleted.</summary>
     public void Refresh()
@@ -187,7 +193,10 @@ public abstract class EntryChart : Panel
             item.UpdateMark();
     }
 
-    internal bool IsMarked(ChartItem item) => item.IsFocused || (item.IsGroup ? item == MarkedGroup : item.Index == Marked);
+    internal bool IsMarked(ChartItem item) =>
+        (item.IsFocused && !IsPlace(item)) || (item.IsGroup ? item == GroupWith(Marked) : item.Index == Marked);
+
+    internal bool IsPlace(ChartItem item) => item.IsGroup ? item == GroupWith(Place) : item.Index == Place;
 
     internal bool IsPointed(ChartItem item) => item == _pointed;
 
@@ -198,7 +207,12 @@ public abstract class EntryChart : Panel
         if (!item.IsGroup && Tree!.Children(item.Index).Count > 0)
             GoTo(item.Index, null);
         else
+        {
             item.Focus();
+            // it may have had the focus already, as the place
+            if (item.IsFocused)
+                Mark(item);
+        }
     }
 
     /// <summary>What most of the size is, for a folder or a group.</summary>
@@ -227,10 +241,13 @@ public abstract class EntryChart : Panel
         }
         else if (change.Property == FolderProperty)
         {
+            _place = null;
             ShowAgain();
         }
         else if (change.Property == SelectedProperty)
         {
+            if (Selected is not null)
+                _place = null;
             // a new picture finds out whether it can stay marked, after the page also had time to change the folder
             if (!_isStale && Selected is { } marked && _shown?.SizeOf(Folder, marked) is null)
                 Update();
@@ -260,13 +277,8 @@ public abstract class EntryChart : Panel
         base.OnGotFocus(e);
         if (e.Source is not ChartItem item || !IsCurrent(item))
             return;
-        int? selected = item.IsGroup ? null : item.Index;
-        if (selected != Selected)
-        {
-            SetCurrentValue(SelectedProperty, selected);
-            PlaceChanged?.Invoke(this, EventArgs.Empty);
-        }
-
+        if (!IsPlace(item))
+            Mark(item);
         Tell();
     }
 
@@ -286,9 +298,6 @@ public abstract class EntryChart : Panel
         {
             case Key.Enter when current is not null:
                 Activate(current);
-                break;
-            case Key.Back when CanGoBack:
-                Back();
                 break;
             case Key.Left or Key.Right or Key.Up or Key.Down:
                 // at the edge the page may scroll
@@ -351,6 +360,16 @@ public abstract class EntryChart : Panel
     private void GoTo(int folder, int? selected)
     {
         SetCurrentValue(FolderProperty, folder);
+        SetCurrentValue(SelectedProperty, selected);
+        PlaceChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void Mark(ChartItem item)
+    {
+        _place = null;
+        int? selected = item.IsGroup ? null : item.Index;
+        if (selected == Selected)
+            return;
         SetCurrentValue(SelectedProperty, selected);
         PlaceChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -421,6 +440,8 @@ public abstract class EntryChart : Panel
         var isMarkGone = Selected is { } marked && _shown?.SizeOf(folder, marked) is null;
         if (isMarkGone)
             SetCurrentValue(SelectedProperty, null);
+        if (_place is { } place && _shown?.SizeOf(folder, place) is null)
+            _place = null;
         Tell();
         // the entry that had the focus is gone
         if (hadFocus)
@@ -430,7 +451,8 @@ public abstract class EntryChart : Panel
     }
 
     private void FocusMark() =>
-        (Items.FirstOrDefault(item => !item.IsGroup && item.Index == Selected) ?? (Control)this).Focus(NavigationMethod.Directional);
+        (Items.FirstOrDefault(item => !item.IsGroup && item.Index == Selected) ?? Items.FirstOrDefault(IsPlace) ?? (Control)this)
+            .Focus(NavigationMethod.Directional);
 
     private (string Text, bool IsNews) Summary(FileTree tree, int folder)
     {
@@ -461,16 +483,16 @@ public abstract class EntryChart : Panel
     {
         var size = !_isStale && Selected is { } selected ? _shown?.SizeOf(Folder, selected) : null;
         Marked = size is null ? null : Selected;
-        var item = _pointed ?? Items.FirstOrDefault(IsMarked);
+        var item = _pointed ?? Items.FirstOrDefault(IsMarked) ?? Items.FirstOrDefault(IsPlace);
         _details.Text = item is null || _isStale ? ShowsTotal && !_isNews ? "" : _summary
-            : item == _pointed || item != MarkedGroup ? item.Description
+            : item == _pointed || item != GroupWith(Marked) ? item.Description
             : $"Marked: {Tree!.Name(Marked!.Value)}, {ChartItem.TextOf(size!.Value, IsIncomplete?.Invoke(Marked.Value) ?? true)}, in the group \"{item.Label}\"";
         MarksChanged();
     }
 
-    /// <summary>The group with the marked entry, when that has no place of its own in the picture.</summary>
-    private ChartItem? MarkedGroup =>
-        Marked is { } marked && Items.All(item => item.IsGroup || item.Index != marked) ? Items.FirstOrDefault(item => item.IsGroup) : null;
+    /// <summary>The group with an entry that has no tile of its own.</summary>
+    private ChartItem? GroupWith(int? entry) =>
+        entry is { } index && Items.All(item => item.IsGroup || item.Index != index) ? Items.FirstOrDefault(item => item.IsGroup) : null;
 
     private sealed class Peer(EntryChart owner) : ControlAutomationPeer(owner)
     {
@@ -488,7 +510,7 @@ public abstract class ChartItem : Decorator
     private readonly FileTree _tree;
     private readonly bool _isUnfiltered;
     private readonly string _whole;
-    private (bool IsMarked, bool IsFocused, bool IsPointed) _drawn;
+    private (bool IsMarked, bool IsPlace, bool IsFocused, bool IsPointed) _drawn;
 
     protected ChartItem(
         EntryChart chart, FileTree tree, int index, long size, bool isIncomplete, int grouped, double share, FileCategory? category, string label)
@@ -549,14 +571,17 @@ public abstract class ChartItem : Decorator
 
     internal bool IsMarked => _chart.IsMarked(this);
 
+    internal bool IsPlace => _chart.IsPlace(this);
+
     internal bool IsPointed => _chart.IsPointed(this);
 
     /// <summary>Draws only what changed, because there can be thousands of entries.</summary>
     internal void UpdateMark()
     {
-        if (_drawn == (IsMarked, IsFocused, IsPointed))
+        var now = (IsMarked, IsPlace, IsFocused, IsPointed);
+        if (_drawn == now)
             return;
-        _drawn = (IsMarked, IsFocused, IsPointed);
+        _drawn = now;
         InvalidateVisual();
     }
 

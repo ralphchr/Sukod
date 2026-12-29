@@ -8,17 +8,17 @@ public sealed record LicenceText(string Text, bool IsHeading = false, bool IsPar
     public bool IsPlain => !IsHeading && !IsPart;
 }
 
-/// <summary>The licences of everything that is in the app.</summary>
+/// <summary>The app's own licence, then those of everything else that is in it.</summary>
 public sealed partial class LicencesPage(Shell shell) : Page(shell)
 {
     public override string Title => "Licences";
 
     /// <summary>One for each paragraph, because the whole text at once is too much for one layout.</summary>
-    public IReadOnlyList<LicenceText> Texts { get; } = Read();
+    public IReadOnlyList<LicenceText> Texts { get; } = [new("Sukod", IsHeading: true), .. Read("LICENSE"), .. Read("THIRD-PARTY-NOTICES.md")];
 
-    private static List<LicenceText> Read()
+    private static List<LicenceText> Read(string name)
     {
-        using var file = new StreamReader(typeof(LicencesPage).Assembly.GetManifestResourceStream("THIRD-PARTY-NOTICES.md")!);
+        using var file = new StreamReader(typeof(LicencesPage).Assembly.GetManifestResourceStream(name)!);
         return [.. file.ReadToEnd().ReplaceLineEndings("\n").Split("\n\n", StringSplitOptions.RemoveEmptyEntries)
             .Select(text => text.Trim('\n')).Where(text => text.Length > 0)
             // a heading of the file stands between two rulers

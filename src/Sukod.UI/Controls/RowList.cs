@@ -13,6 +13,7 @@ namespace Sukod.UI.Controls;
 /// </summary>
 public class RowList : ListBox
 {
+    private IPointer? _finger;
     private bool _isHeld;
     private object? _pressed;
     private object? _justMarked;
@@ -28,7 +29,13 @@ public class RowList : ListBox
                 SelectionMode = SelectionMode.Multiple;
         };
         // before a button in the row takes it
-        AddHandler(PointerPressedEvent, (_, e) => (_isHeld, _pressed) = (false, RowOf(e) is { } row ? ItemFromContainer(row) : null), RoutingStrategies.Tunnel);
+        AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            // or a second finger would make the list forget the row that the first one still holds
+            if (_finger != e.Pointer && _finger?.Captured is not null)
+                return;
+            (_finger, _isHeld, _pressed) = (e.Pointer, false, RowOf(e) is { } row ? ItemFromContainer(row) : null);
+        }, RoutingStrategies.Tunnel);
         AddHandler(ScrollGestureEvent, (_, _) => Scrolled(), handledEventsToo: true);
     }
 
