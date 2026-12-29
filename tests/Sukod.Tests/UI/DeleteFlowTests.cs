@@ -134,7 +134,7 @@ public sealed class DeleteFlowTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task Failure_stays_until_it_is_closed_or_something_newer_has_a_result()
+    public async Task List_of_what_failed_stays_until_it_is_closed_or_replaced()
     {
         _platform.Files.Locked = @"S:\Readme.txt";
         var page = await ScanAsync();
@@ -156,9 +156,27 @@ public sealed class DeleteFlowTests : IDisposable
         });
         Assert.Null(_shell.Notice);
 
+        // the reason for waiting only covers it, whether it is closed or ends with the scan
         _shell.Notice = failure;
-        await _shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);
-        Assert.Same(failure, _shell.Notice);
+        foreach (var closes in new[] { true, false })
+        {
+            _gate.Reset();
+            var scan = _shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);
+            Assert.Same(failure, _shell.Notice);
+            await page.DeleteAsync([Row(page, "Music")]);
+            await page.DeleteAsync([Row(page, "Music")]);
+            Assert.Equal("This has to wait until the scan has ended.", _shell.Notice!.Text);
+            if (closes)
+            {
+                _shell.DismissNotice();
+                Assert.Same(failure, _shell.Notice);
+            }
+
+            _gate.Set();
+            await scan;
+            Assert.Same(failure, _shell.Notice);
+        }
+
         page = (FoldersPage)_shell.Tabs[2].Page;
         await page.Loaded;
         deleting = page.DeleteAsync([Row(page, "Music")]);

@@ -197,6 +197,20 @@ public sealed class ShellTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Failure_without_a_list_goes_when_something_new_starts()
+    {
+        await _shell.ScanAsync(@"X:\", "Missing", AccessMode.Standard);
+        Assert.NotNull(_shell.Notice);
+        await _shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);
+        Assert.Null(_shell.Notice);
+
+        await _shell.RunAsync(new Work("Searching"), () => throw new IOException("Out of memory."), "The search didn't work.");
+        Assert.NotNull(_shell.Notice);
+        await _shell.RunAsync(new Work("Searching"), () => Task.CompletedTask, "The search didn't work.");
+        Assert.Null(_shell.Notice);
+    }
+
+    [AvaloniaFact]
     public async Task Place_without_a_known_size_says_so()
     {
         _platform.Locations = [new("N:\\", "Network drive", LocationKind.Drive, null), new("M:\\", "Media", LocationKind.Drive, new DriveUsage(100, 25))];
