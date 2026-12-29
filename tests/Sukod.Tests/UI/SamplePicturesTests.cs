@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.VisualTree;
 using Sukod.Core;
@@ -16,6 +17,10 @@ namespace Sukod.Tests;
 public sealed class SamplePicturesTests : IDisposable
 {
     private const long GB = SampleDisk.GB;
+
+    /// <summary>These are also made with twice the pixels, for the README.</summary>
+    private static readonly string[] _forReadme =
+        ["overview-wide", "folders-marked-wide", "map-wide-dark", "duplicates-marked-wide", "overview-phone", "map-phone-dark"];
 
     private readonly SamplePlatform _sample = new();
     private SampleDisk _disk = null!;
@@ -157,18 +162,31 @@ public sealed class SamplePicturesTests : IDisposable
         Capture("licences");
 
         await ExtremeAsync();
+        if (isPhone)
+        {
+            (_disk, name, usage) = (SampleDisk.Device(), "Whole device", new DriveUsage(119 * GB, 27 * GB));
+            Use(mode: AccessMode.Root);
+            (await OverviewAsync("root-overview")).ShowIssues();
+            Capture("root-issues");
+        }
 
         RowList List() => view.GetVisualDescendants().OfType<RowList>().Single(list => list.IsEffectivelyVisible);
 
         void Capture(string shot)
         {
             Glass.SetLevel(view, reduced ? GlassLevel.Solid : GlassLevel.Blur);
-            screen.Capture($"sample-{shot}-{device}{(dark ? "-dark" : "")}{(reduced ? "-reduced" : "")}");
+            var picture = $"{shot}-{device}{(dark ? "-dark" : "")}{(reduced ? "-reduced" : "")}";
+            screen.Capture("sample-" + picture);
+            if (!_forReadme.Contains(picture))
+                return;
+            screen.Window.SetRenderScaling(2);
+            screen.Capture("readme-" + picture);
+            screen.Window.SetRenderScaling(1);
         }
 
-        void Use(int daysAgo = 0, string? stoppedAt = null)
+        void Use(int daysAgo = 0, string? stoppedAt = null, AccessMode mode = AccessMode.Standard)
         {
-            var scan = new OpenScan(_disk.Scan(usage, daysAgo, stoppedAt), name);
+            var scan = new OpenScan(_disk.Scan(usage, daysAgo, stoppedAt, mode), name);
             IsFromThisSystem(scan) = true;
             shell.Use(scan);
         }

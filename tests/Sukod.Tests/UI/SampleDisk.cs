@@ -65,16 +65,20 @@ internal sealed class SampleDisk(string root) : IFileLister, IFileRemover
         return this;
     }
 
+    /// <summary>Listed as a link to nothing, the way the app lists a place that it leaves out.</summary>
+    public SampleDisk LeftOut(string path, string detail) => Closed(path, IssueReason.LeftOut, detail, EntryFlags.Link);
+
     /// <summary>What a scan finds, with a time that is always the same.</summary>
     /// <param name="stoppedAt">A folder that a stopped scan never got to read.</param>
-    public ScanResult Scan(DriveUsage usage, int daysAgo = 0, string? stoppedAt = null)
+    public ScanResult Scan(DriveUsage usage, int daysAgo = 0, string? stoppedAt = null, AccessMode mode = AccessMode.Standard)
     {
         var tree = new FileTree(root);
         var next = new Queue<(int Index, string Path)>([(FileTree.Root, root)]);
         while (next.TryDequeue(out var folder))
         {
             var content = _folders[folder.Path].Select(entry =>
-                _closed.ContainsKey(PathOf(entry)) || entry.Name == stoppedAt ? entry with { Flags = entry.Flags | EntryFlags.Unreadable } : entry).ToArray();
+                entry.Name == stoppedAt || _closed.TryGetValue(PathOf(entry), out var issue) && issue.Reason != IssueReason.LeftOut
+                    ? entry with { Flags = entry.Flags | EntryFlags.Unreadable } : entry).ToArray();
             if (content.Length == 0)
                 continue;
             var first = tree.AddChildren(folder.Index, content);
@@ -90,7 +94,7 @@ internal sealed class SampleDisk(string root) : IFileLister, IFileRemover
         tree.Complete();
         return new ScanResult
         {
-            Tree = tree, Issues = [.. _closed.Values], Mode = AccessMode.Standard, Cancelled = stoppedAt is not null, HasSizeOnDisk = true, Usage = usage,
+            Tree = tree, Issues = [.. _closed.Values], Mode = mode, Cancelled = stoppedAt is not null, HasSizeOnDisk = true, Usage = usage,
             FoundOnDisk = tree.Allocated(FileTree.Root), Duration = TimeSpan.FromSeconds(47),
             StartedAt = new DateTimeOffset(new DateTime(2026, 12, 29, 10, 24, 0, DateTimeKind.Local)).AddDays(-daysAgo),
         };
@@ -233,6 +237,19 @@ internal sealed class SampleDisk(string root) : IFileLister, IFileRemover
             disk.Closed($"Android/{name}", IssueReason.BlockedBySystem, "Android hides the files of other apps.");
         return disk;
     }
+
+    /// <summary>A whole phone as root sees it, where some places are left out on purpose.</summary>
+    public static SampleDisk Device() => new SampleDisk("/")
+        .Files("data/app", 64, "base_{0:00}.apk", 21.4)
+        .Files("data/data", 480, "store_{0:000}.db", 13.2, 2026)
+        .Files("data/media/0/DCIM/Camera", 2514, "IMG_{0:0000}.jpg", 42.4, 2026)
+        .Files("data/media/0/Movies", 9, "Film night {0}.mp4", 11.7)
+        .Files("system/framework", 90, "framework_{0:00}.jar", 1.9, 2024)
+        .Files("vendor/lib64", 210, "lib_{0:000}.so", 1.2, 2024)
+        .Closed("metadata", IssueReason.AccessDenied, "Permission denied")
+        .LeftOut("dev", "This is kept in memory and not on the storage.")
+        .LeftOut("proc", "This is made up by the system (proc) and takes no storage.")
+        .LeftOut("sys", "This is made up by the system (sysfs) and takes no storage.");
 
     /// <summary>Whatever is hard to fit: the longest names, the widest numbers and nothing at all.</summary>
     public static SampleDisk Extreme(string root)
