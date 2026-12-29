@@ -11,6 +11,7 @@ public sealed class StartPage(Shell shell) : Page(shell)
     private IReadOnlyList<LocationItem> _locations = [];
     private IReadOnlyList<SavedScanItem> _saved = [];
     private (string Path, string Name)? _waiting;
+    private Notice? _refreshNotice;
     private bool _choseMode;
 
     public override string Title => "Choose what to scan";
@@ -40,24 +41,48 @@ public sealed class StartPage(Shell shell) : Page(shell)
 
     public override void Shown() => _ = RefreshAsync();
 
-    /// <summary>Reads modes, locations and saved scans again.</summary>
-    public async Task RefreshAsync()
+    /// <summary>Reads modes, locations and saved scans again. When that fails, the page keeps what it has and a message says so.</summary>
+    public async Task<bool> RefreshAsync()
     {
-        (var modes, _saved) = await Task.Run(() =>
-            (Shell.Platform.GetAccessModes(), Shell.SavedScans.List().Select(file => new SavedScanItem(this, file)).ToList()));
-        UseModes(modes);
-        var mode = Mode;
-        var locations = await Task.Run(() => Shell.Platform.GetLocations(mode));
-        _locations = locations.Select((place, i) => i == 0 ? new MainLocationItem(this, place) : new LocationItem(this, place)).ToList();
-        Changed("");
-        Shell.AccessChanged();
+        try
+        {
+            (var modes, _saved) = await Task.Run(() =>
+                (Shell.Platform.GetAccessModes(), Shell.SavedScans.List().Select(file => new SavedScanItem(this, file)).ToList()));
+            UseModes(modes);
+            var mode = Mode;
+            var locations = await Task.Run(() => Shell.Platform.GetLocations(mode));
+            _locations = locations.Select((place, i) => i == 0 ? new MainLocationItem(this, place) : new LocationItem(this, place)).ToList();
+            if (Shell.Notice == _refreshNotice)
+                Shell.Notice = null;
+            return true;
+        }
+        catch (Exception)
+        {
+            // from here only the button starts a promised scan, because later it would come over whatever is open then
+            var place = _waiting;
+            _waiting = null;
+            // a second failure in a row must not take the promised scan from the button
+            if (place is null && _refreshNotice is not null && Shell.Notice == _refreshNotice)
+                return false;
+            // goes with this page, which also tries again whenever it opens
+            Shell.Notice = _refreshNotice = new Notice("The access and the places to scan couldn't be read.", "Try again", () =>
+            {
+                _waiting = place;
+                _ = ResumedAsync();
+            }) { IsDone = true };
+            return false;
+        }
+        finally
+        {
+            Changed("");
+            Shell.AccessChanged();
+        }
     }
 
     /// <summary>The app is in front again, maybe after a visit to the system settings.</summary>
     public async Task ResumedAsync()
     {
-        await RefreshAsync();
-        if (_waiting is not { } place)
+        if (!await RefreshAsync() || _waiting is not { } place)
             return;
         _waiting = null;
         if (_selectedMode is { Info.State: AccessState.Granted })
@@ -103,6 +128,8 @@ public sealed class StartPage(Shell shell) : Page(shell)
     {
         if (Shell.ShowRunning() || IsAsking || !CanScan || _selectedMode is not { } chosen)
             return;
+        // this one takes the place of a scan that still waits
+        _waiting = null;
         if (chosen.Info.State == AccessState.NeedsApproval)
         {
             switch (await RequestAsync(chosen.Info.Mode, path))
@@ -129,7 +156,7 @@ public sealed class StartPage(Shell shell) : Page(shell)
     {
         if (Shell.Storage is not { CanPickFolder: true } storage)
             return;
-        var folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Choose a folder to scan" });
+        var folders = await Shell.PickAsync(() => storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Choose a folder to scan" }));
         if (folders is not [var folder, ..])
             return;
         if (PickedFolder.PathOf(folder, _locations.Select(item => item.Place)) is { } path)
@@ -142,11 +169,10 @@ public sealed class StartPage(Shell shell) : Page(shell)
     {
         if (Shell.Storage is not { CanOpen: true } storage)
             return;
-        var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Open a saved scan" });
+        var files = await Shell.PickAsync(() => storage.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Open a saved scan" }));
         if (files is not [var file, ..])
             return;
-        var properties = await file.GetBasicPropertiesAsync();
-        await OpenAsync(file.OpenReadAsync, Path.GetFileNameWithoutExtension(file.Name), properties.DateModified);
+        await OpenAsync(file.OpenReadAsync, Path.GetFileNameWithoutExtension(file.Name), null);
     }
 
     /// <summary>Loads a saved scan and shows it.</summary>

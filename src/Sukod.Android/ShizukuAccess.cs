@@ -17,13 +17,25 @@ internal sealed class ShizukuAccess(Context context)
     private readonly object _gate = new();
     private Connection? _connection;
 
-    public AccessState State =>
-        ShizukuApi.PingBinder()
-            ? ShizukuApi.IsPreV11 ? AccessState.Unavailable
-            : ShizukuApi.CheckSelfPermission() == (int)Android.Content.PM.Permission.Granted ? AccessState.Granted
-            : AccessState.NeedsApproval
-        : StartPage is null ? AccessState.Unavailable
-        : AccessState.NeedsApproval;
+    public AccessState State
+    {
+        get
+        {
+            try
+            {
+                if (ShizukuApi.PingBinder())
+                    return ShizukuApi.IsPreV11 ? AccessState.Unavailable
+                        : ShizukuApi.CheckSelfPermission() == (int)Android.Content.PM.Permission.Granted ? AccessState.Granted
+                        : AccessState.NeedsApproval;
+            }
+            catch (Java.Lang.Exception)
+            {
+                // it ended after it had answered, which must not hide the other ways to scan
+            }
+
+            return StartPage is null ? AccessState.Unavailable : AccessState.NeedsApproval;
+        }
+    }
 
     public string Explanation =>
         "Also finds what other apps keep in Android/data and Android/obb. You can look at it, but not delete it. "

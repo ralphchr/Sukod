@@ -209,6 +209,79 @@ public sealed class ShellTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Access_that_cannot_be_read_is_told_and_a_promised_scan_starts_after_the_next_try()
+    {
+        _platform.Answer = AccessRequestResult.SettingsOpened;
+        await Start.RefreshAsync();
+        await Start.Locations[0].Scan();
+        _platform.AccessFailure = new InvalidOperationException("binder");
+
+        await Start.ResumedAsync();
+        Assert.Equal(("The access and the places to scan couldn't be read.", "Try again"), (_shell.Notice!.Text, _shell.Notice.ActionText));
+        // what it knew before is still there
+        Assert.True(Start.CanScan);
+        Assert.NotEmpty(Start.Locations);
+        Assert.Null(_shell.Scan);
+        // a new window reads the access twice when the app comes back
+        await Start.ResumedAsync();
+
+        _platform.AccessFailure = null;
+        _platform.Modes = [_platform.Modes[0], _platform.Modes[1] with { State = AccessState.Granted }];
+        _shell.Notice.Act();
+        await Wait.UntilAsync(() => _shell.Scan is not null);
+        Assert.Equal(AccessMode.Full, _shell.Scan!.Result.Mode);
+        Assert.Null(_shell.Notice);
+    }
+
+    [AvaloniaFact]
+    public async Task Promised_scan_does_not_start_later_when_the_failure_was_closed()
+    {
+        _platform.Answer = AccessRequestResult.SettingsOpened;
+        await Start.RefreshAsync();
+        await Start.Locations[0].Scan();
+        _platform.AccessFailure = new InvalidOperationException("binder");
+        await Start.ResumedAsync();
+        _shell.DismissNotice();
+
+        _platform.AccessFailure = null;
+        _platform.Modes = [_platform.Modes[0], _platform.Modes[1] with { State = AccessState.Granted }];
+        await Start.ResumedAsync();
+        Assert.Same(Start, _shell.Page);
+        Assert.Null(_shell.Scan);
+        Assert.Null(_shell.Notice);
+    }
+
+    [AvaloniaFact]
+    public async Task Promised_scan_is_forgotten_when_another_one_is_started()
+    {
+        _platform.Answer = AccessRequestResult.SettingsOpened;
+        await Start.RefreshAsync();
+        await Start.Locations[0].Scan();
+
+        Start.Choose(Start.Modes[0]);
+        await Start.Locations[0].Scan();
+        var scan = _shell.Scan;
+        Assert.NotNull(scan);
+        Assert.Null(_shell.Notice);
+        await Start.ResumedAsync();
+        Assert.Same(scan, _shell.Scan);
+    }
+
+    [AvaloniaFact]
+    public async Task Access_that_cannot_be_read_at_the_start_is_told_until_it_works()
+    {
+        _platform.AccessFailure = new InvalidOperationException("binder");
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        await Wait.UntilAsync(() => _shell.Notice is not null);
+        Assert.False(Start.CanScan);
+
+        _platform.AccessFailure = null;
+        _shell.Show(Start);
+        await Wait.UntilAsync(() => Start.CanScan && Start.Locations.Count > 0);
+        Assert.Null(_shell.Notice);
+    }
+
+    [AvaloniaFact]
     public async Task Failure_without_a_list_goes_when_something_new_starts()
     {
         await _shell.ScanAsync(@"X:\", "Missing", AccessMode.Standard);
