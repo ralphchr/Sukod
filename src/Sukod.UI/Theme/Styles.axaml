@@ -418,10 +418,12 @@
     </Setter>
     <Setter Property="Template">
       <ControlTemplate>
-        <Border Name="Row" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}">
+        <Panel Background="Transparent">
+          <!-- marked rows below each other stay apart -->
+          <Border Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}" Margin="0,1" />
           <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
                             Padding="{TemplateBinding Padding}" VerticalContentAlignment="Center" />
-        </Border>
+        </Panel>
       </ControlTemplate>
     </Setter>
     <Setter Property="Background" Value="Transparent" />
@@ -431,7 +433,40 @@
   <!-- behind an open question everything gets darker alike -->
   <Style Selector="ListBox.rows ListBoxItem:disabled /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Foreground" Value="{DynamicResource Ink}" /></Style>
   <Style Selector="ListBox.rows ListBoxItem:pointerover"><Setter Property="Background" Value="{DynamicResource Hairline}" /></Style>
-  <Style Selector="ListBox.rows ListBoxItem:selected"><Setter Property="Background" Value="{DynamicResource Track}" /></Style>
+  <Style Selector="ListBox.rows ListBoxItem:selected"><Setter Property="Background" Value="{DynamicResource Marked}" /></Style>
+
+  <!-- the box that marks a row -->
+  <Style Selector="CheckBox.mark">
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="Width" Value="44" />
+    <Setter Property="Height" Value="48" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel Background="Transparent">
+          <Border Name="Box" Width="20" Height="20" CornerRadius="6" BorderThickness="1.6" BorderBrush="{DynamicResource InkSoft}" />
+          <c:Icon Name="Check" Width="16" Height="16" Data="{StaticResource IconCheck}" Foreground="{StaticResource OnLime}" IsVisible="False" />
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="CheckBox.mark:pointerover /template/ Border#Box"><Setter Property="BorderBrush" Value="{DynamicResource Ink}" /></Style>
+  <Style Selector="CheckBox.mark:checked /template/ Border#Box">
+    <Setter Property="Background" Value="{StaticResource Lime}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource LimeTick}" />
+  </Style>
+  <Style Selector="CheckBox.mark:checked /template/ c|Icon#Check"><Setter Property="IsVisible" Value="True" /></Style>
+  <Style Selector="CheckBox.mark:disabled"><Setter Property="Opacity" Value="0.35" /></Style>
+  <!-- in a row it takes the place of the icon while the pointer is there or the row is marked -->
+  <Style Selector="Panel.pick"><Setter Property="Width" Value="20" /></Style>
+  <Style Selector="Panel.pick > CheckBox.mark">
+    <Setter Property="Width" Value="28" />
+    <Setter Property="Height" Value="44" />
+    <Setter Property="Margin" Value="-4,0" />
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="ListBoxItem:pointerover Panel.pick > CheckBox.mark, ListBoxItem:selected Panel.pick > CheckBox.mark"><Setter Property="IsVisible" Value="True" /></Style>
+  <Style Selector="ListBoxItem:pointerover Panel.pick > c|Icon, ListBoxItem:selected Panel.pick > c|Icon"><Setter Property="Opacity" Value="0" /></Style>
 
   <Style Selector="RadioButton.choice">
     <Setter Property="HorizontalAlignment" Value="Stretch" />

@@ -39,6 +39,15 @@ public static class ChartColours
 
     internal static IBrush Brush(Control control, string key) => new ImmutableSolidColorBrush(Of(control, key));
 
+    /// <summary>A thin line in a theme colour that only just stands out from the card.</summary>
+    internal static IBrush Line(Control control, string key)
+    {
+        var (colour, card) = (Of(control, key), Of(control, "Card"));
+        return new ImmutableSolidColorBrush(Color.FromRgb(Mix(colour.R, card.R), Mix(colour.G, card.G), Mix(colour.B, card.B)));
+
+        static byte Mix(byte colour, byte card) => (byte)(card + (colour - card) * 0.45);
+    }
+
     internal static IBrush Brush(Control control, FileCategory? category) => new ImmutableSolidColorBrush(Fill(control, category));
 
     private static Color Of(Control control, string key) => (Color)control.FindResource(control.ActualThemeVariant, key)!;

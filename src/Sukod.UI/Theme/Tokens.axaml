@@ -6,8 +6,16 @@
       <Color x:Key="Card">#FCFCFC</Color>
       <Color x:Key="CardRaised">#FFFFFF</Color>
       <Color x:Key="Track">#E2E3E3</Color>
+      <Color x:Key="Marked">#F6F7E1</Color>
+      <!-- open folders and the lines to what is in them; next to each other in this order, so they are easy to tell apart -->
+      <Color x:Key="Branch0">#4A78B8</Color>
+      <Color x:Key="Branch1">#AD6A50</Color>
+      <Color x:Key="Branch2">#4A8A81</Color>
+      <Color x:Key="Branch3">#7E6DAB</Color>
       <Color x:Key="Ink">#141A19</Color>
       <Color x:Key="InkSoft">#545C5B</Color>
+      <!-- between the two, for lists where a lot of it is on screen -->
+      <Color x:Key="InkCalm">#343B3A</Color>
       <Color x:Key="Active">#14171A</Color>
       <Color x:Key="OnActive">#FFFFFF</Color>
       <Color x:Key="Hairline">#14141A19</Color>
@@ -41,8 +49,14 @@
       <Color x:Key="Card">#1B1F1F</Color>
       <Color x:Key="CardRaised">#242929</Color>
       <Color x:Key="Track">#343A3A</Color>
+      <Color x:Key="Marked">#2B2F21</Color>
+      <Color x:Key="Branch0">#7FA6D1</Color>
+      <Color x:Key="Branch1">#C99780</Color>
+      <Color x:Key="Branch2">#7FB0A5</Color>
+      <Color x:Key="Branch3">#A49CC4</Color>
       <Color x:Key="Ink">#F1F3F2</Color>
       <Color x:Key="InkSoft">#A3ACAA</Color>
+      <Color x:Key="InkCalm">#CDD3D1</Color>
       <Color x:Key="Active">#F1F3F2</Color>
       <Color x:Key="OnActive">#14171A</Color>
       <Color x:Key="Hairline">#14F1F3F2</Color>
