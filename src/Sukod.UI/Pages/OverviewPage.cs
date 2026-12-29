@@ -103,7 +103,7 @@ public sealed class OverviewPage : Page
     };
 
     /// <summary>What couldn't be read. Nothing is missing because of a place that was left out on purpose.</summary>
-    public int IssueCount => _scan.Result.Issues.Count(issue => issue.Reason != IssueReason.LeftOut);
+    public int IssueCount => _scan.Result.UnreadableCount;
 
     /// <summary>The list also names what was left out.</summary>
     public bool HasIssues => _scan.Result.Issues.Count > 0;

@@ -1,4 +1,5 @@
 using Sukod.Core;
+using Sukod.Windows;
 
 namespace Sukod.Tests;
 
@@ -56,6 +57,36 @@ public class ScanComparisonTests
         Assert.Empty(Compare(older, newer).NotCompared);
         Assert.True(Compare(older, newer).IsTotalKnown);
         Assert.Empty(Compare(older, older).Changes);
+    }
+
+    [Fact]
+    public async Task A_saved_scan_is_compared_with_what_is_on_the_disk_now()
+    {
+        using var folder = new TestFolder();
+        folder.File("same", 10);
+        folder.File(".grows", 20);
+        folder.File(@"a\b\gone", 30, FileAttributes.Hidden | FileAttributes.System);
+        folder.File(@"a\stays", 40);
+        var cancel = TestContext.Current.CancellationToken;
+        Task<ScanResult> Scan() => Scanner.ScanAsync(new ScanRequest(folder.Path, AccessMode.Standard, new WindowsLister()), null, cancel);
+        using var saved = new MemoryStream();
+        await SavedScans.SaveAsync(await Scan(), saved, cancel);
+
+        folder.File(".grows", 25);
+        File.SetAttributes(Path.Join(folder.Path, @"a\b\gone"), FileAttributes.Normal);
+        File.Delete(Path.Join(folder.Path, @"a\b\gone"));
+        folder.File(@"a\new", 100, FileAttributes.Hidden);
+
+        saved.Position = 0;
+        var result = Compare((await SavedScans.LoadAsync(saved, cancel)).Tree, (await Scan()).Tree);
+        Assert.Equal(
+            [
+                new(@"a\new", false, ChangeKind.Added, 0, 100), new("a", true, ChangeKind.Grown, 70, 140),
+                new(@"a\b", true, ChangeKind.Shrunk, 30, 0), new(@"a\b\gone", false, ChangeKind.Removed, 30, 0),
+                new(".grows", false, ChangeKind.Grown, 20, 25),
+            ],
+            result.Changes);
+        Assert.Empty(result.NotCompared);
     }
 
     [Fact]

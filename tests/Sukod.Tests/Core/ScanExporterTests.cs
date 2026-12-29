@@ -60,6 +60,53 @@ public class ScanExporterTests
             Encoding.UTF8.GetString(bytes[3..]));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task What_was_left_out_on_purpose_is_never_counted_as_unreadable(int unread)
+    {
+        ScanIssue[] issues =
+        [
+            new("X:\\proc", IssueReason.LeftOut, "It takes no storage."), new("X:\\sys", IssueReason.LeftOut, "It takes no storage."),
+            .. Enumerable.Repeat(new ScanIssue("X:\\data", IssueReason.ReadError, "No."), unread),
+        ];
+        var lister = new FakeLister((_, entries, found, _) =>
+        {
+            entries.AddRange([new("a", 5, 5, 1, 0), new("proc", 0, 0, 1, EntryFlags.Folder | EntryFlags.Link)]);
+            found.AddRange(issues);
+        });
+        var last = new LastProgress();
+        var cancel = TestContext.Current.CancellationToken;
+
+        var scan = await Scanner.ScanAsync(new ScanRequest("X:\\", AccessMode.Root, lister), last, cancel);
+        using var saved = new MemoryStream();
+        await SavedScans.SaveAsync(scan, saved, cancel);
+        saved.Position = 0;
+        var opened = await SavedScans.LoadAsync(saved, cancel);
+
+        Assert.Equal(unread, last.Issues);
+        foreach (var result in new[] { scan, opened })
+        {
+            Assert.Equal((unread, unread == 0), (result.UnreadableCount, result.IsComplete));
+            Assert.Equal(issues, result.Issues);
+
+            var lines = Encoding.UTF8.GetString(await Export(ScanExporter.WriteCsvAsync, result)).Split("\r\n");
+            Assert.Contains($"Unreadable items: {unread}. Left out on purpose: 2.", lines[1]);
+            Assert.Equal((2, unread), (lines.Count(line => line.Contains(",Left out,,,,LeftOut,")), lines.Count(line => line.Contains(",Unreadable,,,,ReadError,"))));
+
+            using var json = JsonDocument.Parse(await Export(ScanExporter.WriteJsonAsync, result));
+            Assert.Equal(unread == 0, json.RootElement.GetProperty("complete").GetBoolean());
+            Assert.Equal(2, json.RootElement.GetProperty("issues").EnumerateArray().Count(issue => issue.GetProperty("reason").GetString() == "LeftOut"));
+        }
+    }
+
+    private sealed class LastProgress : IProgress<ScanProgress>
+    {
+        public int? Issues { get; private set; }
+
+        public void Report(ScanProgress value) => Issues = value.Issues;
+    }
+
     [Fact]
     public async Task Json_contains_the_scan_its_issues_and_all_entries()
     {

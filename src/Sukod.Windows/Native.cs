@@ -150,6 +150,11 @@ internal static unsafe partial class Native
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool GetDiskFreeSpaceEx(string folder, nint freeForUser, out long total, out long free);
 
+    public const uint MB_ICONERROR = 0x10;
+
+    [LibraryImport("user32", EntryPoint = "MessageBoxW", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial int MessageBox(nint owner, string text, string title, uint type);
+
     [LibraryImport("kernel32")]
     public static partial nint GetCurrentProcess();
 

@@ -18,9 +18,11 @@ internal static class ExportWriters
 
         var tree = scan.Tree;
         var incomplete = tree.FindIncomplete();
+        var leftOut = scan.Issues.Count - scan.UnreadableCount;
         Row(
             tree.RootPath, "Scan", Number(tree.Size(FileTree.Root)), OnDisk(FileTree.Root), Date(scan.StartedAt.UtcDateTime), "",
-            $"Access: {scan.Mode}. Limited: {YesNo(scan.IsLimited)}. Stopped early: {YesNo(scan.Cancelled)}. Unreadable items: {Number(scan.Issues.Count)}."
+            $"Access: {scan.Mode}. Limited: {YesNo(scan.IsLimited)}. Stopped early: {YesNo(scan.Cancelled)}. Unreadable items: {Number(scan.UnreadableCount)}."
+            + (leftOut > 0 ? $" Left out on purpose: {Number(leftOut)}." : "")
             + (incomplete[FileTree.Root] ? $" {Incomplete}." : ""));
         foreach (var (index, path) in Entries(tree, cancel))
         {
@@ -32,7 +34,7 @@ internal static class ExportWriters
         }
 
         foreach (var issue in scan.Issues)
-            Row(issue.Path, "Unreadable", "", "", "", issue.Reason.ToString(), issue.Detail);
+            Row(issue.Path, issue.Reason == IssueReason.LeftOut ? "Left out" : "Unreadable", "", "", "", issue.Reason.ToString(), issue.Detail);
 
         string OnDisk(int index) => scan.HasSizeOnDisk && !tree.HasUnknownSize(index) ? Number(tree.Allocated(index)) : "";
 

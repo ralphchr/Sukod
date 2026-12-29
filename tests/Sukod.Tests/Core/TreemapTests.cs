@@ -252,18 +252,27 @@ public class TreemapTests
     }
 
     [Fact]
-    public void One_huge_file_and_a_million_tiny_ones_are_quick()
+    public async Task One_huge_file_and_a_million_tiny_ones_are_quick()
     {
         const int count = 1_000_000;
         var tree = Flat([File("huge", 3L * count), .. Enumerable.Range(0, count).Select(i => File($"{i}", 1))]);
 
-        var clock = Stopwatch.StartNew();
-        var tiles = LayOut(tree);
-        clock.Stop();
+        IReadOnlyList<TreemapTile> tiles = [];
+        // looking at every name shows how fast the PC is at the moment; the first look is slow and would allow too much
+        var look = () => Enumerable.Range(0, tree.Count).CountBy(i => TreeQueries.CategoryOf(tree.Name(i))).Single().Value;
+        Assert.Equal(tree.Count, look());
+        await Timing.CheckAsync(() =>
+        {
+            var clock = Stopwatch.StartNew();
+            look();
+            var once = clock.Elapsed;
+            clock.Restart();
+            tiles = LayOut(tree);
+            return Task.FromResult((clock.Elapsed < once * 5, $"{clock.ElapsedMilliseconds} ms, one look {once.TotalMilliseconds:0} ms"));
+        });
 
         Assert.Equal((1, 3L * count, 750d), (tiles[0].Index, tiles[0].Size, tiles[0].Width));
         Assert.Equal(new TreemapTile(FileTree.Root, 1, 750, 0, 250, 600, count, count, FileCategory.Other), tiles[1]);
-        Assert.InRange(clock.ElapsedMilliseconds, 0, 1000);
 
         using var cancel = new CancellationTokenSource(1);
         Assert.Throws<OperationCanceledException>(() =>
