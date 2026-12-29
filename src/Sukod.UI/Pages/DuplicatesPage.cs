@@ -306,12 +306,28 @@ public sealed class CopyGroup : DuplicateRow
     {
         (_page, Scan, Source) = (page, scan, source);
         var copies = new CopyRow[source.Files.Count];
-        for (var i = 0; i < copies.Length; i++)
-            copies[i] = new CopyRow(this, source.Files[i], check(source.Files[i]), isProgram(source.Files[i]));
+        var order = new (long Newest, bool CanGo, int Index)[copies.Length];
+        // the page makes small groups ready at the same time, but one group can have all the files
+        if (copies.Length < 1000)
+        {
+            for (var i = 0; i < copies.Length; i++)
+                Add(i);
+        }
+        else
+        {
+            Parallel.For(0, copies.Length, Add);
+        }
+
         // of equally old files, one that stays anyway is the best one to keep
-        Array.Sort(copies, (a, b) => (b.Modified ?? default, a.CanGo, a.Index).CompareTo((a.Modified ?? default, b.CanGo, b.Index)));
+        Array.Sort(order, copies);
         Copies = copies;
         CanFree = SpaceToFree();
+
+        void Add(int i)
+        {
+            var copy = new CopyRow(this, source.Files[i], check(source.Files[i]), isProgram(source.Files[i]));
+            (copies[i], order[i]) = (copy, (-(copy.Modified ?? default).Ticks, copy.CanGo, copy.Index));
+        }
     }
 
     public OpenScan Scan { get; }
