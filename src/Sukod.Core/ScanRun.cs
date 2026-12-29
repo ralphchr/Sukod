@@ -237,6 +237,9 @@ internal sealed class ScanRun(ScanRequest request, IProgress<ScanProgress>? prog
             {
                 if (_closed)
                     return;
+                // something else took the name since it was listed, and its details say nothing about this file
+                if (found is { } same && _seen.Find(same.FileId) != first)
+                    (found, error) = (null, new FileNotFoundException("It was replaced while the scan was running."));
                 // names can still disagree, when the file is being changed or is only stored online: the latest date
                 // counts, whichever name was read first
                 if (found is { } now && (_unsure[first] is not { } known
@@ -317,7 +320,7 @@ internal sealed class ScanRun(ScanRequest request, IProgress<ScanProgress>? prog
     {
         lock (_gate)
             return new ScanProgress(
-                _files, _folders, _bytes, _issues.Count, Volatile.Read(ref _currentFolder), _clock.Elapsed);
+                _files, _folders, _bytes, ScanResult.CountUnreadable(_issues), Volatile.Read(ref _currentFolder), _clock.Elapsed);
     }
 
     internal static IssueReason ReasonOf(Exception error) => error switch

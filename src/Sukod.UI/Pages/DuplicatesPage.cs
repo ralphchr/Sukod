@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Sukod.Core;
 
 namespace Sukod.UI.Pages;
@@ -5,6 +6,9 @@ namespace Sukod.UI.Pages;
 /// <summary>Finds files with the same content and deletes the copies that the user marks.</summary>
 public sealed class DuplicatesPage : Page
 {
+    /// <summary>How long after a cancel more groups are still made ready, so that a list is on screen within a second.</summary>
+    private static readonly TimeSpan ReadyAfterStop = TimeSpan.FromMilliseconds(500);
+
     private readonly OpenScan _scan;
     private readonly FileList _files;
     private IReadOnlyList<CopyGroup> _found = [];
@@ -200,12 +204,14 @@ public sealed class DuplicatesPage : Page
         List();
         try
         {
+            var sinceStop = new Stopwatch();
+            using var stopped = work.Token.Register(sinceStop.Start);
             var platform = Shell.Platform;
             var reader = platform.CreateLister(Shell.Start.GrantedLike(_scan.Result.Mode));
             var result = await DuplicateFinder.FindAsync(_scan.Tree, reader, new Progress<DuplicateProgress>(Report), work.Token);
-            (_found, _skipped) = await Task.Run(() => (GroupsOf(result, platform.ProtectedPaths), result.Skipped
+            (_found, _skipped) = await Task.Run(() => (GroupsOf(result, platform.ProtectedPaths, sinceStop), result.Skipped
                 .CountBy(file => WhySkipped(file).Text).OrderByDescending(kind => kind.Value).Select(kind => (kind.Key, kind.Value)).ToArray()));
-            _result = result;
+            _result = _found.Count < result.Groups.Count ? result with { Cancelled = true } : result;
         }
         finally
         {
@@ -225,13 +231,21 @@ public sealed class DuplicatesPage : Page
         }
     }
 
-    private CopyGroup[] GroupsOf(DuplicateResult result, ProtectedPaths rules)
+    private CopyGroup[] GroupsOf(DuplicateResult result, ProtectedPaths rules, Stopwatch sinceStop)
     {
         var (check, isProgram) = (Deletion.Checker(_scan.Tree, rules), Deletion.ProgramChecker(_scan.Tree, rules));
         var groups = new CopyGroup[result.Groups.Count];
-        // checking hundreds of thousands of paths one after another takes seconds, also after a cancel
-        Parallel.For(0, groups.Length, i => groups[i] = new CopyGroup(this, _scan, result.Groups[i], check, isProgram));
-        return [.. groups.OrderByDescending(group => group.CanFree)];
+        var ready = 0;
+        // checking hundreds of thousands of paths can take longer than a cancel may, and the biggest come first
+        while (ready < groups.Length && (ready == 0 || sinceStop.Elapsed < ReadyAfterStop))
+        {
+            var (first, files) = (ready, 0);
+            while (ready < groups.Length && files < 10_000)
+                files += result.Groups[ready++].Files.Count;
+            Parallel.For(first, ready, i => groups[i] = new CopyGroup(this, _scan, result.Groups[i], check, isProgram));
+        }
+
+        return [.. groups.Take(ready).OrderByDescending(group => group.CanFree)];
     }
 
     /// <param name="keep">

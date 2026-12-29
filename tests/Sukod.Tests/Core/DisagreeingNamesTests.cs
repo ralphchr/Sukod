@@ -132,6 +132,33 @@ public class DisagreeingNamesTests
         });
     }
 
+    [Fact]
+    public async Task A_name_that_was_replaced_says_nothing_about_the_file()
+    {
+        // both names of the last file are gone, one of them is a folder now
+        var now = new Dictionary<string, NewEntry>
+        {
+            [@"X:\r\a\half"] = File("half", 9000, 5000, 99),
+            [@"X:\r\b\half"] = File("half", 500, 2000, 1),
+            [@"X:\r\a\none"] = File("none", 9000, 5000, 98),
+            [@"X:\r\b\none"] = new("none", 0, 0, 5000, EntryFlags.Folder, 97),
+        };
+        var lister = new OldListing(
+            path => path == Root
+                ? [new("a", 0, 0, 0, EntryFlags.Folder), new("b", 0, 0, 0, EntryFlags.Folder)]
+                : [File("half", path[^1] == 'a' ? 10 : 20, 1000, 1), File("none", path[^1] == 'a' ? 30 : 40, 1000, 2)],
+            (folder, name, _) => now[$@"{folder}\{name}"]);
+
+        var result = await Scan(lister);
+
+        var tree = result.Tree;
+        Assert.Equal(500, tree.Size(FileTree.Root));
+        Assert.All(tree.Descendants(FileTree.Root).Where(i => !tree.IsFolder(i)), i =>
+            Assert.Equal((tree.Name(i) == "half" ? 500 : 0, tree.Name(i) == "none"), (tree.Size(i), tree.HasUnknownSize(i))));
+        Assert.Equal([@"X:\r\a\half", @"X:\r\a\none", @"X:\r\b\none"], result.Issues.Select(issue => issue.Path).Order(StringComparer.Ordinal));
+        Assert.All(result.Issues, issue => Assert.Equal((IssueReason.Vanished, "It was replaced while the scan was running."), (issue.Reason, issue.Detail)));
+    }
+
     /// <summary>Files that are only stored online are never opened, so a second look says the same as the first.</summary>
     [Fact]
     public async Task The_latest_date_counts_when_a_second_look_does_not_help()
@@ -150,7 +177,7 @@ public class DisagreeingNamesTests
     }
 
     [Fact]
-    public async Task Cancel_returns_within_a_second_while_a_name_is_read_again()
+    public Task Cancel_returns_within_a_second_while_a_name_is_read_again() => Timing.WithinASecondAsync(async () =>
     {
         using var stuck = new ManualResetEventSlim();
         using var release = new ManualResetEventSlim();
@@ -167,7 +194,7 @@ public class DisagreeingNamesTests
         var scan = Scan(lister, cancel: cancel.Token);
         Assert.True(stuck.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
 
-        Assert.InRange(await cancel.CancelAndTimeAsync(scan), 0, 1000);
+        var time = await cancel.CancelAndTimeAsync(scan);
 
         var result = await scan;
         release.Set();
@@ -177,5 +204,6 @@ public class DisagreeingNamesTests
         Assert.Empty(result.Issues);
         Assert.Equal(1, result.Tree.Size(FileTree.Root));
         Assert.True(result.Tree.FindIncomplete()[FileTree.Root]);
-    }
+        return time;
+    });
 }

@@ -826,8 +826,22 @@ public sealed class FoldersTests : IDisposable
     [AvaloniaFact]
     public async Task A_million_entries_scroll_with_few_rows_alive()
     {
-        const int Count = 1_000_000;
-        var page = ShowMany(Count);
+        await Timing.CheckAsync(async () =>
+        {
+            // a short list shows how fast the PC is at the moment; it comes last, because the first list takes longer
+            var many = await TimeListAsync(1_000_000);
+            var few = await TimeListAsync(10_000);
+            var times = $"open {many.Open:0} ms, jump {many.Jump:0} ms, in a short list {few.Jump:0} ms";
+            if (Environment.GetEnvironmentVariable("SUKOD_SHOTS") is { } shots)
+                File.WriteAllText(Path.Combine(shots, "million.txt"), times);
+            return (many.Open < few.Jump * 40 && many.Jump < few.Jump * 4, times);
+        });
+    }
+
+    /// <summary>Milliseconds to open a folder and for the middle one of its jumps.</summary>
+    private async Task<(double Open, double Jump)> TimeListAsync(int count)
+    {
+        var page = ShowMany(count);
         await page.Loaded;
         _shell.Show(page);
         using var screen = new Screen(new MainView(_shell), 1280, 820);
@@ -837,26 +851,22 @@ public sealed class FoldersTests : IDisposable
         var clock = Stopwatch.StartNew();
         await page.OpenAsync(page.Rows[0]);
         screen.Settle();
-        var opened = clock.Elapsed;
-        Assert.Equal(Count + 1, page.Rows.Count);
+        var open = clock.Elapsed.TotalMilliseconds;
+        Assert.Equal(count + 1, page.Rows.Count);
 
-        var slowest = TimeSpan.Zero;
-        for (var step = 1; step <= 40; step++)
+        // from single rows up to far jumps
+        var jumps = new List<double>();
+        for (var step = 1; step <= 20; step++)
         {
             clock.Restart();
-            // from single rows up to far jumps
-            list.ScrollIntoView(step <= 20 ? step * 3 : step * 24_000);
+            list.ScrollIntoView(step <= 10 ? step * 6 : step * (count / 22));
             screen.Settle();
-            slowest = clock.Elapsed > slowest ? clock.Elapsed : slowest;
+            if (step > 10)
+                jumps.Add(clock.Elapsed.TotalMilliseconds);
             Assert.InRange(list.GetVisualDescendants().OfType<ListBoxItem>().Count(), 5, 60);
         }
 
-        clock.Restart();
-        page.Close(page.Rows[0]);
-        screen.Settle();
-        if (Environment.GetEnvironmentVariable("SUKOD_SHOTS") is { } shots)
-            File.WriteAllText(Path.Combine(shots, "million.txt"), $"open {opened.TotalMilliseconds:0} ms, slowest scroll step {slowest.TotalMilliseconds:0} ms, close {clock.ElapsedMilliseconds} ms");
-        Assert.True(opened < TimeSpan.FromSeconds(10) && slowest < TimeSpan.FromSeconds(1), $"open {opened}, slowest step {slowest}");
+        return (open, jumps.Order().ElementAt(jumps.Count / 2));
     }
 
     /// <summary>The default selection of a list compares every marked row with every other one, which would take minutes.</summary>

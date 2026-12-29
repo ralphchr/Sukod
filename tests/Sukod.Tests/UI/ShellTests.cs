@@ -305,6 +305,28 @@ public sealed class ShellTests : IDisposable
         Assert.False(_shell.Back());
     }
 
+    [AvaloniaTheory]
+    [InlineData(1500, 2500, true, "Used on the drive but not found. File system data")]
+    // files that were deleted during the scan
+    [InlineData(4500, 0, true, "Used on the drive but not found. File system data")]
+    [InlineData(1500, 0, false, "can't tell sizes on disk")]
+    public void Overview_shows_what_the_drive_uses_beyond_the_files(long found, long unaccounted, bool hasSizeOnDisk, string text)
+    {
+        var tree = new FileTree(SamplePlatform.Drive);
+        tree.AddChildren(FileTree.Root, [new NewEntry("file", 900, found, 1, EntryFlags.None)]);
+        tree.Complete();
+
+        _shell.Use(new OpenScan(new ScanResult
+        {
+            Tree = tree, Mode = AccessMode.Full, Issues = [], Usage = new DriveUsage(Total: 10_000, Free: 6000),
+            FoundOnDisk = found, HasSizeOnDisk = hasSizeOnDisk, StartedAt = DateTimeOffset.Now, Duration = TimeSpan.Zero,
+        }, "Sample"));
+
+        var overview = _shell.Tabs.Select(tab => tab.Page).OfType<OverviewPage>().Single();
+        Assert.Equal((unaccounted, hasSizeOnDisk), (overview.Unaccounted, overview.KnowsUnaccounted));
+        Assert.Contains(text, overview.UnaccountedText);
+    }
+
     [AvaloniaFact]
     public async Task Saved_scan_can_be_opened_again_and_is_marked_as_saved()
     {

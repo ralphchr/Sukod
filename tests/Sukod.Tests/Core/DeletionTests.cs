@@ -584,6 +584,23 @@ public class DeletionTests
     }
 
     [Fact]
+    public async Task A_kept_copy_that_is_lost_on_the_way_is_not_replaced_by_one_of_a_program()
+    {
+        _disk.ProtectedPaths = new([], []) { ProgramFolders = [$@"{FakeDisk.Root}\program"] };
+        foreach (var name in new[] { "a", "kept", "z", @"program\p" })
+            _disk.File(name, "same");
+        var tree = await _disk.Scan();
+        DuplicateGroup[] groups = [Group(tree, "a", "kept", "z", @"program\p")];
+        _disk.BeforeDelete = _ => _disk.Lose("kept");
+
+        var report = await Execute(tree, Plan(tree, "a", "z"), duplicates: groups);
+
+        Assert.Equal(["recycle a"], _disk.Log);
+        Assert.Equal([@"X:\data\kept", @"X:\data\z"], report.Failed.Select(issue => issue.Path));
+        Assert.EndsWith("would be left outside program and system folders.", report.Failed[1].Detail);
+    }
+
+    [Fact]
     public async Task The_last_copy_that_stays_is_rather_not_one_of_a_program()
     {
         _disk.ProtectedPaths = new([], []) { ProgramFolders = [$@"{FakeDisk.Root}\program"] };
