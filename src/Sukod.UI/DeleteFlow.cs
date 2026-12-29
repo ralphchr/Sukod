@@ -136,7 +136,7 @@ public static class DeleteFlow
     private static Notice Result(Shell shell, FileTree tree, DeletionReport report)
     {
         var text = Summary(tree, report);
-        return report.Failed.Count == 0 ? new Notice(text) : new Notice(text, "Show", () =>
+        return report.Failed.Count == 0 ? new Notice(text) { IsDone = !report.Cancelled } : new Notice(text, "Show", () =>
         {
             shell.Notice = null;
             shell.Open(new IssuesPage(shell, "Problems while deleting", text,

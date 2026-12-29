@@ -25,7 +25,7 @@ public static class ChartColours
         FileCategory.Code => Of(control, "EmberGlow"),
         // InkSoft alone looks like Audio in the dark theme to people who see red and green alike
         FileCategory.System => Halfway(Of(control, "Ink"), Of(control, "InkSoft")),
-        _ => Of(control, "Track"),
+        _ => Of(control, "ChartOther"),
     };
 
     /// <summary>Key of a text colour that is readable on <see cref="Fill"/>.</summary>

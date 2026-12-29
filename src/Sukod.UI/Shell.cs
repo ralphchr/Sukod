@@ -330,6 +330,8 @@ public sealed class Shell : Observable
 
     private void SetPage(Page page)
     {
+        if (Notice is { IsDone: true } && page != _page)
+            Notice = null;
         _page = page;
         page.Shown();
         Changed(nameof(Page));

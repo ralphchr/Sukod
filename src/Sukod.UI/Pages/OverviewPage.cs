@@ -170,7 +170,7 @@ public sealed class OverviewPage : Page
         return Shell.RunAsync(work, async () =>
         {
             await Task.Run(() => write(work.Token));
-            Shell.Notice = new Notice(done);
+            Shell.Notice = new Notice(done) { IsDone = true };
         }, "This couldn't be written.");
     }
 

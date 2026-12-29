@@ -354,6 +354,8 @@
   <Style Selector=".narrow ListBox.rows ListBoxItem"><Setter Property="MinHeight" Value="44" /></Style>
   <!-- the base theme paints a second layer here -->
   <Style Selector="ListBox.rows ListBoxItem /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
+  <!-- behind an open question everything gets darker alike -->
+  <Style Selector="ListBox.rows ListBoxItem:disabled /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Foreground" Value="{DynamicResource Ink}" /></Style>
   <Style Selector="ListBox.rows ListBoxItem:pointerover"><Setter Property="Background" Value="{DynamicResource Hairline}" /></Style>
   <Style Selector="ListBox.rows ListBoxItem:selected"><Setter Property="Background" Value="{DynamicResource Track}" /></Style>
 

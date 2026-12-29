@@ -129,7 +129,9 @@
         </c:Glass>
       </c:FloatingBar>
 
-      <StackPanel Name="Messages" Classes.stacked="{Binding #Bar.IsStacked}" Spacing="8" VerticalAlignment="Bottom">
+      <!-- an open question comes first, and says itself what is going on -->
+      <StackPanel Name="Messages" Classes.stacked="{Binding #Bar.IsStacked}" Spacing="8" VerticalAlignment="Bottom"
+                  IsVisible="{Binding Dialog, Converter={x:Static ObjectConverters.IsNull}}">
         <c:Glass Name="Message" DataContext="{Binding Notice}" IsVisible="{Binding Converter={x:Static ObjectConverters.IsNotNull}}" x:DataType="ui:Notice">
           <DockPanel>
             <Button DockPanel.Dock="Right" Classes="round plain" Command="{Binding $parent[ui:MainView].((ui:Shell)DataContext).DismissNotice}"

@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.VisualTree;
@@ -165,8 +166,12 @@ public sealed class SamplePicturesTests : IDisposable
             screen.Capture($"sample-{shot}-{device}{(dark ? "-dark" : "")}{(reduced ? "-reduced" : "")}");
         }
 
-        void Use(int daysAgo = 0, string? stoppedAt = null) =>
-            shell.Use(new OpenScan(_disk.Scan(usage, daysAgo, stoppedAt), name) { IsFromThisSystem = true });
+        void Use(int daysAgo = 0, string? stoppedAt = null)
+        {
+            var scan = new OpenScan(_disk.Scan(usage, daysAgo, stoppedAt), name);
+            IsFromThisSystem(scan) = true;
+            shell.Use(scan);
+        }
 
         async Task<OverviewPage> OverviewAsync(string shot)
         {
@@ -292,6 +297,10 @@ public sealed class SamplePicturesTests : IDisposable
             Capture("empty-breakdown");
         }
     }
+
+    // it decides whether Delete is offered, so only the pictures of a phone can turn it on, and the app has no way to
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "<IsFromThisSystem>k__BackingField")]
+    private static extern ref bool IsFromThisSystem(OpenScan scan);
 
     private void UseComputer(DriveUsage usage)
     {
