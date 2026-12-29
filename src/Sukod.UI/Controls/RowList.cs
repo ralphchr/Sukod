@@ -36,6 +36,9 @@ public class RowList : ListBox
                 _held.Remove(finger);
             _pressed = (e.Pointer, RowOf(e) is { } row ? ItemFromContainer(row) : null);
         }, RoutingStrategies.Tunnel);
+        // the end of a long press on a box would unmark the row again, as in UpdateSelectionFromEvent
+        AddHandler(PointerReleasedEvent, (_, e) =>
+            e.Handled |= _held.ContainsKey(e.Pointer) && (e.Source as Visual)?.FindAncestorOfType<CheckBox>(true) is not null, RoutingStrategies.Tunnel);
         AddHandler(ScrollGestureEvent, (_, _) => Scrolled(), handledEventsToo: true);
     }
 
