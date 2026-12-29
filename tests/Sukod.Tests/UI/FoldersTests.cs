@@ -95,6 +95,7 @@ public sealed class FoldersTests : IDisposable
         var overview = (OverviewPage)_shell.Tabs[1].Page;
         await overview.Loaded;
         Assert.Equal(["5.0 MB", "at least 3.0 MB"], overview.LargestFolders.Take(2).Select(row => row.SizeText));
+        Assert.True(overview.HasPartialFolders);
 
         static NewEntry File(string name, long size, EntryFlags flags = default) => new(name, size, size, 1, flags);
     }
@@ -1118,6 +1119,51 @@ public sealed class FoldersTests : IDisposable
         Assert.NotEqual(0, stops);
 
         Rect? Shape(ChartItem item) => item.TransformToVisual(picture) is { } way ? new Rect(item.Bounds.Size).TransformToAABB(way) : null;
+    }
+
+    [AvaloniaTheory]
+    [InlineData(1280, 600)]
+    [InlineData(412, 640)]
+    public async Task Rows_line_up_and_fade_out_while_there_are_more_below(int width, int height)
+    {
+        var page = await ScanAsync();
+        await page.OpenAsync(Row(page, "Videos"));
+        using var screen = new Screen(new MainView(_shell), width, height);
+        screen.Capture();
+        var list = screen.Window.GetVisualDescendants().OfType<ListBox>().Single(list => list.IsEffectivelyVisible);
+        var scroller = (ScrollViewer)list.Scroll!;
+        var fade = list.GetVisualDescendants().OfType<MoreBelow>().Single();
+        Assert.True(fade.IsVisible);
+
+        var rows = list.GetRealizedContainers().ToList();
+        Assert.Contains(rows, row => row.DataContext is TreeRow { CanOpen: true });
+        Assert.Contains(rows, row => row.DataContext is TreeRow { CanOpen: false });
+        if (width > 720)
+        {
+            Assert.All(rows, row => Assert.Equal((44, list.Bounds.Width - 8), (row.Bounds.Height, row.Bounds.Width)));
+            Assert.Equal(Left("Name"), Left(page.Rows[0].Name), 1.0);
+        }
+
+        // the row with the focus is never under the fade, but one that was clicked stays where it is
+        var last = rows.Last(row => End(row) < scroller.Viewport.Height);
+        Assert.True(End(last) > scroller.Viewport.Height - fade.Height);
+        var place = screen.PointIn(last);
+        screen.Window.MouseDown(place, MouseButton.Left);
+        screen.Window.MouseUp(place, MouseButton.Left);
+        screen.Settle();
+        Assert.Equal((true, 0), (((ListBoxItem)last).IsSelected, scroller.Offset.Y));
+        for (var i = 0; i < 3; i++)
+        {
+            Press(screen, PhysicalKey.ArrowDown);
+            Assert.True(!fade.IsVisible || End((Control)screen.Window.FocusManager!.GetFocusedElement()!) <= scroller.Viewport.Height - fade.Height + 1);
+        }
+
+        Press(screen, PhysicalKey.End);
+        Assert.False(fade.IsVisible);
+
+        double End(Control row) => row.TranslatePoint(new Point(0, row.Bounds.Height), scroller)!.Value.Y;
+        double Left(string text) => screen.Window.GetVisualDescendants().OfType<TextBlock>()
+            .First(block => block.Text == text && block.IsEffectivelyVisible).TranslatePoint(default, screen.Window)!.Value.X;
     }
 
     /// <summary>The picture on screen, when it is ready.</summary>

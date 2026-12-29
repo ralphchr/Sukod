@@ -3,7 +3,7 @@ using Avalonia.Controls;
 
 namespace Sukod.UI.Controls;
 
-/// <summary>Places cards on twelve columns, with equal heights in a row. When it is narrow, every card gets a full row.</summary>
+/// <summary>Places cards on twelve columns, each as high as its content. When it is narrow, every card gets a full row.</summary>
 public class TilePanel : Panel
 {
     public static readonly AttachedProperty<int> SpanProperty =
@@ -48,14 +48,13 @@ public class TilePanel : Panel
         {
             if (row.Count == 0)
                 return;
-            var height = row.Max(cell => cell.Tile.DesiredSize.Height);
             if (arrange)
             {
                 foreach (var (tile, left, tileWidth) in row)
-                    tile.Arrange(new Rect(left, y, tileWidth, height));
+                    tile.Arrange(new Rect(left, y, tileWidth, tile.DesiredSize.Height));
             }
 
-            y += height + Gap;
+            y += row.Max(cell => cell.Tile.DesiredSize.Height) + Gap;
             x = 0;
             row.Clear();
         }

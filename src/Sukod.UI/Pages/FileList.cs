@@ -31,7 +31,7 @@ public sealed class FileList(Shell shell, OpenScan scan) : Observable
             Changed(nameof(HasSelection));
             Changed(nameof(HasOneSelected));
             Changed(nameof(DeleteText));
-            Changed(nameof(CountText));
+            Changed(nameof(ShortDeleteText));
         }
     }
 
@@ -50,10 +50,11 @@ public sealed class FileList(Shell shell, OpenScan scan) : Observable
     public bool HasOneSelected => _selected == 1;
 
     /// <summary>Names a single file, so that nobody deletes the wrong one.</summary>
-    public string DeleteText => HasOneSelected && _onlyRow is { } row ? $"Delete {row.Name}" : CountText;
+    public string DeleteText => HasOneSelected && _onlyRow is { } row ? $"Delete {row.Name}"
+        : HasSelection ? $"Delete {Texts.Items(_selected)}" : "Delete";
 
     /// <summary>For a phone, which has no room for names in buttons.</summary>
-    public string CountText => HasSelection ? $"Delete {Texts.Items(_selected)}" : "Delete";
+    public string ShortDeleteText => HasSelection ? $"Delete {Texts.Number(_selected)}" : "Delete";
 
     /// <summary>Makes the rows for entries. Can run on any thread.</summary>
     public FileRow[] RowsFor(int[] entries) => Array.ConvertAll(entries, index => new FileRow(scan, index));

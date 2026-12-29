@@ -1159,6 +1159,14 @@ public class ChartTests
         }
     }
 
+    [AvaloniaFact]
+    public void Files_of_no_other_kind_stand_out_from_a_dark_card()
+    {
+        using var screen = new Screen(new Panel(), 100, 100, true);
+        var card = (Color)screen.Window.FindResource(screen.Window.ActualThemeVariant, "Card")!;
+        Assert.InRange(Contrast.Between(ChartColours.Fill(screen.Window, FileCategory.Other), card), 3, 21);
+    }
+
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]

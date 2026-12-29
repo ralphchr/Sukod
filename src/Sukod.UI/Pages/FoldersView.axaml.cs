@@ -48,7 +48,6 @@ public partial class FoldersView : UserControl
             e.Handled = true;
         };
         Picture.SizeChanged += (_, e) => SizeMap(e.NewSize.Height);
-        Picture.ScrollChanged += (_, _) => More.IsVisible = Picture.Offset.Y + Picture.Viewport.Height < Picture.Extent.Height - 1;
     }
 
     private FoldersPage Page => (FoldersPage)DataContext!;
@@ -167,12 +166,6 @@ public partial class FoldersView : UserControl
             page.LookAt(chart.Folder, chart.Selected);
             _isChosen = chart.Selected is not null;
         };
-        // or a small tile that the arrow keys reach could stay under the fade
-        chart.AddHandler(RequestBringIntoViewEvent, (_, e) =>
-        {
-            if (e.TargetObject is Control tile && tile.Classes.Contains(":focus-visible"))
-                e.TargetRect = e.TargetRect.Inflate(new Thickness(0, 0, 0, More.Height));
-        });
         chart.PropertyChanged += (_, e) =>
         {
             // the picture before this one also says that nothing is marked any more

@@ -436,6 +436,22 @@ public sealed class ShellTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Only_a_message_about_something_done_goes_with_its_page()
+    {
+        await _shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);
+        await ((OverviewPage)_shell.Page).Save();
+        Assert.StartsWith("Scan saved.", _shell.Notice!.Text);
+        _shell.Show(_shell.Page);
+        Assert.NotNull(_shell.Notice);
+        _shell.Show(_shell.Tabs[2].Page);
+        Assert.Null(_shell.Notice);
+
+        await _shell.RunAsync(new Work("Saving"), () => throw new IOException("The disk is full."), "This couldn't be written.");
+        _shell.Show(_shell.Tabs[1].Page);
+        Assert.Equal("This couldn't be written. The disk is full.", _shell.Notice!.Text);
+    }
+
+    [AvaloniaFact]
     public async Task Damaged_saved_scan_gives_a_plain_message()
     {
         await _shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);

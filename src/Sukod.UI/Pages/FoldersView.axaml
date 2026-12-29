@@ -60,20 +60,13 @@
         <!-- a small phone has too little height for either picture -->
         <Panel>
           <ScrollViewer Name="Picture" />
-          <!-- the picture fades out while there is more of it below -->
-          <Border Name="More" Height="28" VerticalAlignment="Bottom" Background="{DynamicResource Card}" IsHitTestVisible="False" IsVisible="False">
-            <Border.OpacityMask>
-              <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-                <GradientStop Offset="0" Color="Transparent" />
-                <GradientStop Offset="1" Color="Black" />
-              </LinearGradientBrush>
-            </Border.OpacityMask>
-          </Border>
+          <c:MoreBelow Name="More" Of="{Binding #Picture}" />
         </Panel>
       </DockPanel>
       <DockPanel IsVisible="{Binding IsList}">
-        <Grid DockPanel.Dock="Top" Classes="big-screen" ColumnDefinitions="*,Auto,Auto,Auto,Auto" Margin="12,4,12,8">
-          <TextBlock Classes="soft small" Text="Name" Margin="44,0,0,0" />
+        <Grid DockPanel.Dock="Top" Classes="big-screen" ColumnDefinitions="*,Auto,Auto,Auto,Auto" Margin="0,4,20,8">
+          <!-- above the names, not above their arrows and icons -->
+          <TextBlock Classes="soft small" Text="Name" Margin="76,0,0,0" />
           <StackPanel Grid.Column="1" Classes="share wide-screen"><TextBlock Classes="soft small" Text="Part of its folder" /></StackPanel>
           <TextBlock Grid.Column="2" Classes="soft small cell wide-screen" Text="Files" />
           <TextBlock Grid.Column="3" Classes="soft small cell size" Text="Size" />

@@ -18,7 +18,7 @@ public sealed class OpenScan(ScanResult result, string name, DateTimeOffset? sav
     public DateTimeOffset? SavedAt { get; } = savedAt;
 
     /// <summary>Paths of a scan from another system mean nothing here.</summary>
-    public bool IsFromThisSystem { get; init; } = result.Tree.Separator == Path.DirectorySeparatorChar;
+    public bool IsFromThisSystem { get; } = result.Tree.Separator == Path.DirectorySeparatorChar;
 
     /// <summary>The folder that all pages show, so changing the page keeps the place.</summary>
     public int Folder { get; private set; } = FileTree.Root;

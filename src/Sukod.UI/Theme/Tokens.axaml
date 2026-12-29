@@ -31,6 +31,8 @@
         <GradientStop Offset="0.7" Color="#140E1A22" />
         <GradientStop Offset="1" Color="#CCFFFFFF" />
       </LinearGradientBrush>
+      <!-- files of no other kind in charts -->
+      <Color x:Key="ChartOther">#E2E3E3</Color>
       <!-- strength of the light clouds on colour fields -->
       <x:Double x:Key="FieldLight">1</x:Double>
     </ResourceDictionary>
@@ -64,6 +66,7 @@
         <GradientStop Offset="0.7" Color="#0DFFFFFF" />
         <GradientStop Offset="1" Color="#47FFFFFF" />
       </LinearGradientBrush>
+      <Color x:Key="ChartOther">#666E6D</Color>
       <x:Double x:Key="FieldLight">0.45</x:Double>
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>

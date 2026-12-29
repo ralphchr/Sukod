@@ -61,6 +61,27 @@ public sealed class DeleteFlowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Page_behind_a_question_only_gets_darker()
+    {
+        var page = await ScanAsync();
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        screen.Settle();
+        var before = Colours();
+
+        var deleting = page.DeleteAsync([Row(page, "Music")]);
+        await QuestionAsync();
+        screen.Settle();
+        Assert.Equal(before, Colours());
+        // it would only say that the question waits for its answer
+        Assert.False(screen.Window.GetVisualDescendants().OfType<Glass>().Single(panel => panel.Name == "Running").IsEffectivelyVisible);
+        _shell.Dialog!.No();
+        await deleting;
+
+        string[] Colours() => screen.Window.GetVisualDescendants().OfType<ListBoxItem>().SelectMany(row => row.GetVisualDescendants())
+            .OfType<TextBlock>().Select(text => $"{text.Text} {text.Foreground}").ToArray();
+    }
+
+    [AvaloniaFact]
     public async Task Permanent_items_are_named_and_need_a_second_yes()
     {
         _platform.Files.FitsInBin = path => path != @"S:\Music";
