@@ -363,7 +363,13 @@ public sealed class BreakdownTests : IDisposable
         var list = screen.Window.GetVisualDescendants().OfType<ListBox>().Single(list => list.IsEffectivelyVisible);
         var row = page.Files.Rows[5];
         list.SelectedIndex = 5;
-        Assert.Equal((true, "Delete 1 item"), (page.Files.HasOneSelected, page.Files.DeleteText));
+        Assert.Equal((true, $"Delete {row.Name}", "Delete 1 item"), (page.Files.HasOneSelected, page.Files.DeleteText, page.Files.CountText));
+        // the count is the same for another row, but not the name
+        list.SelectedIndex = 6;
+        Assert.Equal($"Delete {page.Files.Rows[6].Name}", page.Files.DeleteText);
+        list.Selection.Select(5);
+        Assert.Equal("Delete 2 items", page.Files.DeleteText);
+        list.SelectedIndex = 5;
         // marking alone doesn't change what the page is about
         Assert.Equal(FileTree.Root, _shell.Scan!.Folder);
 

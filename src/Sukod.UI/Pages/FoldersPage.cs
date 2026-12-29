@@ -17,6 +17,7 @@ public sealed class FoldersPage : Page
 {
     private readonly OpenScan _scan;
     private int _selected;
+    private int? _onlyRow;
     private int? _marked;
     private FolderView _view;
 
@@ -102,9 +103,22 @@ public sealed class FoldersPage : Page
         }
     }
 
+    /// <summary>The entry of the marked row, when it is exactly one.</summary>
+    public int? OnlyRow
+    {
+        set
+        {
+            if (Set(ref _onlyRow, value))
+                SelectionChanged();
+        }
+    }
+
     public bool HasSelection => SelectedCount > 0;
 
-    public string DeleteText => HasSelection ? $"Delete {Texts.Items(SelectedCount)}" : "Delete";
+    /// <summary>Names a single entry, so that nobody deletes the wrong one.</summary>
+    public string DeleteText => !HasSelection ? "Delete"
+        : SelectedCount == 1 && (IsList ? _onlyRow : _marked) is { } index ? $"Delete {Tree.Name(index)}"
+        : $"Delete {Texts.Items(SelectedCount)}";
 
     /// <summary>For a phone, where the button shares its line with the switch.</summary>
     public string ShortDeleteText => HasSelection ? $"Delete {Texts.Number(SelectedCount)}" : "Delete";

@@ -362,6 +362,42 @@ public sealed class FoldersTests : IDisposable
     }
 
     [AvaloniaTheory]
+    [InlineData(360, 700)]
+    [InlineData(720, 700)]
+    [InlineData(1280, 820)]
+    public async Task Delete_button_names_a_single_entry_where_there_is_room(int width, int height)
+    {
+        var tree = new FileTree(@"S:\");
+        var names = new[] { "Holiday 2024", "Interview with the whole team, second recording (final cut).mp4", "Notes.txt" };
+        tree.AddChildren(FileTree.Root, names.Select((name, i) => new NewEntry(name, 9 - i, 9 - i, 1, i == 0 ? EntryFlags.Folder : EntryFlags.None)).ToArray());
+        tree.Complete();
+        _shell.Use(SamplePlatform.Scan(tree));
+        var page = (FoldersPage)_shell.Tabs[2].Page;
+        await page.Loaded;
+        _shell.Show(page);
+        using var screen = new Screen(new MainView(_shell), width, height);
+        screen.Capture();
+        var list = screen.Window.GetVisualDescendants().OfType<RowList>().Single();
+        var delete = screen.Window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "Delete");
+        foreach (var name in names)
+        {
+            list.SelectedItem = page.Rows.Single(row => row.Name == name);
+            screen.Capture(name == names[1] ? $"folders-delete-name-{width}" : null);
+            var text = delete.GetVisualDescendants().OfType<TextBlock>().Single(text => text.IsEffectivelyVisible);
+            var shown = string.Concat(text.TextLayout.TextLines.SelectMany(line => line.TextRuns).Select(run => run.Text.ToString()));
+            Assert.Equal(width < 720 ? "Delete 1" : name == names[1] ? "Delete Interview w…" : $"Delete {name}", shown[..Math.Min(shown.Length, 19)]);
+            if (width >= 720)
+                Assert.EndsWith(name[^8..], shown);
+            // a screen reader says all of it
+            Assert.Equal($"Delete {name}", AutomationProperties.GetName(delete));
+            Assert.True(delete.TranslatePoint(new Point(delete.Bounds.Width, 0), screen.Window)!.Value.X <= width - 16);
+        }
+
+        list.SelectAll();
+        Assert.Equal("Delete 3 items", page.DeleteText);
+    }
+
+    [AvaloniaTheory]
     [InlineData(360)]
     [InlineData(1280)]
     public async Task Size_of_the_mark_is_visible_next_to_any_name(int width)
@@ -466,7 +502,7 @@ public sealed class FoldersTests : IDisposable
         await Check("-inside");
         Assert.Equal(("Marked: Videos part 1", page.Scan.SizeText(page.Marked!.Value)), (page.MarkedText, page.MarkedSize));
         Assert.All([page.MarkedText, page.MarkedSize], shown => Assert.Contains(screen.Window.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible && text.Text == shown));
-        Assert.Equal(("Delete 1 item", "Delete 1"), (page.DeleteText, page.ShortDeleteText));
+        Assert.Equal(("Delete Videos part 1", "Delete 1"), (page.DeleteText, page.ShortDeleteText));
         // an edge says that there is more below, and goes away at the end
         var picture = screen.Window.GetVisualDescendants().OfType<ScrollViewer>().Single(scroll => scroll.Name == "Picture");
         var more = screen.Window.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "More");
@@ -623,7 +659,7 @@ public sealed class FoldersTests : IDisposable
         page.View = FolderView.Map;
         page.LookAt(FileTree.Root, folder);
         await ChartAsync<TreemapView>(screen);
-        Assert.Equal(isPhone ? (null, "Delete") : (folder, "Delete 1 item"), (page.Marked, page.DeleteText));
+        Assert.Equal(isPhone ? (null, "Delete") : (folder, $"Delete {page.Tree.Name(folder)}"), (page.Marked, page.DeleteText));
 
         page.View = FolderView.List;
         Check();
@@ -654,7 +690,7 @@ public sealed class FoldersTests : IDisposable
         {
             screen.Settle();
             var list = screen.Window.GetVisualDescendants().OfType<RowList>().Single();
-            Assert.Equal(isPhone ? (0, "Delete") : (1, "Delete 1 item"), (list.Selection.Count, page.DeleteText));
+            Assert.Equal(isPhone ? (0, "Delete") : (1, $"Delete {page.Tree.Name(folder)}"), (list.Selection.Count, page.DeleteText));
             Assert.Equal(!isPhone, screen.Window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "Delete").IsEffectivelyEnabled);
             var row = list.ContainerFromIndex(page.Rows.Count - 3)!;
             Assert.InRange(row.TranslatePoint(default, list)!.Value.Y, 0, list.Bounds.Height - row.Bounds.Height);

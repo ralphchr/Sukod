@@ -7,6 +7,7 @@ public sealed class FileList(Shell shell, OpenScan scan) : Observable
 {
     private IReadOnlyList<FileRow> _rows = [];
     private int _selected;
+    private FileRow? _onlyRow;
 
     public IReadOnlyList<FileRow> Rows
     {
@@ -30,6 +31,17 @@ public sealed class FileList(Shell shell, OpenScan scan) : Observable
             Changed(nameof(HasSelection));
             Changed(nameof(HasOneSelected));
             Changed(nameof(DeleteText));
+            Changed(nameof(CountText));
+        }
+    }
+
+    /// <summary>The marked row, when it is exactly one.</summary>
+    public FileRow? OnlyRow
+    {
+        set
+        {
+            if (Set(ref _onlyRow, value))
+                Changed(nameof(DeleteText));
         }
     }
 
@@ -37,7 +49,11 @@ public sealed class FileList(Shell shell, OpenScan scan) : Observable
 
     public bool HasOneSelected => _selected == 1;
 
-    public string DeleteText => HasSelection ? $"Delete {Texts.Items(_selected)}" : "Delete";
+    /// <summary>Names a single file, so that nobody deletes the wrong one.</summary>
+    public string DeleteText => HasOneSelected && _onlyRow is { } row ? $"Delete {row.Name}" : CountText;
+
+    /// <summary>For a phone, which has no room for names in buttons.</summary>
+    public string CountText => HasSelection ? $"Delete {Texts.Items(_selected)}" : "Delete";
 
     /// <summary>Makes the rows for entries. Can run on any thread.</summary>
     public FileRow[] RowsFor(int[] entries) => Array.ConvertAll(entries, index => new FileRow(scan, index));

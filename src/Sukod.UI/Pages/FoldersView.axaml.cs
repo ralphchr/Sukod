@@ -89,7 +89,7 @@ public partial class FoldersView : UserControl
     {
         base.OnLoaded(e);
         // the page still knows what was marked when it was left
-        Page.SelectedCount = List.Selection.Count;
+        CountSelected(Page);
         _page = Page;
         _page.PropertyChanged += PageChanged;
         _ = ShowPlaceAsync(true);
@@ -191,7 +191,7 @@ public partial class FoldersView : UserControl
         // a page that is left loses its list first, which clears the selection
         if (DataContext is not FoldersPage page)
             return;
-        page.SelectedCount = List.Selection.Count;
+        CountSelected(page);
         // behind a picture the list still loses rows, but the place belongs to the picture
         if (!page.IsList)
             return;
@@ -201,6 +201,9 @@ public partial class FoldersView : UserControl
             page.LookAt(page.Scan.Folder);
         _isChosen = List.Selection.Count > 0;
     }
+
+    private void CountSelected(FoldersPage page) =>
+        (page.SelectedCount, page.OnlyRow) = (List.Selection.Count, List.Selection.Count == 1 ? (List.SelectedItem as TreeRow)?.Index : null);
 
     private void KeyPressed(object? sender, KeyEventArgs e)
     {

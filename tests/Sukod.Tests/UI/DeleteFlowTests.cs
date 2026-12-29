@@ -764,7 +764,7 @@ public sealed class DeleteFlowTests : IDisposable
         screen.Capture("folders-map-group");
         Assert.Contains(tile.Description, Texts());
         Assert.Contains(text, Texts());
-        Assert.Equal("Delete 1 item", page.DeleteText);
+        Assert.Equal($"Delete {page.Tree.Name(small)}", page.DeleteText);
 
         screen.Window.GetVisualDescendants().OfType<Button>().Single(button => button is { Name: "Delete" }).Focus();
         screen.Window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
