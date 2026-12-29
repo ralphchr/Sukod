@@ -2,22 +2,24 @@ using System.Diagnostics;
 
 namespace Sukod.Tests;
 
-/// <summary>Limits that tell a real fault from a busy PC: that one is slow now and then, a fault is slow every time.</summary>
+/// <summary>Limits that tell a real fault from a busy PC: that one is slow now and then, a fault most of the time.</summary>
 public static class Timing
 {
-    /// <summary>Fails when none of five tries is quick enough.</summary>
+    /// <summary>Fails when more than two of five tries are slow. Stops as soon as that is decided.</summary>
     public static async Task CheckAsync(Func<Task<(bool IsQuick, string Times)>> attempt)
     {
-        var slow = new List<string>();
-        while (slow.Count < 5)
+        var (quick, slow) = (0, new List<string>());
+        while (quick < 3 && slow.Count < 3)
         {
             var (isQuick, times) = await attempt();
+            TestContext.Current.TestOutputHelper?.WriteLine($"{(isQuick ? "Quick" : "Slow")}: {times}");
             if (isQuick)
-                return;
-            slow.Add(times);
+                quick++;
+            else
+                slow.Add(times);
         }
 
-        Assert.Fail($"Too slow every time: {string.Join("; ", slow)}");
+        Assert.True(slow.Count < 3, $"Too slow three times: {string.Join("; ", slow)}");
     }
 
     /// <summary>The attempt returns milliseconds.</summary>

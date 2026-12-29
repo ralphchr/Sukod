@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Sukod.Core;
 
 namespace Sukod.Tests;
@@ -599,6 +600,54 @@ public class DeletionTests
         Assert.Equal([@"X:\data\kept", @"X:\data\z"], report.Failed.Select(issue => issue.Path));
         Assert.EndsWith("would be left outside program and system folders.", report.Failed[1].Detail);
     }
+
+    [Fact]
+    public async Task One_copy_that_stays_is_enough_to_look_at()
+    {
+        for (var i = 1; i <= 50; i++)
+            _disk.File($"{i}", "same", id: (UInt128)i);
+        var tree = await _disk.Scan();
+        var opened = new List<string>();
+        _disk.AfterOpen = opened.Add;
+        DuplicateGroup[] groups = [Group(tree, [.. Enumerable.Range(1, 50).Select(i => $"{i}")])];
+
+        var report = await Execute(tree, Plan(tree, "3", "2", "1"), duplicates: groups);
+
+        Assert.Empty(report.Failed);
+        Assert.Equal(["1", "2", "3", "4"], opened.Order());
+    }
+
+    [Fact]
+    public Task Copies_that_went_earlier_do_not_slow_down_a_deletion() => Timing.CheckAsync(async () =>
+    {
+        var (many, none) = (await TimeAsync(20_000), await TimeAsync(0));
+        return (many < none * 5, $"{many:0} ms after 20,000 others, {none:0} ms without them");
+
+        static async Task<double> TimeAsync(int earlier)
+        {
+            const int count = 1000;
+            var disk = new FakeDisk();
+            for (var i = 0; i <= count; i++)
+                disk.File($"{i}");
+            for (var i = 0; i < earlier; i++)
+                disk.File($@"earlier\{i}");
+            var tree = await disk.Scan();
+            var files = tree.Descendants(FileTree.Root).Where(i => !tree.IsFolder(i)).ToArray();
+            if (earlier > 0)
+            {
+                tree.Remove(Find(tree, "earlier"));
+                disk.Lose("earlier");
+            }
+
+            var plan = Deletion.Plan(tree, files.Where(i => !tree.Has(i, EntryFlags.Removed)).Take(count), disk);
+            var clock = Stopwatch.StartNew();
+            var report = await Deletion.ExecuteAsync(
+                tree, plan, disk, disk, allowPermanent: false, [new DuplicateGroup(1, files)], TestContext.Current.CancellationToken);
+            clock.Stop();
+            Assert.Equal((count, 0), (report.Deleted.Count, report.Failed.Count));
+            return clock.Elapsed.TotalMilliseconds;
+        }
+    });
 
     [Fact]
     public async Task The_last_copy_that_stays_is_rather_not_one_of_a_program()

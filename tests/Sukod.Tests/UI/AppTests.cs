@@ -71,8 +71,12 @@ public class AppTests
 
         // a question darkens both
         _ = shell.AskAsync(new Dialog("Remove this saved scan?", "", "Remove"));
-        screen.Settle();
-        Assert.Equal(("Scrim", "Scrim"), (At(690)?.Name, At(10)?.Name));
+        // what a click hits is only known once the new picture is drawn, and that can take more than one round
+        await Wait.UntilAsync(() =>
+        {
+            screen.Settle();
+            return (At(690)?.Name, At(10)?.Name) == ("Scrim", "Scrim");
+        });
 
         Control? At(double y) => screen.Window.InputHitTest(new Point(100, y)) as Control;
 

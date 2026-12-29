@@ -27,6 +27,8 @@ public class LargeScanTests(ITestOutputHelper output)
         var files = new GeneratedFiles(Path.Join(BenchFolder(), $"files-{count}"), count);
         output.WriteLine($"Files are in {files.Root} and stay there");
         files.Create();
+        if (!files.HasDates)
+            output.WriteLine("Their dates are not compared, because they were made without a fixed one");
         return files;
     }
 
@@ -35,41 +37,52 @@ public class LargeScanTests(ITestOutputHelper output)
 
     private void WritePeak() => output.WriteLine($"Peak working set: {ByteSize.Format(Process.GetCurrentProcess().PeakWorkingSet64)}");
 
+    /// <summary>Every file and folder has to be there once, and each has its own flags, sizes, counts and date.</summary>
     private static void CheckTotals(GeneratedFiles files, ScanResult scan)
     {
         var tree = scan.Tree;
-        int Count(EntryFlags flag) => Enumerable.Range(1, tree.Count - 1).Count(i => tree.Has(i, flag));
+        var missing = files.Everything();
         Assert.Empty(scan.Issues);
-        Assert.Equal(
-            files.Count(),
-            new(
-                tree.FileCount(FileTree.Root), tree.FolderCount(FileTree.Root), tree.Size(FileTree.Root),
-                Count(EntryFlags.Hidden), Count(EntryFlags.System), Count(EntryFlags.Protected),
-                Count(EntryFlags.Link), Count(EntryFlags.HardLinkCopy)));
+        for (var i = 0; i < tree.Count; i++)
+        {
+            var path = tree.FullPath(i);
+            Assert.True(missing.Remove(path, out var expected), $"{path} is unknown or listed twice");
+            var (inFiles, inFolders) = tree.IsFolder(i) ? (tree.FileCount(i), tree.FolderCount(i)) : (0, 0);
+            var found = new GeneratedFiles.Expected(
+                tree.Flags(i), tree.Size(i), tree.Allocated(i), inFiles, inFolders, expected.Modified is null ? null : tree.Modified(i));
+            Assert.True(expected == found, $"{path}: {found} instead of {expected}");
+        }
+
+        Assert.Empty(missing);
     }
 
     private static void CheckDuplicates(GeneratedFiles files, FileTree tree, DuplicateResult found)
     {
         Assert.Equal((0, 0, false), (found.Issues.Count, found.Skipped.Count, found.Cancelled));
-        Assert.Equal(files.Duplicates().OrderBy(size => size.Key), found.Groups.Select(group => KeyValuePair.Create(group.Size, group.Files.Count)).OrderBy(size => size.Key));
-        Assert.All(found.Groups, group => Assert.All(group.Files, i => Assert.Equal(group.Size, tree.Size(i))));
-        var all = found.Groups.SelectMany(group => group.Files).ToArray();
-        Assert.Equal(all.Length, all.Distinct().Count());
+        var contents = files.Contents();
+        // all files of a group have the same content, and no group is missing one
+        var kinds = found.Groups.Select(group => (
+            Kind: Assert.Single(group.Files.Select(i => contents[tree.FullPath(i)]).Distinct()), group.Files.Distinct().Count())).ToArray();
+        Assert.Equal(files.Duplicates().OrderBy(kind => kind.Key), kinds.Select(kind => KeyValuePair.Create(kind.Kind, kind.Item2)).OrderBy(kind => kind.Key));
+        Assert.All(found.Groups, (group, at) => Assert.Equal((kinds[at].Kind.Size, kinds[at].Item2), (group.Size, group.Files.Count)));
         Assert.Equal(found.Groups.Select(group => group.Wasted).OrderDescending(), found.Groups.Select(group => group.Wasted));
     }
 
-    /// <summary>Every generated entry has to be in the export once, with the right type, size and attributes.</summary>
-    private static void CheckExport(GeneratedFiles files, IEnumerable<(string Path, string Type, long Size, string Flags)> rows)
+    /// <summary>Every generated entry has to be in the export once, a folder with what is inside it.</summary>
+    private static void CheckExport(
+        IEnumerable<KeyValuePair<string, GeneratedFiles.Expected>> entries,
+        IEnumerable<(string Path, string Type, long Size, long OnDisk, string Modified, string Flags)> rows)
     {
-        var missing = files.Entries().ToDictionary(entry => entry.Path);
+        var missing = entries.ToDictionary();
         foreach (var row in rows)
         {
             Assert.True(missing.Remove(row.Path, out var entry), $"{row.Path} is unknown or listed twice");
-            // the size of a folder is what is inside it
-            Assert.Equal((entry!.Type, entry.Type == "Folder" ? row.Size : entry.Size), (row.Type, row.Size));
-            var (hidden, system) = (entry.Attributes.HasFlag(FileAttributes.Hidden), entry.Attributes.HasFlag(FileAttributes.System));
-            Assert.Equal(
-                (hidden, system, hidden && system), (row.Flags.Contains("Hidden"), row.Flags.Contains("System"), row.Flags.Contains("Protected")));
+            var isLink = entry.Flags.HasFlag(EntryFlags.Link);
+            var flags = entry.Flags & ~EntryFlags.Folder;
+            var expected = (
+                row.Path, isLink ? "Link" : entry.Flags.HasFlag(EntryFlags.Folder) ? "Folder" : "File", entry.Size, entry.OnDisk,
+                entry.Modified is { } date ? $"{date:yyyy-MM-dd'T'HH:mm:ss'Z'}" : row.Modified, flags == 0 ? "" : $"{flags}");
+            Assert.True(expected == row, $"{row} instead of {expected}");
         }
 
         Assert.Empty(missing);
@@ -91,18 +104,22 @@ public class LargeScanTests(ITestOutputHelper output)
 
         csv.Position = json.Position = 0;
         using var reader = new StreamReader(csv);
-        // generated names need no quotes; only a list of flags has a comma
+        // generated names need no quotes; only a list of flags has a comma, and the details after it are empty
         var rows = Lines(reader).Select(line => line.Split(',', 6)).ToArray();
-        Assert.Equal((files.Root, "Scan", $"{files.Count().Size}"), (rows[1][0], rows[1][1], rows[1][2]));
-        CheckExport(files, rows.Skip(2).Select(row => (row[0], row[1], long.Parse(row[2]), row[5])));
+        var expected = files.Everything();
+        Assert.True(expected.Remove(files.Root, out var all));
+        Assert.Equal((files.Root, "Scan", $"{all.Size}"), (rows[1][0], rows[1][1], rows[1][2]));
+        CheckExport(expected, rows.Skip(2).Select(row => (row[0], row[1], long.Parse(row[2]), long.Parse(row[3]), row[4], row[5].TrimEnd(',').Trim('"'))));
 
         using var document = await JsonDocument.ParseAsync(json, cancellationToken: cancel);
         Assert.True(document.RootElement.GetProperty("complete").GetBoolean());
-        Assert.Equal(files.Count().Size, document.RootElement.GetProperty("size").GetInt64());
-        CheckExport(files, document.RootElement.GetProperty("entries").EnumerateArray().Select(entry => (
+        Assert.Equal(all.Size, document.RootElement.GetProperty("size").GetInt64());
+        CheckExport(expected, document.RootElement.GetProperty("entries").EnumerateArray().Select(entry => (
             entry.GetProperty("path").GetString()!,
             CultureInfo.InvariantCulture.TextInfo.ToTitleCase(entry.GetProperty("type").GetString()!),
             entry.GetProperty("size").GetInt64(),
+            entry.GetProperty("sizeOnDisk").GetInt64(),
+            entry.TryGetProperty("modified", out var modified) ? modified.GetString()! : "",
             entry.TryGetProperty("flags", out var flags) ? flags.GetString()! : "")));
 
         static IEnumerable<string> Lines(StreamReader reader)
@@ -116,11 +133,12 @@ public class LargeScanTests(ITestOutputHelper output)
     public async Task A_small_tree_is_scanned_matched_and_exported_exactly()
     {
         using var folder = new Windows.TestFolder();
-        var files = new GeneratedFiles(folder["files"], 2000);
+        var files = new GeneratedFiles(folder["files"], 2000, contents: 3);
         files.Create();
 
         var scan = await Scan(files);
 
+        Assert.True(files.HasDates);
         CheckTotals(files, scan);
         CheckDuplicates(files, scan.Tree, await DuplicateFinder.FindAsync(scan.Tree, new WindowsLister(), null, TestContext.Current.CancellationToken));
         await CheckExports(files, scan);
@@ -152,6 +170,14 @@ public class LargeScanTests(ITestOutputHelper output)
         output.WriteLine($"Cancel after a quarter: {time} ms");
         Assert.True((await running).Cancelled);
         Assert.InRange(time, 0, 1000);
+
+        // the large set can be from before there were files that only have the same size
+        using var folder = new Windows.TestFolder();
+        var mixed = new GeneratedFiles(folder["files"], 2000, contents: 3);
+        mixed.Create();
+        tree = (await Scan(mixed)).Tree;
+        CheckDuplicates(mixed, tree, await DuplicateFinder.FindAsync(tree, lister, null, TestContext.Current.CancellationToken));
+        output.WriteLine("Files that only have the same size are told apart in a small set");
     }
 
     [Fact(Explicit = true)]

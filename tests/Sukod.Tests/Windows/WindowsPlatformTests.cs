@@ -99,7 +99,12 @@ public sealed class WindowsPlatformTests : IDisposable
         string[] Details() =>
         [
             .. new DirectoryInfo(folder.Path).EnumerateFileSystemInfos("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 })
-                .Select(item => $"{item.FullName} {item.Attributes} {item.CreationTimeUtc:O} {item.LastWriteTimeUtc:O} {(item as FileInfo)?.Length}")
+                .Select(item =>
+                {
+                    // a listing can show the date a folder had before something was put into it
+                    item.Refresh();
+                    return $"{item.FullName} {item.Attributes} {item.CreationTimeUtc:O} {item.LastWriteTimeUtc:O} {(item as FileInfo)?.Length}";
+                })
                 .Order(StringComparer.Ordinal),
         ];
 

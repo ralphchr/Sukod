@@ -10,6 +10,8 @@
     <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- compiles everything before the release: 6 MB more, but the app starts in half the time -->
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
     <!-- the app shows .NET's error texts as reasons; a Release build would only keep their keys -->
     <UseSystemResourceKeys>false</UseSystemResourceKeys>
     <!-- Shizuku's internal types get no C# class, and none is needed -->

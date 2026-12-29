@@ -480,6 +480,33 @@ public sealed class DuplicatesTests : IDisposable
             Assert.Equal((5000, 2000), (groups.Length, groups[^1].Source.Size));
     }
 
+    /// <summary>A stop waits for the first group, so that one may not take a second when it has hundreds of thousands of files.</summary>
+    [AvaloniaFact]
+    public async Task One_huge_group_is_ready_as_quickly_as_many_small_ones()
+    {
+        const int count = 200_000;
+        var clock = new Stopwatch();
+        await Timing.CheckAsync(async () =>
+        {
+            var (many, one) = (await TimeAsync(500), await TimeAsync(count));
+            return (one < many * 2, $"{one:0} ms, in small groups {many:0} ms");
+        });
+
+        async Task<double> TimeAsync(int inGroup)
+        {
+            for (var i = 0; i < count; i++)
+                _disk.File($@"copies\{i}", size: 1000 + i / inGroup);
+            _afterComparing = null;
+            var page = await ScanAsync();
+            _afterComparing = clock.Restart;
+            await page.SearchAsync();
+            var time = clock.Elapsed.TotalMilliseconds;
+            Assert.Equal((count / inGroup, count), (Groups(page).Length, Files(page).Length));
+            _disk.Lose("copies");
+            return time;
+        }
+    }
+
     [AvaloniaFact]
     public async Task Says_why_nothing_is_listed()
     {
