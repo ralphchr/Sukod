@@ -84,7 +84,8 @@ public sealed class AppsTests : IDisposable
         Assert.Equal(("app 100.0 MB, data 450.0 MB, cache 50.0 MB", 0.6), (page.Rows[0].Details, page.Rows[0].Share));
         Assert.Equal((true, "2 apps couldn't be read"), (page.HasMissing, page.MissingText));
         page.ShowMissing();
-        Assert.Equal([new IssueRow("sample.gone", "Package not found"), new IssueRow("sample.other", "Not allowed")], Assert.IsType<IssuesPage>(_shell.Page).Rows);
+        Assert.Equal([("sample.gone", "Package not found", "IconWarning"), ("sample.other", "Not allowed", "IconWarning")],
+            Assert.IsType<IssuesPage>(_shell.Page).Rows.Select(row => (row.Path, row.Reason, row.Icon)));
 
         _shell.Back();
         await page.Loaded;

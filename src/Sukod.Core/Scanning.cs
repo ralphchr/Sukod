@@ -22,8 +22,11 @@ public sealed record ScanProgress(
 /// <param name="Usage">Used space of the volume when <paramref name="Root"/> is a whole volume, otherwise null.</param>
 public sealed record ScanRequest(string Root, AccessMode Mode, IFileLister Lister, DriveUsage? Usage = null);
 
-public sealed class ScanResult
+public sealed record ScanResult
 {
+    /// <summary>What the place is called on screen, given by the interface. Never a path to open.</summary>
+    public string Name { get; init; } = "";
+
     /// <summary>Completed tree.</summary>
     public required FileTree Tree { get; init; }
 

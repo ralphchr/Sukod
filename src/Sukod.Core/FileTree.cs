@@ -150,6 +150,28 @@ public sealed class FileTree
         return path.ToString();
     }
 
+    /// <summary>The entry with this path, or null. Goes through the names in every folder on the way.</summary>
+    public int? Find(string path)
+    {
+        var root = RootPath.TrimEnd(Separator);
+        if (!path.StartsWith(root, StringComparison.Ordinal) || (path.Length > root.Length && path[root.Length] != Separator))
+            return null;
+        var at = Root;
+        foreach (var name in path[root.Length..].Split(Separator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var (first, count) = Children(at);
+            var next = first;
+            // the length first, because it needs no text
+            while (next < first + count && (NodeAt(next).NameLength != name.Length * (Has(next, EntryFlags.WideName) ? 2 : 1) || Name(next) != name))
+                next++;
+            if (next == first + count)
+                return null;
+            at = next;
+        }
+
+        return at;
+    }
+
     /// <summary>Index of the containing folder, or -1 for the root.</summary>
     public int Parent(int index) => NodeAt(index).Parent;
 

@@ -23,8 +23,8 @@
           <TextBlock Classes="soft cut" Text="{Binding Place}" />
         </StackPanel>
       </DockPanel>
-      <Border Classes="strip">
-        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16" RowDefinitions="Auto,Auto,Auto">
+      <Border Classes="strip" Padding="20">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="24" RowDefinitions="Auto,Auto,Auto" RowSpacing="8">
           <TextBlock Classes="soft" Text="Before" />
           <TextBlock Grid.Column="1" Classes="wrap" Text="{Binding Older}" />
           <TextBlock Grid.Row="1" Classes="soft" Text="After" />

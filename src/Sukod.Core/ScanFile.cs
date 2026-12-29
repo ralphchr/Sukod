@@ -25,6 +25,7 @@ internal static class ScanFile
 
         var tree = scan.Tree;
         WriteText(writer, tree.RootPath);
+        WriteText(writer, scan.Name);
         writer.Write((ushort)tree.Flags(FileTree.Root));
         writer.Write((byte)scan.Mode);
         writer.Write(scan.StartedAt.Ticks);
@@ -72,7 +73,22 @@ internal static class ScanFile
     }
 
     /// <param name="memoryLimit">For tests. Half of the device's memory by default.</param>
-    public static ScanResult Load(Stream input, CancellationToken cancel, long? memoryLimit = null)
+    public static ScanResult Load(Stream input, CancellationToken cancel, long? memoryLimit = null) => Open(input, reader =>
+    {
+        var result = Read(reader, memoryLimit, cancel);
+        // reading past the end also makes the stream compare its checksum
+        Check(reader.BaseStream.ReadByte() < 0);
+        return result;
+    });
+
+    /// <summary>Only the beginning of the file. Whether the rest is damaged is not known yet.</summary>
+    public static (string Name, DateTimeOffset StartedAt) LoadTitle(Stream input) => Open(input, reader =>
+    {
+        var start = ReadStart(reader);
+        return (start.Name, start.StartedAt);
+    });
+
+    private static T Open<T>(Stream input, Func<BinaryReader, T> read)
     {
         var magic = new byte[Magic.Length];
         input.ReadAtLeast(magic, magic.Length, throwOnEndOfStream: false);
@@ -84,10 +100,7 @@ internal static class ScanFile
         {
             using var compressed = new ZLibStream(input, CompressionMode.Decompress, leaveOpen: true);
             using var reader = new BinaryReader(new BufferedStream(compressed, 1 << 16));
-            var result = Read(reader, memoryLimit, cancel);
-            // reading past the end also makes the stream compare its checksum
-            Check(reader.BaseStream.ReadByte() < 0);
-            return result;
+            return read(reader);
         }
         // the tree checks indexes itself, and these are what it and the readers throw for impossible values
         catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or FormatException or ArgumentException
@@ -111,15 +124,27 @@ internal static class ScanFile
             throw TooBig(null);
     }
 
-    private static ScanResult Read(BinaryReader reader, long? memoryLimit, CancellationToken cancel)
+    private static (string Root, string Name, EntryFlags Flags, AccessMode Mode, DateTimeOffset StartedAt) ReadStart(BinaryReader reader)
     {
         var root = ReadText(reader);
         Check(root.Length > 0);
-        var tree = new FileTree(root);
-        tree.AddFlags(FileTree.Root, ReadFlags(reader));
+        var name = ForTitle(ReadText(reader));
+        var flags = ReadFlags(reader);
         var mode = (AccessMode)reader.ReadByte();
         Check(Enum.IsDefined(mode));
         var startedAt = new DateTimeOffset(reader.ReadInt64(), TimeSpan.FromMinutes(reader.ReadInt16()));
+        return (root, name.Length > 0 ? name : ForTitle(root), flags, mode, startedAt);
+    }
+
+    /// <summary>One line that also fits into a file name, whoever made the file.</summary>
+    private static string ForTitle(string text) =>
+        string.Concat(text.Take(200).Select(c => char.IsControl(c) || c is '\u2028' or '\u2029' ? ' ' : c)).Trim();
+
+    private static ScanResult Read(BinaryReader reader, long? memoryLimit, CancellationToken cancel)
+    {
+        var start = ReadStart(reader);
+        var tree = new FileTree(start.Root);
+        tree.AddFlags(FileTree.Root, start.Flags);
         var duration = new TimeSpan(reader.ReadInt64());
         var cancelled = reader.ReadBoolean();
         var hasSizeOnDisk = reader.ReadBoolean();
@@ -168,10 +193,11 @@ internal static class ScanFile
         tree.Complete();
         return new ScanResult
         {
+            Name = start.Name,
             Tree = tree,
             Issues = issues,
-            Mode = mode,
-            StartedAt = startedAt,
+            Mode = start.Mode,
+            StartedAt = start.StartedAt,
             Duration = duration,
             Cancelled = cancelled,
             HasSizeOnDisk = hasSizeOnDisk,
