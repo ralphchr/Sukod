@@ -35,7 +35,7 @@ All pictures show invented sample files.
 
 1. Download `Sukod.exe` from the [latest release](https://github.com/ralphchr/Sukod/releases/latest).
 2. Start it. There is nothing to install, and .NET is not needed.
-3. Choose **Limited** or keep **Full access**, then press **Scan**. Full access is preselected, so Windows asks for administrator rights at the first scan. If you answer No, Sukod scans what your account can read.
+3. Choose **Limited** or keep **Full access**, then press **Scan**. Full access is preselected, so Windows asks for administrator rights at the first scan after each start. If you answer No, Sukod scans what your account can read. For Full access, read the note below first.
 
 Sukod is not signed with a paid certificate, so Windows can show "Windows protected your PC" with "Unknown publisher". Choose **More info**, then **Run anyway**. The release page lists the SHA-256 of each file, and `Get-FileHash <file>` in PowerShell shows yours.
 
@@ -58,7 +58,7 @@ Needs Android 11 or later on an ARM64 phone. Sukod is not in the Play Store.
 | Mode | What it adds | How to get it |
 | --- | --- | --- |
 | Windows, Limited | Everything your account may read | Choose it, or answer No when Windows asks |
-| Windows, Full access | Other users' profiles and Recycle Bin folders, System Volume Information and other closed system folders | Preselected. Windows asks for administrator rights at the first scan |
+| Windows, Full access | Other users' profiles and Recycle Bin folders, System Volume Information and other closed system folders | Preselected. Windows asks for administrator rights at the first scan after each start |
 | Android, All files access | Internal storage and memory cards, without the private data of other apps | Allow it in the settings |
 | Android, Shizuku (experimental) | `Android/data` and `Android/obb`, where the phone allows it | Install and start [Shizuku](https://shizuku.rikka.app/) |
 | Android, Root (experimental) | `/data` and all other mounted partitions | A phone that is already rooted |
