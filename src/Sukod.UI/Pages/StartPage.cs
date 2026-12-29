@@ -58,8 +58,18 @@ public sealed class StartPage(Shell shell) : Page(shell)
         }
         catch (Exception)
         {
+            // from here only the button starts a promised scan, because later it would come over whatever is open then
+            var place = _waiting;
+            _waiting = null;
+            // a second failure in a row must not take the promised scan from the button
+            if (place is null && _refreshNotice is not null && Shell.Notice == _refreshNotice)
+                return false;
             // goes with this page, which also tries again whenever it opens
-            Shell.Notice = _refreshNotice = new Notice("The access and the places to scan couldn't be read.", "Try again", () => _ = ResumedAsync()) { IsDone = true };
+            Shell.Notice = _refreshNotice = new Notice("The access and the places to scan couldn't be read.", "Try again", () =>
+            {
+                _waiting = place;
+                _ = ResumedAsync();
+            }) { IsDone = true };
             return false;
         }
         finally
@@ -72,7 +82,6 @@ public sealed class StartPage(Shell shell) : Page(shell)
     /// <summary>The app is in front again, maybe after a visit to the system settings.</summary>
     public async Task ResumedAsync()
     {
-        // without knowing the access, the scan waits for the next try
         if (!await RefreshAsync() || _waiting is not { } place)
             return;
         _waiting = null;

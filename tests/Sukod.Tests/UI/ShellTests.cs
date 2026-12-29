@@ -222,6 +222,8 @@ public sealed class ShellTests : IDisposable
         Assert.True(Start.CanScan);
         Assert.NotEmpty(Start.Locations);
         Assert.Null(_shell.Scan);
+        // a new window reads the access twice when the app comes back
+        await Start.ResumedAsync();
 
         _platform.AccessFailure = null;
         _platform.Modes = [_platform.Modes[0], _platform.Modes[1] with { State = AccessState.Granted }];
@@ -232,14 +234,29 @@ public sealed class ShellTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task Promised_scan_is_forgotten_when_another_one_is_started()
+    public async Task Promised_scan_does_not_start_later_when_the_failure_was_closed()
     {
         _platform.Answer = AccessRequestResult.SettingsOpened;
         await Start.RefreshAsync();
         await Start.Locations[0].Scan();
         _platform.AccessFailure = new InvalidOperationException("binder");
         await Start.ResumedAsync();
+        _shell.DismissNotice();
+
         _platform.AccessFailure = null;
+        _platform.Modes = [_platform.Modes[0], _platform.Modes[1] with { State = AccessState.Granted }];
+        await Start.ResumedAsync();
+        Assert.Same(Start, _shell.Page);
+        Assert.Null(_shell.Scan);
+        Assert.Null(_shell.Notice);
+    }
+
+    [AvaloniaFact]
+    public async Task Promised_scan_is_forgotten_when_another_one_is_started()
+    {
+        _platform.Answer = AccessRequestResult.SettingsOpened;
+        await Start.RefreshAsync();
+        await Start.Locations[0].Scan();
 
         Start.Choose(Start.Modes[0]);
         await Start.Locations[0].Scan();
