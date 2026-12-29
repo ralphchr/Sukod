@@ -170,14 +170,12 @@ public class ChartTests
         // pressing marks an entry before it opens
         var places = new List<(int, int?)>();
         chart.PlaceChanged += (_, _) => places.Add((chart.Folder, chart.Selected));
-        Assert.False(chart.CanGoBack);
 
         Click(screen, Item(chart, "films"));
         await Show(screen, chart);
         Assert.Equal(["a.mp4", "b.mp4"], Items(chart).Select(item => item.Label));
-        Assert.True(chart.CanGoBack);
 
-        Press(screen, Key.Back);
+        (chart.Folder, chart.Selected) = (FileTree.Root, films);
         await Show(screen, chart);
         Assert.True(Item(chart, "films").IsFocused);
 
@@ -186,16 +184,50 @@ public class ChartTests
         await Show(screen, chart);
         Assert.Equal(["c.mp3"], Items(chart).Select(item => item.Label));
 
-        // nothing to open there, and nothing around the root
+        // nothing to open there
         Click(screen, Item(chart, "c.mp3"));
-        chart.Back();
-        chart.Back();
         Assert.Equal(
-            [
-                (FileTree.Root, films), (films, null), (FileTree.Root, films),
-                (FileTree.Root, music), (music, null), (music, Find(tree, "c.mp3")), (FileTree.Root, music),
-            ],
+            [(FileTree.Root, films), (films, null), (FileTree.Root, music), (music, null), (music, Find(tree, "c.mp3"))],
             places);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(typeof(TreemapView))]
+    [InlineData(typeof(PieChart))]
+    public async Task Place_is_shown_and_read_out_but_not_marked_until_the_user_does_it(Type kind)
+    {
+        var tree = SmallTree();
+        var (films, photo) = (Find(tree, "films"), Find(tree, "photo.jpg"));
+        var chart = Create(kind, tree);
+        using var screen = new Screen(chart, 600, 500);
+        await Show(screen, chart);
+        var places = new List<int?>();
+        chart.PlaceChanged += (_, _) => places.Add(chart.Selected);
+        var plain = screen.Capture();
+
+        chart.Focus();
+        (chart.Folder, chart.Place) = (films, null);
+        (chart.Folder, chart.Place) = (FileTree.Root, photo);
+        await Show(screen, chart);
+        Assert.Equal((true, null, null), (Item(chart, "photo.jpg").IsFocused, chart.Selected, chart.Marked));
+        Assert.Contains(Item(chart, "photo.jpg").Description, Shown(chart));
+        Assert.Empty(places);
+        var edge = Item(chart, "photo.jpg").TranslatePoint(new Point(20, 0), screen.Window)!.Value;
+        var ringed = screen.Capture();
+        Assert.Contains(Enumerable.Range((int)edge.Y, 5), y => plain[(int)edge.X, y] != ringed[(int)edge.X, y]);
+
+        // a click on it marks it, although it has the focus already
+        Click(screen, Item(chart, "photo.jpg"));
+        Assert.Equal((photo, photo, null), (chart.Selected, chart.Marked, chart.Place));
+        Assert.Equal([photo], places);
+
+        // another entry ends it, and so does another folder
+        (chart.Selected, chart.Place) = (null, films);
+        Item(chart, "music").Focus();
+        Assert.Equal((Find(tree, "music"), null), (chart.Marked, chart.Place));
+        (chart.Selected, chart.Place) = (null, films);
+        chart.Folder = films;
+        Assert.Null(chart.Place);
     }
 
     [AvaloniaTheory]
@@ -513,7 +545,7 @@ public class ChartTests
         Assert.Equal((films, null), (chart.Folder, chart.Selected));
 
         // a screen reader can keep an entry that is no longer there
-        chart.Back();
+        chart.Folder = FileTree.Root;
         await Show(screen, chart);
         var last = Assert.IsAssignableFrom<IInvokeProvider>(ControlAutomationPeer.CreatePeerForElement(Item(chart, "music")));
         chart.Folder = films;
@@ -843,10 +875,8 @@ public class ChartTests
         chart.Filter = new EntryFilter { MinSize = 1 };
         await Show(screen, chart);
         Assert.Empty(Items(chart));
-        // the keys still lead out of the folder
         isBroken = false;
-        chart.Focus();
-        Press(screen, Key.Back);
+        chart.Folder = FileTree.Root;
         await Show(screen, chart);
         Assert.Equal((FileTree.Root, 4), (chart.Folder, Items(chart).Length));
     }

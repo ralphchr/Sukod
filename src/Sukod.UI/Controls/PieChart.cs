@@ -246,7 +246,7 @@ public class PieChart : EntryChart
         {
             var fill = IsMarked ? ChartColours.Brush(this, "Track") : IsPointed ? ChartColours.Brush(this, "Hairline") : Brushes.Transparent;
             context.DrawRectangle(fill, null, new Rect(Bounds.Size), 12, 12);
-            if (IsFocused)
+            if (IsFocused || IsPlace)
                 context.DrawRectangle(null, new Pen(ChartColours.Brush(this, "Ink"), 2), new Rect(Bounds.Size).Deflate(1), 11, 11);
         }
 

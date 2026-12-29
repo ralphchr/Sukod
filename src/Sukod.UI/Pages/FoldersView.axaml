@@ -4,6 +4,7 @@
              xmlns:p="using:Sukod.UI.Pages"
              x:Class="Sukod.UI.Pages.FoldersView" x:DataType="p:FoldersPage" Classes="page">
   <UserControl.Styles>
+    <Style Selector=".tight p|FoldersView"><Setter Property="IsPhone" Value="True" /></Style>
     <Style Selector="TextBlock.cell"><Setter Property="Width" Value="96" /><Setter Property="TextAlignment" Value="Right" /></Style>
     <!-- room for texts like "at least 999.9 GB" -->
     <Style Selector="TextBlock.size"><Setter Property="Width" Value="136" /></Style>
