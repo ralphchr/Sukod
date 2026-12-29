@@ -669,26 +669,6 @@ public sealed class FoldersTests : IDisposable
         Assert.Equal([0], list.Selection.SelectedIndexes);
         Assert.Equal($"Delete {page.Rows[0].Name}", page.DeleteText);
 
-        // Shift marks from the place that is shown, not from the first row or from an older mark
-        foreach (var useKeys in new[] { false, true })
-        {
-            list.SelectedIndex = 6;
-            page.View = FolderView.Map;
-            page.LookAt(page.Rows[3]);
-            await ChartAsync<TreemapView>(screen);
-            page.View = FolderView.List;
-            screen.Settle();
-            Assert.Equal((0, page.Rows[3]), (list.Selection.Count, Focused(screen)));
-            if (useKeys)
-                screen.Window.KeyPressQwerty(PhysicalKey.ArrowDown, RawInputModifiers.Shift);
-            else
-                Click(screen.PointIn(Row(5), 0.4), RawInputModifiers.Shift);
-            screen.Settle();
-            Assert.Equal(useKeys ? [3, 4] : [3, 4, 5], list.Selection.SelectedIndexes);
-        }
-
-        list.SelectedIndex = 0;
-
         // a finger that rests on a box marks the row, and leaves it marked when it goes
         var place = screen.PointIn(Row(0).GetVisualDescendants().OfType<CheckBox>().Single());
         var finger = screen.Window.TouchBegin(place);
@@ -707,10 +687,103 @@ public sealed class FoldersTests : IDisposable
             Click(screen.PointIn(Row(index).GetVisualDescendants().OfType<CheckBox>().Single(box => box.IsEffectivelyVisible)));
         }
 
-        void Click(Point at, RawInputModifiers keys = RawInputModifiers.None)
+        void Click(Point at)
         {
-            screen.Window.MouseDown(at, MouseButton.Left, keys);
-            screen.Window.MouseUp(at, MouseButton.Left, keys);
+            screen.Window.MouseDown(at, MouseButton.Left);
+            screen.Window.MouseUp(at, MouseButton.Left);
+            screen.Settle();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Shift_marks_from_the_right_row_whatever_opens_or_closes()
+    {
+        var page = await ScanAsync();
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        screen.Capture();
+        var list = screen.Window.GetVisualDescendants().OfType<RowList>().Single(part => part.IsEffectivelyVisible);
+        var (first, second) = (page.Rows[0], page.Rows[1]);
+
+        // from the place that is shown, not from the first row or from an older mark
+        await ShowAsync(page.Rows[5]);
+        ShiftClick(7);
+        Assert.Equal([5, 6, 7], list.Selection.SelectedIndexes);
+        await ShowAsync(page.Rows[5]);
+        screen.Window.KeyPressQwerty(PhysicalKey.ArrowDown, RawInputModifiers.Shift);
+        screen.Settle();
+        Assert.Equal([5, 6], list.Selection.SelectedIndexes);
+
+        // a folder above it opens and closes again, and the list stays where the user is
+        await ShowAsync(page.Rows[5]);
+        await page.OpenAsync(first);
+        screen.Settle();
+        var count = page.Rows.Count(row => row.Depth > 0);
+        Assert.True(count > 20);
+        ShiftClick(count + 7);
+        Assert.Equal([count + 5, count + 6, count + 7], list.Selection.SelectedIndexes);
+        await ShowAsync(page.Rows[count + 5]);
+        list.ScrollIntoView(0);
+        screen.Settle();
+        page.Close(first);
+        screen.Settle();
+        Assert.Equal(0, list.Scroll!.Offset.Y);
+        ShiftClick(7);
+        Assert.Equal([5, 6, 7], list.Selection.SelectedIndexes);
+
+        // rows that come between two marked ones, or between the start and a marked one
+        foreach (var start in new[] { 8, 0 })
+        {
+            list.Selection.Clear();
+            list.Selection.Select(8 - start);
+            list.Selection.Select(start);
+            Assert.Equal(start, list.Selection.AnchorIndex);
+            await page.OpenAsync(second);
+            screen.Settle();
+            var added = page.Rows.Count(row => row.Depth > 0);
+            Assert.True(added > 5);
+            Assert.Equal(start == 0 ? 0 : start + added, list.Selection.AnchorIndex);
+            page.Close(second);
+            screen.Settle();
+        }
+
+        list.Selection.Clear();
+        list.Selection.Select(8);
+        list.Selection.AnchorIndex = 0;
+        await page.OpenAsync(second);
+        Assert.Equal(0, list.Selection.AnchorIndex);
+        page.Close(second);
+
+        // the folder around the place closes
+        await page.OpenAsync(first);
+        await ShowAsync(page.Rows[4]);
+        page.Close(first);
+        screen.Settle();
+        ShiftClick(7);
+        Assert.Equal([7], list.Selection.SelectedIndexes);
+
+        // the rows stay with the page, and must not keep a list that is gone
+        _shell.Show(_shell.Tabs[1].Page);
+        screen.Settle();
+        Assert.Null(list.ItemsSource);
+
+        async Task ShowAsync(TreeRow row)
+        {
+            list.SelectedIndex = page.Rows.Count - 1;
+            page.View = FolderView.Map;
+            page.LookAt(row);
+            await ChartAsync<TreemapView>(screen);
+            page.View = FolderView.List;
+            screen.Settle();
+            Assert.Equal((0, row), (list.Selection.Count, Focused(screen)));
+        }
+
+        void ShiftClick(int index)
+        {
+            list.ScrollIntoView(index);
+            screen.Settle();
+            var at = screen.PointIn(list.ContainerFromIndex(index)!, 0.4);
+            screen.Window.MouseDown(at, MouseButton.Left, RawInputModifiers.Shift);
+            screen.Window.MouseUp(at, MouseButton.Left, RawInputModifiers.Shift);
             screen.Settle();
         }
     }
