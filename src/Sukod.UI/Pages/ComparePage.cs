@@ -13,7 +13,7 @@ public sealed class ComparePage : Page
     {
         _root = newer.Tree.RootPath;
         _notCompared = result.NotCompared;
-        Place = $"{newer.Name}, {_root}";
+        Place = newer.Name == _root ? _root : $"{newer.Name}, {_root}";
         Older = Describe(older);
         Newer = Describe(newer);
         DifferenceText = !result.IsTotalKnown ? "The total difference isn't known, because the scans couldn't read the same things."

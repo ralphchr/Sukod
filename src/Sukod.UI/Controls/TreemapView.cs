@@ -72,7 +72,7 @@ public class TreemapView : EntryChart
 
     protected override double MeasurePicture(Size room)
     {
-        _legend.Measure(new Size(room.Width, double.PositiveInfinity));
+        _legend.Measure(new Size(LegendWidth(room), double.PositiveInfinity));
         var height = double.IsFinite(room.Height) ? room.Height : Math.Clamp(room.Width * 0.6, 320, 560) + LegendRoom;
         _mosaic.Measure(room);
         foreach (var tile in _tiles)
@@ -82,11 +82,14 @@ public class TreemapView : EntryChart
 
     protected override void ArrangePicture(Rect area)
     {
-        _legend.Arrange(new Rect(0, area.Bottom - _legend.DesiredSize.Height, area.Width, _legend.DesiredSize.Height));
+        _legend.Arrange(new Rect(0, area.Bottom - _legend.DesiredSize.Height, LegendWidth(area.Size), _legend.DesiredSize.Height));
         _mosaic.Arrange(new Rect(0, 0, area.Width, PictureHeight(area.Height)));
         foreach (var tile in _tiles)
             tile.Arrange(tile.Place);
     }
+
+    // never under the scroll bar of a small screen
+    private static double LegendWidth(Size room) => Math.Max(room.Width - 8, 0);
 
     private double LegendRoom => _legend.DesiredSize.Height + 12;
 
@@ -198,11 +201,10 @@ public class TreemapView : EntryChart
 
             if (!IsMarked && !IsPlace)
                 return;
+            // two lines, so one of them stands out from any colour, and the outer one is not covered where a tile is thin
+            if (IsMarked)
+                context.DrawRectangle(null, new Pen(ChartColours.Brush(this, "Canvas"), 2), Shrink(shape, 4), corner * 0.6, corner * 0.6);
             context.DrawRectangle(null, new Pen(ink, 3), Shrink(shape, 1.5), corner, corner);
-            if (!IsMarked)
-                return;
-            // two lines, so one of them stands out from any colour
-            context.DrawRectangle(null, new Pen(ChartColours.Brush(this, "Canvas"), 2), Shrink(shape, 4), corner * 0.6, corner * 0.6);
         }
 
         private static Border Plate(Control text) => new()

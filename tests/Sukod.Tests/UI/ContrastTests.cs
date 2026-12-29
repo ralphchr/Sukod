@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Sukod.UI.Controls;
@@ -35,6 +37,33 @@ public class ContrastTests
                 Assert.True(contrast >= Contrast.Readable, $"{text} on {background}, dark {dark}: {contrast:0.00}");
             }
         }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Switch_stands_out_and_shows_its_state_without_a_colour(bool dark)
+    {
+        var (off, on) = (new ToggleSwitch(), new ToggleSwitch { IsChecked = true });
+        using var screen = new Screen(new Border { Classes = { "card" }, Child = new StackPanel { Children = { off, on } } }, 200, 200, dark);
+        var pixels = screen.Capture($"switches{(dark ? "-dark" : "")}");
+        var card = Token("Card", dark);
+        // the edge, and then the middle of where the knob is and of where it isn't
+        Assert.True(Contrast.Between(At(off, 1, 22), card) >= 3 && Contrast.Between(At(on, 1, 22), card) >= 3);
+        Assert.Equal((true, false), (IsSeen(off, 16), IsSeen(off, 36)));
+        Assert.Equal((false, true), (IsSeen(on, 16), IsSeen(on, 36)));
+        Assert.NotEqual(At(off, 36, 22), At(on, 16, 22));
+
+        screen.Window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+        Assert.True(off.IsFocused);
+        screen.Window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+        screen.Window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+        Assert.True(off.IsChecked);
+        off.IsEnabled = false;
+        Assert.True(off.Opacity < 1);
+
+        bool IsSeen(ToggleSwitch part, double x) => Contrast.Between(At(part, x, 22), At(part, 26, 10)) >= 3;
+        Color At(ToggleSwitch part, double x, double y) => part.TranslatePoint(new Point(x, y), screen.Window)!.Value is var place ? pixels[(int)place.X, (int)place.Y] : default;
     }
 
     [AvaloniaTheory]

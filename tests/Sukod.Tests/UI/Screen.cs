@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Automation.Peers;
@@ -5,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -39,6 +41,23 @@ internal sealed class Screen : IDisposable
         Dispatcher.UIThread.RunJobs();
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         Dispatcher.UIThread.RunJobs();
+    }
+
+    /// <summary>
+    /// A place in a control where a click hits it. That is only known once the new picture is drawn, which can take more than
+    /// one round.
+    /// </summary>
+    public Point PointIn(Visual target, double across = 0.5)
+    {
+        var clock = Stopwatch.StartNew();
+        while (true)
+        {
+            var place = target.TranslatePoint(new Point(target.Bounds.Width * across, target.Bounds.Height / 2), _window)!.Value;
+            if (_window.InputHitTest(place) is Visual hit && (hit == target || target.IsVisualAncestorOf(hit)))
+                return place;
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), $"A click at {place} never hits {target}");
+            Settle();
+        }
     }
 
     /// <summary>Nothing of the control may lie behind the floating bar.</summary>
@@ -103,20 +122,81 @@ internal sealed class Screen : IDisposable
         }
     }
 
+    /// <summary>
+    /// Gives the focus to every kind of control that the keyboard can reach. Its ring has to be drawn on all four sides and
+    /// stand out from what is around it.
+    /// </summary>
+    public void CheckRings(string where)
+    {
+        Settle();
+        var problems = new List<string>();
+        var scrolls = _window.GetVisualDescendants().OfType<ScrollViewer>().Select(scroll => (Scroll: scroll, scroll.Offset)).ToList();
+        var panels = Panels();
+        var kinds = _window.GetVisualDescendants().OfType<Control>()
+            // these two draw their own frame
+            .Where(control => control is { Focusable: true, IsEffectivelyVisible: true, IsEffectivelyEnabled: true, IsTabStop: true } and not (TextBox or ChartItem))
+            .GroupBy(control => (control.GetType(), string.Join(' ', control.Classes.Where(name => !name.StartsWith(':'))), control.FindAncestorOfType<ColourField>()));
+        foreach (var control in kinds.SelectMany(kind => new[] { kind.First(), kind.Last() }.Distinct()).ToList())
+        {
+            // or a control that has the focus already keeps the look it has
+            _window.FocusManager.Focus(null);
+            control.Focus(NavigationMethod.Tab);
+            Settle();
+            // a list that scrolls may have given the row to another entry
+            if (AdornerLayer.GetAdornerLayer(control) is not { } layer)
+                continue;
+            var called = $"{control.GetType().Name} \"{ControlAutomationPeer.CreatePeerForElement(control).GetName()}\"";
+            if (layer.Children.SingleOrDefault(child => AdornerLayer.GetAdornedElement(child) == control) is not Border ring)
+            {
+                problems.Add($"{where}: {called} has no ring");
+                continue;
+            }
+
+            var colour = Assert.IsAssignableFrom<ISolidColorBrush>(ring.BorderBrush).Color;
+            var pixels = Capture();
+            var place = AreaOf(ring);
+            // a chart can be taller than the screen, and scrolls with the page
+            var middle = control is EntryChart ? place.Intersect(new Rect(_window.ClientSize)).Center : place.Center;
+            foreach (var (side, edge, outside) in new[]
+            {
+                ("left", new Point(place.Left, middle.Y), new Vector(-1, 0)), ("right", new Point(place.Right, middle.Y), new Vector(1, 0)),
+                ("top", new Point(middle.X, place.Top), new Vector(0, -1)), ("bottom", new Point(middle.X, place.Bottom), new Vector(0, 1)),
+            })
+            {
+                var name = $"{where}: {side} of the ring around {called} at {place}";
+                if ((control is EntryChart && At(edge) is null) || panels.Exists(panel => panel.Area.Contains(edge) && !panel.Glass.IsVisualAncestorOf(control)))
+                    continue;
+                var drawn = At(edge - outside);
+                if (drawn is null || Contrast.Between(colour, drawn.Value) > 1.3)
+                    problems.Add($"{name} is {drawn}, not {colour}");
+                else if (!new[] { At(edge + outside * 1.5), At(edge - outside * 3) }.Any(next => next is { } other && Contrast.Between(colour, other) >= 3))
+                    problems.Add($"{name} doesn't stand out from {At(edge + outside * 1.5)} and {At(edge - outside * 3)}");
+            }
+
+            Color? At(Point point) =>
+                point is { X: >= 0, Y: >= 0 } && point.X < _window.ClientSize.Width && point.Y < _window.ClientSize.Height
+                    ? pixels[(int)point.X, (int)point.Y] : null;
+        }
+
+        _window.FocusManager.Focus(null);
+        foreach (var (scroll, offset) in scrolls)
+            scroll.Offset = offset;
+        Assert.True(problems.Count == 0, string.Join("\n", problems));
+    }
+
     /// <summary>Compares every text on screen with the pixels that are really drawn behind it.</summary>
     public void CheckText(string where)
     {
         Settle();
-        var panels = _window.GetVisualDescendants().OfType<Glass>().Where(glass => glass.IsEffectivelyVisible)
-            .Select(glass => (Glass: glass, Area: AreaOf(glass))).ToList();
+        var panels = Panels();
         var texts = _window.GetVisualDescendants().OfType<TextBlock>()
             .Where(text => text is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true, Bounds.Width: > 0 })
             .SelectMany(text => text.TextLayout.HitTestTextRange(0, int.MaxValue).Select(line => (Text: text, Line: line)))
             .Select(line => (line.Text, Area: line.Line.TransformToAABB(line.Text.TransformToVisual(_window)!.Value)))
-            // whole lines only, and nothing that is scrolled away or lies below a floating panel
+            // whole lines only, and nothing that is scrolled away or lies below a floating panel or right at its edge
             .Where(line => new Rect(_window.ClientSize).Contains(line.Area)
                 && line.Text.GetVisualAncestors().OfType<ScrollContentPresenter>().All(view => AreaOf(view).Contains(line.Area))
-                && !panels.Exists(panel => panel.Area.Intersects(line.Area) && !panel.Glass.IsVisualAncestorOf(line.Text)))
+                && !panels.Exists(panel => panel.Area.Inflate(4).Intersects(line.Area) && !panel.Glass.IsVisualAncestorOf(line.Text)))
             .ToList();
         Assert.NotEmpty(texts);
         foreach (var (text, _) in texts)
@@ -146,6 +226,9 @@ internal sealed class Screen : IDisposable
             }
         }
     }
+
+    private List<(Glass Glass, Rect Area)> Panels() => _window.GetVisualDescendants().OfType<Glass>()
+        .Where(glass => glass.IsEffectivelyVisible).Select(glass => (glass, AreaOf(glass))).ToList();
 
     private Rect AreaOf(Control control) => new Rect(control.Bounds.Size).TransformToAABB(control.TransformToVisual(_window)!.Value);
 

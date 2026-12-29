@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -60,7 +61,7 @@ public abstract class EntryChart : Panel
         FocusAdorner = new FuncTemplate<Control>(() => new Border
         {
             Margin = new Thickness(-4), BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(12),
-            [!Border.BorderBrushProperty] = new DynamicResourceExtension("Ink"),
+            [!Border.BorderBrushProperty] = new DynamicResourceExtension("Ink"), [AdornerLayer.IsClipEnabledProperty] = false,
         });
         Children.Add(_details);
         ActualThemeVariantChanged += (_, _) =>
@@ -353,7 +354,7 @@ public abstract class EntryChart : Panel
 
     protected abstract void ArrangePicture(Rect area);
 
-    private static double DetailsHeight(double width) => width < 900 ? 36 : 18;
+    private static double DetailsHeight(double width) => width < 700 ? 36 : 18;
 
     protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
 

@@ -67,13 +67,13 @@ public class LeftOutTests
         Assert.Contains(Enumerable.Range(0, scan.Tree.Count), index => scan.Tree.Has(index, EntryFlags.Unreadable));
     }
 
-    /// <summary>Saved before LeftOut existed, with one issue for each of the other reasons.</summary>
+    /// <summary>With the numbers from before LeftOut existed, and one issue for each of the other reasons.</summary>
     [Fact]
     public async Task An_older_saved_scan_keeps_its_meaning()
     {
         var file = Convert.FromBase64String(
-            "U1VLT0RTQ04BeAHi0k9JLElkZGBuYNg+bbXnPQ4GBgZdQ0YGCBCAUAysDAwMEmCV+sk5+cWpKQwSjsnJqcXFLql5makpKFKMXJ55ocWpKGJMAmGJ"
-            + "eZnFGWhKmeWccvKTs1NTnCqDK4tLUnNRNLEIBaUmprgWFeUXMYPcwdTIwAO1/WNwKgMDR1pmTirDx+BU1gYFAAAAAP//AwB2xjjn");
+            "U1VLT0RTQ04BeNrj0k9JLEnkc61IzC3ISWVkYG5g2D5ttec9DgYGBl1DRgYIEIDSrEAsAdahn5yTX5yawiDhmJycWlzskpqXmZqCIsXI5ZkXWpyK"
+            + "IsYkEJaYl1mcgaaUWc4pJz85OzXFqTK4srgkNRdFlkUoKDUxxbWoKL+IGeQIpkYGHqjtH4NTGRg40jJzUkFM1gYFALcnO8E=");
         var scan = await SavedScans.LoadAsync(new MemoryStream(file), TestContext.Current.CancellationToken);
 
         IssueReason[] before = [IssueReason.AccessDenied, IssueReason.InUse, IssueReason.Vanished, IssueReason.BlockedBySystem, IssueReason.ReadError];

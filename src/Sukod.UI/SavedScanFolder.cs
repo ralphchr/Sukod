@@ -46,8 +46,11 @@ public sealed class SavedScanFolder(string folder)
             output => SavedScans.SaveAsync(scan.Result, output, cancel));
     }
 
-    public static async Task<OpenScan> LoadAsync(Stream input, string name, DateTimeOffset savedAt, CancellationToken cancel) =>
-        new(await SavedScans.LoadAsync(input, cancel), name, savedAt);
+    public static async Task<OpenScan> LoadAsync(Stream input, DateTimeOffset savedAt, CancellationToken cancel)
+    {
+        var result = await SavedScans.LoadAsync(input, cancel);
+        return new(result, result.Name, savedAt);
+    }
 
     /// <summary>A name that works on every system, with the time so scans of the same place don't replace each other.</summary>
     public static string FileName(OpenScan scan)

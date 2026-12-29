@@ -26,6 +26,9 @@ public static class SavedScans
     /// </summary>
     public static Task<ScanResult> LoadAsync(Stream input, CancellationToken cancel) =>
         Task.Run(() => ScanFile.Load(input, cancel), cancel);
+
+    /// <summary>For a list of saved scans: reads only the beginning, and throws like <see cref="LoadAsync"/>.</summary>
+    public static (string Name, DateTimeOffset StartedAt) LoadTitle(Stream input) => ScanFile.LoadTitle(input);
 }
 
 public enum ChangeKind

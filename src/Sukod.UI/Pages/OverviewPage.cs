@@ -16,7 +16,7 @@ public sealed record ShareRow(string Name, string Details, long Size, double Sha
 
     public string SizeText => IsAtLeast ? $"at least {Number}" : Number;
 
-    /// <summary>For narrow screens, where "at least" is on the next line.</summary>
+    /// <summary>For the eye: "at least" is written once in the card, because it goes for most of its rows. An unknown size still says so itself.</summary>
     public string Number => IsUnknown ? "unknown" : ByteSize.Format(Size);
 
     /// <summary>What a screen reader says.</summary>
@@ -47,8 +47,8 @@ public sealed class OverviewPage : Page
 
     public string Path => _scan.Tree.RootPath;
 
-    public string ScannedText => _scan.SavedAt is { } saved
-        ? $"Saved scan from {Texts.Date(_scan.Result.StartedAt)}, opened from a file of {Texts.Date(saved)}"
+    public string ScannedText => IsSaved
+        ? $"Saved scan from {Texts.Date(_scan.Result.StartedAt)}"
         : $"Scanned {Texts.Date(_scan.Result.StartedAt)} in {Texts.Time(_scan.Result.Duration)}";
 
     public bool IsSaved => _scan.SavedAt is not null;
@@ -59,11 +59,11 @@ public sealed class OverviewPage : Page
     public bool IsIncomplete => _scan.IsIncomplete(FileTree.Root);
 
     public string CountText =>
-        $"{(IsIncomplete ? "at least " : "")}{Texts.Files(_scan.Tree.FileCount(FileTree.Root))} in {Texts.Folders(_scan.Tree.FolderCount(FileTree.Root))}";
+        $"{Texts.Files(_scan.Tree.FileCount(FileTree.Root))} in {Texts.Folders(_scan.Tree.FolderCount(FileTree.Root))}";
 
     public bool HasSizeOnDisk => _scan.Result.HasSizeOnDisk;
 
-    public string OnDiskText => $"{Texts.Size(_scan.Tree.Allocated(FileTree.Root), IsIncomplete)} on disk";
+    public string OnDiskText => $"{ByteSize.Format(_scan.Tree.Allocated(FileTree.Root))} on disk";
 
     public bool HasUsage => _scan.Result.Usage is not null;
 
@@ -88,6 +88,9 @@ public sealed class OverviewPage : Page
     public IReadOnlyList<ShareRow> Types { get; private set; } = [];
 
     public IReadOnlyList<ShareRow> LargestFolders { get; private set; } = [];
+
+    /// <summary>Folders that were read to the end have exact sizes, also in a partial scan.</summary>
+    public bool HasPartialFolders => LargestFolders.Any(row => row.IsAtLeast);
 
     public bool KnowsUnaccounted => _scan.Result.Unaccounted is not null;
 
@@ -170,7 +173,7 @@ public sealed class OverviewPage : Page
         return Shell.RunAsync(work, async () =>
         {
             await Task.Run(() => write(work.Token));
-            Shell.Notice = new Notice(done);
+            Shell.Notice = new Notice(done) { IsDone = true };
         }, "This couldn't be written.");
     }
 

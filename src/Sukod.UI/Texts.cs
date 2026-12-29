@@ -14,9 +14,15 @@ public static class Texts
 
     public static string Items(long count) => count == 1 ? "1 item" : $"{Number(count)} items";
 
+    /// <summary>What was marked has the same word on the button, in the question and in the result.</summary>
+    public static string Marked(long count, bool areFiles) => areFiles ? Files(count) : Items(count);
+
     /// <summary>Size of a file or folder. When nothing of it is known, a 0 would look like an empty file.</summary>
     public static string Size(long bytes, bool isIncomplete) =>
         !isIncomplete ? ByteSize.Format(bytes) : bytes == 0 ? "unknown size" : $"at least {ByteSize.Format(bytes)}";
+
+    /// <summary>Why a card says "at least".</summary>
+    public const string AtLeastHint = "Not everything could be read, so the real sizes can be larger.";
 
     /// <summary>In place of numbers that are not there yet.</summary>
     public const string Loading = "Adding up the files";

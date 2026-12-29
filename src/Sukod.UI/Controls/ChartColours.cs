@@ -25,7 +25,7 @@ public static class ChartColours
         FileCategory.Code => Of(control, "EmberGlow"),
         // InkSoft alone looks like Audio in the dark theme to people who see red and green alike
         FileCategory.System => Halfway(Of(control, "Ink"), Of(control, "InkSoft")),
-        _ => Of(control, "Track"),
+        _ => Of(control, "ChartOther"),
     };
 
     /// <summary>Key of a text colour that is readable on <see cref="Fill"/>.</summary>
@@ -65,15 +65,16 @@ public class ChartLegend : WrapPanel
 {
     public ChartLegend()
     {
-        (ItemSpacing, LineSpacing) = (16, 4);
+        // short enough for one line in the smallest window
+        (ItemSpacing, LineSpacing) = (14, 4);
         foreach (var category in Enum.GetValues<FileCategory>())
             Add(category.ToString(), category, false);
-        Add("Striped: several items", FileCategory.System, true);
+        Add("Several items", FileCategory.System, true);
     }
 
     private void Add(string label, FileCategory? category, bool isGroup) => Children.Add(new StackPanel
     {
-        Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8,
+        Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 6,
         Children = { new ChartSwatch(category, isGroup, 12, 4), new TextBlock { Text = label, Classes = { "small" } } },
     });
 }

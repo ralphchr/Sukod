@@ -22,18 +22,16 @@
 
     <!-- rows that several pages show -->
     <DataTemplate DataType="p:ShareRow">
-      <Grid ColumnDefinitions="*,Auto,52" RowDefinitions="Auto,Auto,Auto">
+      <!-- read out as one, with the "at least" that the card shows only once -->
+      <Grid ColumnDefinitions="*,Auto,52" RowDefinitions="Auto,Auto,Auto" AutomationProperties.Name="{Binding Label}"
+            AutomationProperties.AccessibilityView="Content" AutomationProperties.ControlTypeOverride="Text">
         <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="Left" Margin="0,0,8,0">
           <TextBlock Classes="cut" Text="{Binding Name}" />
           <TextBlock Grid.Column="1" Classes="big-screen soft small" Text="{Binding Details}" VerticalAlignment="Center" Margin="8,0,0,0" />
         </Grid>
-        <TextBlock Grid.Column="1" Classes="big-screen strong" Text="{Binding SizeText}" />
-        <TextBlock Grid.Column="1" Classes="small-screen strong" Text="{Binding Number}" HorizontalAlignment="Right" />
+        <TextBlock Grid.Column="1" Classes="strong" Text="{Binding Number}" TextAlignment="Right" />
         <TextBlock Grid.Column="2" Classes="soft" Text="{Binding ShareText}" TextAlignment="Right" />
         <TextBlock Grid.Row="1" Classes="small-screen soft small" Text="{Binding Details}" />
-        <Panel Grid.Row="1" Grid.Column="1" Classes="small-screen" HorizontalAlignment="Right">
-          <TextBlock Classes="soft small" Text="at least" IsVisible="{Binding IsAtLeast}" />
-        </Panel>
         <c:TickMeter Grid.Row="2" Grid.ColumnSpan="3" Height="10" Margin="0,6,0,0" Value="{Binding Share}" />
       </Grid>
     </DataTemplate>
@@ -76,7 +74,7 @@
       <!-- the longest access name still fits next to both buttons -->
       <Style Selector="^ c|Glass#Access"><Setter Property="Padding" Value="6" /></Style>
       <Style Selector="^ StackPanel#Tools"><Setter Property="Spacing" Value="4" /></Style>
-      <Style Selector="^ StackPanel#Tools > Border.chip"><Setter Property="Padding" Value="10,4" /></Style>
+      <Style Selector="^ StackPanel#Tools Border.chip"><Setter Property="Padding" Value="10,4" /></Style>
     </Style>
     <Style Selector="ui|MainView.low c|FloatingBar"><Setter Property="Margin" Value="12,8" /></Style>
     <!-- what these screens have room for next to five tabs and the longest access name -->
@@ -115,9 +113,18 @@
         </c:Glass>
         <c:Glass Name="Access" CornerRadius="{StaticResource PillRadius}">
           <StackPanel Name="Tools" Orientation="Horizontal">
-            <Border Classes="chip" Classes.warning="{Binding IsIncomplete}" ToolTip.Tip="{Binding AccessHint}">
+            <Border Classes="chip" Classes.warning="{Binding IsIncomplete}" ToolTip.Tip="{Binding AccessHint}" IsVisible="{Binding !HasShortAccess}">
               <TextBlock Text="{Binding AccessText}" />
             </Border>
+            <Button Name="Explain" Classes="plain" Padding="0" IsVisible="{Binding HasShortAccess}"
+                    AutomationProperties.Name="{Binding AccessLabel}" AutomationProperties.HelpText="{Binding AccessExplanation}">
+              <Border Classes="chip" Classes.warning="{Binding IsIncomplete}"><TextBlock Text="{Binding AccessText}" /></Border>
+              <Button.Flyout>
+                <Flyout Placement="Bottom">
+                  <TextBlock Classes="wrap" MaxWidth="260" Text="{Binding AccessExplanation}" />
+                </Flyout>
+              </Button.Flyout>
+            </Button>
             <Button Classes="round" Command="{Binding OpenSearch}" IsVisible="{Binding Scan, Converter={x:Static ObjectConverters.IsNotNull}}"
                     AutomationProperties.Name="Search" ToolTip.Tip="Search (Ctrl+F)">
               <c:Icon Data="{StaticResource IconSearch}" />
@@ -129,7 +136,9 @@
         </c:Glass>
       </c:FloatingBar>
 
-      <StackPanel Name="Messages" Classes.stacked="{Binding #Bar.IsStacked}" Spacing="8" VerticalAlignment="Bottom">
+      <!-- an open question comes first, and says itself what is going on -->
+      <StackPanel Name="Messages" Classes.stacked="{Binding #Bar.IsStacked}" Spacing="8" VerticalAlignment="Bottom"
+                  IsVisible="{Binding Dialog, Converter={x:Static ObjectConverters.IsNull}}">
         <c:Glass Name="Message" DataContext="{Binding Notice}" IsVisible="{Binding Converter={x:Static ObjectConverters.IsNotNull}}" x:DataType="ui:Notice">
           <DockPanel>
             <Button DockPanel.Dock="Right" Classes="round plain" Command="{Binding $parent[ui:MainView].((ui:Shell)DataContext).DismissNotice}"

@@ -97,6 +97,23 @@ public class FileTreeTests
         Assert.Equal(expected, tree.FullPath(tree.AddChildren(FileTree.Root, [File("x", 1)])));
     }
 
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/data")]
+    [InlineData(@"C:\")]
+    public void Entries_are_found_by_their_path(string root)
+    {
+        var tree = new FileTree(root);
+        var folder = tree.AddChildren(FileTree.Root, [new("日本", 0, 0, 0, EntryFlags.Folder), new("base", 1, 1, 1, EntryFlags.None), new("Base", 1, 1, 1, EntryFlags.None)]);
+        tree.AddChildren(folder, [new("abcd", 1, 1, 1, EntryFlags.None), new("ab", 1, 1, 1, EntryFlags.None), new("ж", 1, 1, 1, EntryFlags.None)]);
+        tree.Complete();
+
+        Assert.Equal(Enumerable.Range(0, tree.Count).Select(index => (int?)index), Enumerable.Range(0, tree.Count).Select(index => tree.Find(tree.FullPath(index))));
+        // the last one starts like the root but lies beside it
+        foreach (var path in new[] { "elsewhere", tree.FullPath(folder) + "x", tree.FullPath(folder + 1) + tree.Separator + "ab", "/database" })
+            Assert.Null(tree.Find(path));
+    }
+
     [Fact]
     public void Everything_around_an_unknown_size_is_incomplete()
     {

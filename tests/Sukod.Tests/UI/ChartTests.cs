@@ -84,7 +84,7 @@ public class ChartTests
 
     private static void Click(Screen screen, Visual target, MouseButton button = MouseButton.Left)
     {
-        var place = Middle(screen, target);
+        var place = screen.PointIn(target);
         screen.Window.MouseMove(place);
         screen.Window.MouseDown(place, button);
         screen.Window.MouseUp(place, button);
@@ -795,6 +795,34 @@ public class ChartTests
     }
 
     [AvaloniaTheory]
+    [InlineData(typeof(TreemapView), false)]
+    [InlineData(typeof(TreemapView), true)]
+    [InlineData(typeof(PieChart), false)]
+    [InlineData(typeof(PieChart), true)]
+    public async Task Frame_around_the_focused_entry_has_four_sides(Type kind, bool dark)
+    {
+        var tree = new FileTree(@"T:\");
+        // the last one is a thin strip in the map
+        tree.AddChildren(FileTree.Root, [new("wide", 5000, 0, 0, 0), new("photo.jpg", 3000, 0, 0, 0), new("thin", 60, 0, 0, 0)]);
+        tree.Complete();
+        var chart = Create(kind, tree);
+        using var screen = new Screen(chart, 600, 500, dark);
+        await Show(screen, chart);
+        Assert.Equal(3, Items(chart).Count());
+        var ink = (Color)screen.Window.FindResource(screen.Window.ActualThemeVariant, "Ink")!;
+        foreach (var item in Items(chart))
+        {
+            item.Focus();
+            var pixels = screen.Capture();
+            var frame = new Rect(item.Bounds.Size).TransformToAABB(item.TransformToVisual(screen.Window)!.Value);
+            // the middle of its line, which is only thinner where a tile has no room
+            frame = frame.Deflate(kind == typeof(PieChart) ? 1 : Math.Min(2.5, frame.Height / 2));
+            foreach (var (x, y) in new[] { (frame.X, frame.Center.Y), (frame.Right, frame.Center.Y), (frame.Center.X, frame.Y), (frame.Center.X, frame.Bottom) })
+                Assert.True(Contrast.Between(ink, pixels[(int)x, (int)y]) < 1.3, $"{item.Label} has {pixels[(int)x, (int)y]} at {x}, {y} of {frame}");
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData(typeof(TreemapView))]
     [InlineData(typeof(PieChart))]
     public async Task Nothing_can_be_deleted_before_it_is_on_screen(Type kind)
@@ -1157,6 +1185,14 @@ public class ChartTests
 
             double Seen(int row) => Math.Clamp(sight[row] * light[0] + sight[row + 1] * light[1] + sight[row + 2] * light[2], 0, 1);
         }
+    }
+
+    [AvaloniaFact]
+    public void Files_of_no_other_kind_stand_out_from_a_dark_card()
+    {
+        using var screen = new Screen(new Panel(), 100, 100, true);
+        var card = (Color)screen.Window.FindResource(screen.Window.ActualThemeVariant, "Card")!;
+        Assert.InRange(Contrast.Between(ChartColours.Fill(screen.Window, FileCategory.Other), card), 3, 21);
     }
 
     [AvaloniaTheory]

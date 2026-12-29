@@ -48,7 +48,6 @@ public partial class FoldersView : UserControl
             e.Handled = true;
         };
         Picture.SizeChanged += (_, e) => SizeMap(e.NewSize.Height);
-        Picture.ScrollChanged += (_, _) => More.IsVisible = Picture.Offset.Y + Picture.Viewport.Height < Picture.Extent.Height - 1;
     }
 
     private FoldersPage Page => (FoldersPage)DataContext!;
@@ -89,7 +88,7 @@ public partial class FoldersView : UserControl
     {
         base.OnLoaded(e);
         // the page still knows what was marked when it was left
-        Page.SelectedCount = List.Selection.Count;
+        CountSelected(Page);
         _page = Page;
         _page.PropertyChanged += PageChanged;
         _ = ShowPlaceAsync(true);
@@ -137,8 +136,10 @@ public partial class FoldersView : UserControl
             && List.Selection.Count == 0)
         {
             var isChosen = _isChosen;
+            // the folder around the place stands in for it while its rows are on their way or when it was closed again
+            var isMarked = IsPlaceMarked && row.Index == (Page.Scan.Selected ?? Page.Scan.Folder);
             // the row gets the focus instead of a mark
-            GoTo(row, takeFocus || (!IsPlaceMarked && !IsUsingKeys()), IsPlaceMarked);
+            GoTo(row, takeFocus || (!isMarked && !IsUsingKeys()), isMarked);
             _isChosen = isChosen;
         }
 
@@ -165,12 +166,6 @@ public partial class FoldersView : UserControl
             page.LookAt(chart.Folder, chart.Selected);
             _isChosen = chart.Selected is not null;
         };
-        // or a small tile that the arrow keys reach could stay under the fade
-        chart.AddHandler(RequestBringIntoViewEvent, (_, e) =>
-        {
-            if (e.TargetObject is Control tile && tile.Classes.Contains(":focus-visible"))
-                e.TargetRect = e.TargetRect.Inflate(new Thickness(0, 0, 0, More.Height));
-        });
         chart.PropertyChanged += (_, e) =>
         {
             // the picture before this one also says that nothing is marked any more
@@ -179,11 +174,13 @@ public partial class FoldersView : UserControl
         };
     }
 
-    /// <summary>Fills the page, but never gets too low to read. The ring knows its height itself.</summary>
+    /// <summary>Fills the page, but never gets too low to read. The ring only has to be seen as a whole.</summary>
     private void SizeMap(double room)
     {
         if (_chart is TreemapView map)
-            map.Height = Math.Max(room, Picture.Bounds.Width < 560 ? 440 : 240);
+            map.Height = Math.Max(room, Picture.Bounds.Width < 560 ? 440 : 200);
+        else if (_chart is PieChart ring)
+            ring.Seen = room - More.Height;
     }
 
     private void Selected()
@@ -191,7 +188,7 @@ public partial class FoldersView : UserControl
         // a page that is left loses its list first, which clears the selection
         if (DataContext is not FoldersPage page)
             return;
-        page.SelectedCount = List.Selection.Count;
+        CountSelected(page);
         // behind a picture the list still loses rows, but the place belongs to the picture
         if (!page.IsList)
             return;
@@ -200,6 +197,12 @@ public partial class FoldersView : UserControl
         else if (page.Scan.Selected is not null)
             page.LookAt(page.Scan.Folder);
         _isChosen = List.Selection.Count > 0;
+    }
+
+    private void CountSelected(FoldersPage page)
+    {
+        (page.SelectedCount, page.OnlyRow) = (List.Selection.Count, List.Selection.Count == 1 ? (List.SelectedItem as TreeRow)?.Index : null);
+        page.AreFiles = !List.Selection.SelectedItems.OfType<TreeRow>().Any(row => page.Tree.IsFolder(row.Index));
     }
 
     private void KeyPressed(object? sender, KeyEventArgs e)

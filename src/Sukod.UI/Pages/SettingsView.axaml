@@ -13,7 +13,7 @@
       </StackPanel>
       <Border Classes="card">
         <DockPanel>
-          <ToggleSwitch DockPanel.Dock="Right" IsChecked="{Binding Settings.ReduceEffects}" OnContent="" OffContent=""
+          <ToggleSwitch DockPanel.Dock="Right" IsChecked="{Binding Settings.ReduceEffects}"
                         AutomationProperties.Name="Reduce transparency and motion" Margin="24,0,0,0" />
           <StackPanel>
             <TextBlock Classes="strong wrap" Text="Reduce transparency and motion" />

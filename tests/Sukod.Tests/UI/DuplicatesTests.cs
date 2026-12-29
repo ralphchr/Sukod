@@ -377,7 +377,7 @@ public sealed class DuplicatesTests : IDisposable
         await AnswerAsync(yes: true);
         await deleting;
         Assert.Empty(_disk.Log);
-        Assert.Contains("1 item couldn't be deleted", _shell.Notice!.Text);
+        Assert.Contains("1 file couldn't be deleted", _shell.Notice!.Text);
         Assert.True(page.HasRows);
     }
 
@@ -617,7 +617,7 @@ public sealed class DuplicatesTests : IDisposable
 
         void Click(Visual target)
         {
-            var place = target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), screen.Window)!.Value;
+            var place = screen.PointIn(target);
             screen.Window.MouseDown(place, MouseButton.Left);
             screen.Window.MouseUp(place, MouseButton.Left);
             screen.Settle();
@@ -739,6 +739,7 @@ public sealed class DuplicatesTests : IDisposable
             Glass.SetLevel(view, GlassLevel.Blur);
             screen.Capture(name);
             screen.CheckNames(name);
+            screen.CheckRings(name);
             screen.CheckText(name);
         }
     }

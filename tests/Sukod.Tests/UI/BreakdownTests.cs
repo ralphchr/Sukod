@@ -1,5 +1,7 @@
 using System.Reflection;
 using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
@@ -8,6 +10,7 @@ using Avalonia.Input;
 using Avalonia.VisualTree;
 using Sukod.Core;
 using Sukod.UI;
+using Sukod.UI.Controls;
 using Sukod.UI.Pages;
 
 namespace Sukod.Tests;
@@ -38,7 +41,7 @@ public sealed class BreakdownTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task Partial_numbers_say_at_least_everywhere()
+    public async Task Every_card_with_partial_numbers_says_at_least_once()
     {
         // two folders of the drive are closed, so what is in them can belong to any group
         var page = await ScanAsync();
@@ -47,24 +50,44 @@ public sealed class BreakdownTests : IDisposable
         Assert.All(page.Rows, row => Assert.StartsWith("at least ", row.SizeText));
         var overview = (OverviewPage)_shell.Tabs[1].Page;
         Assert.All(overview.Types.Concat(overview.Attributes), row => Assert.StartsWith("at least ", row.SizeText));
-        Assert.Equal($"at least {Texts.Files(Tree.FileCount(FileTree.Root))} in {Texts.Folders(Tree.FolderCount(FileTree.Root))}", overview.CountText);
-        Assert.StartsWith("at least ", overview.OnDiskText);
         _shell.Show(overview);
         using (var screen = new Screen(new MainView(_shell), 1280, 1600))
         {
             screen.Capture();
-            foreach (var title in new[] { "Total found", "Hidden and system" })
+            foreach (var title in new[] { "Total found", "Hidden and system", "File types" })
             {
-                var card = screen.Window.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == title).GetVisualParent()!;
-                Assert.Contains(card.GetVisualDescendants().OfType<TextBlock>(), text => text is { Text: "at least", IsEffectivelyVisible: true });
+                var card = screen.Window.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == title)
+                    .GetVisualAncestors().OfType<Control>().First(part => part is ColourField || part.Classes.Contains("card"));
+                Assert.Single(card.GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.IsEffectivelyVisible && text.Text?.StartsWith("at least", StringComparison.OrdinalIgnoreCase) == true);
+                Assert.All(card.GetVisualDescendants().OfType<Control>().Where(row => row.DataContext is ShareRow && AutomationProperties.GetName(row) is { Length: > 0 }),
+                    row => Assert.Contains(", at least ", ControlAutomationPeer.CreatePeerForElement(row).GetName()));
             }
+
+            // these six were read to the end
+            Assert.False(overview.HasPartialFolders);
+
+            _shell.Show(page);
+            screen.Capture();
+            // one for the card about the largest group, one for the list
+            Assert.Equal(["At least", "At least these sizes"], AtLeast(screen));
         }
 
         _shell.Scan!.LookAt(IndexOf("Videos"));
         page.Shown();
         await page.Loaded;
         Assert.False(page.IsIncomplete);
+        using (var screen = new Screen(new MainView(_shell), 1280, 800))
+        {
+            screen.Capture();
+            Assert.Empty(AtLeast(screen));
+        }
+
         Assert.Equal(ByteSize.Format(Tree.Size(IndexOf("Videos"))), Assert.Single(page.Rows).SizeText);
+
+        static string[] AtLeast(Screen screen) => screen.Window.GetVisualDescendants().OfType<TextBlock>()
+            .Where(text => text.IsEffectivelyVisible && text.Text?.StartsWith("At least", StringComparison.Ordinal) == true
+                && !text.Text.Contains(" in ")).Select(text => text.Text!).ToArray();
     }
 
     [AvaloniaFact]
@@ -99,7 +122,7 @@ public sealed class BreakdownTests : IDisposable
         Assert.Equal("unknown size", folders.Rows.Single(row => row.Name == "link.bin").SizeText);
 
         Assert.Equal("b.bin, unknown size. Goes to the Recycle Bin.", await QuestionFor(first + 1));
-        Assert.Equal("2 items, at least 3.0 MB. Goes to the Recycle Bin.", await QuestionFor(first, first + 1));
+        Assert.Equal("2 files, at least 3.0 MB. Goes to the Recycle Bin.", await QuestionFor(first, first + 1));
         Assert.Equal("empty.bin, 0 B. Goes to the Recycle Bin.", await QuestionFor(first + 3));
 
         async Task<string> QuestionFor(params int[] items)
@@ -259,6 +282,21 @@ public sealed class BreakdownTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Buttons_under_the_largest_files_share_a_line_on_a_small_phone()
+    {
+        var page = await ScanAsync();
+        page.View = page.Views[^1];
+        await page.Loaded;
+        using var screen = new Screen(new MainView(_shell), 360, 740);
+        screen.Capture();
+        screen.Window.GetVisualDescendants().OfType<ListBox>().Single(list => list.IsEffectivelyVisible).SelectAll();
+        screen.Settle();
+        Assert.Single(screen.Window.GetVisualDescendants().OfType<Button>()
+            .Where(button => button is { Name: "Show" or "Delete", IsEffectivelyVisible: true })
+            .Select(button => button.TranslatePoint(default, screen.Window)!.Value.Y).Distinct());
+    }
+
+    [AvaloniaFact]
     public async Task Largest_files_are_sorted_and_stay_in_step_with_deletions()
     {
         var page = await ScanAsync();
@@ -303,7 +341,7 @@ public sealed class BreakdownTests : IDisposable
             }
 
             await Wait.UntilAsync(() => _shell.Dialog is { IsUnlocked: true });
-            Assert.Contains($"{Tree.FullPath(video.Index)}\nGoes to the Recycle Bin", _shell.Dialog!.Items);
+            Assert.Contains(Tree.FullPath(video.Index), _shell.Dialog!.Items);
             _shell.Dialog!.Yes();
             await Wait.UntilAsync(() => _shell.IsFree);
             await page.Loaded;
@@ -363,7 +401,13 @@ public sealed class BreakdownTests : IDisposable
         var list = screen.Window.GetVisualDescendants().OfType<ListBox>().Single(list => list.IsEffectivelyVisible);
         var row = page.Files.Rows[5];
         list.SelectedIndex = 5;
-        Assert.Equal((true, "Delete 1 item"), (page.Files.HasOneSelected, page.Files.DeleteText));
+        Assert.Equal((true, $"Delete {row.Name}", "Delete 1"), (page.Files.HasOneSelected, page.Files.DeleteText, page.Files.ShortDeleteText));
+        // the count is the same for another row, but not the name
+        list.SelectedIndex = 6;
+        Assert.Equal($"Delete {page.Files.Rows[6].Name}", page.Files.DeleteText);
+        list.Selection.Select(5);
+        Assert.Equal("Delete 2 files", page.Files.DeleteText);
+        list.SelectedIndex = 5;
         // marking alone doesn't change what the page is about
         Assert.Equal(FileTree.Root, _shell.Scan!.Folder);
 

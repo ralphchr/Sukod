@@ -38,6 +38,7 @@ public class ScreenshotTests
             screen.CheckText(name + suffix);
             Glass.SetLevel(view, GlassLevel.Translucent);
             screen.CheckText(name + suffix + ", no blur");
+            screen.CheckRings(name + suffix);
         }
 
         await shell.Start.RefreshAsync();
@@ -178,7 +179,7 @@ public class ScreenshotTests
         var overview = (OverviewPage)shell.Tabs[1].Page;
         await overview.Loaded;
         shell.Show(overview);
-        Assert.StartsWith("at least 123,456 files", overview.CountText);
+        Assert.StartsWith("123,456 files", overview.CountText);
         Check("overview");
 
         var scan = shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);
@@ -219,8 +220,12 @@ public class ScreenshotTests
         using var platform = new SamplePlatform
         {
             Files = new SampleDrive { Gate = gate },
-            // the longest name there is, on Android
-            Modes = [new(AccessMode.Standard, "All files access", AccessState.Granted, "Everything except the private folders of other apps.")],
+            // as on Android
+            Modes =
+            [
+                new(AccessMode.Standard, "All files access", AccessState.Granted, "Everything except the private folders of other apps."),
+                new(AccessMode.Shizuku, "Shizuku", AccessState.Unavailable, ""),
+            ],
         };
         var shell = new Shell(platform);
         using var screen = new Screen(new MainView(shell), width, height);
@@ -258,8 +263,8 @@ public class ScreenshotTests
         shell.OpenSearch();
         screen.Capture($"header-{width}{(cancel ? "-cancelled" : "")}-search");
         screen.CheckFits("bar");
-        // they scroll when there is no room above the results
-        if (height > 360)
+        // they scroll where there is no room for all of them
+        if (height > 360 && width >= MainView.Narrow)
             screen.CheckFits("filters");
     }
 }

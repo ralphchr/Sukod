@@ -7,6 +7,8 @@ public sealed class FileList(Shell shell, OpenScan scan) : Observable
 {
     private IReadOnlyList<FileRow> _rows = [];
     private int _selected;
+    private FileRow? _onlyRow;
+    private bool _areFiles;
 
     public IReadOnlyList<FileRow> Rows
     {
@@ -30,6 +32,27 @@ public sealed class FileList(Shell shell, OpenScan scan) : Observable
             Changed(nameof(HasSelection));
             Changed(nameof(HasOneSelected));
             Changed(nameof(DeleteText));
+            Changed(nameof(ShortDeleteText));
+        }
+    }
+
+    /// <summary>The marked row, when it is exactly one.</summary>
+    public FileRow? OnlyRow
+    {
+        set
+        {
+            if (Set(ref _onlyRow, value))
+                Changed(nameof(DeleteText));
+        }
+    }
+
+    /// <summary>No folder is marked.</summary>
+    public bool AreFiles
+    {
+        set
+        {
+            if (Set(ref _areFiles, value))
+                Changed(nameof(DeleteText));
         }
     }
 
@@ -37,7 +60,12 @@ public sealed class FileList(Shell shell, OpenScan scan) : Observable
 
     public bool HasOneSelected => _selected == 1;
 
-    public string DeleteText => HasSelection ? $"Delete {Texts.Items(_selected)}" : "Delete";
+    /// <summary>Names a single file, so that nobody deletes the wrong one.</summary>
+    public string DeleteText => HasOneSelected && _onlyRow is { } row ? $"Delete {row.Name}"
+        : HasSelection ? $"Delete {Texts.Marked(_selected, _areFiles)}" : "Delete";
+
+    /// <summary>For a phone, which has no room for names in buttons.</summary>
+    public string ShortDeleteText => HasSelection ? $"Delete {Texts.Number(_selected)}" : "Delete";
 
     /// <summary>Makes the rows for entries. Can run on any thread.</summary>
     public FileRow[] RowsFor(int[] entries) => Array.ConvertAll(entries, index => new FileRow(scan, index));
@@ -62,6 +90,8 @@ public sealed class FileRow(OpenScan scan, int index)
     public int Index { get; } = index;
 
     public string Name => _tree.Name(Index);
+
+    public bool IsFolder => _tree.IsFolder(Index);
 
     public string Folder => _tree.FullPath(_tree.Parent(Index));
 
