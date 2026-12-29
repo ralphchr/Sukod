@@ -104,7 +104,7 @@
           <TextBlock Grid.Column="3" Classes="soft small cell size" Text="Size" />
           <TextBlock Grid.Column="4" Classes="soft small cell size" Text="On disk" IsVisible="{Binding HasSizeOnDisk}" />
         </Grid>
-        <c:RowList x:Name="List" Classes="rows" ItemsSource="{Binding Rows}" AutomationProperties.Name="Folders and files">
+        <c:RowList x:Name="List" Classes="rows ticks" ItemsSource="{Binding Rows}" AutomationProperties.Name="Folders and files">
           <c:RowList.ItemTemplate>
             <DataTemplate DataType="p:TreeRow">
               <Panel MinHeight="44">

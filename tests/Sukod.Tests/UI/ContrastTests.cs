@@ -18,9 +18,9 @@ public class ContrastTests
     }
 
     [AvaloniaTheory]
-    [InlineData("Ink", "Canvas", "Card", "CardRaised", "GlassSolid", "Track", "Marked")]
-    [InlineData("InkCalm", "Card", "Marked")]
-    [InlineData("InkSoft", "Canvas", "Card", "CardRaised", "GlassSolid", "Marked")]
+    [InlineData("Ink", "Canvas", "Card", "CardRaised", "GlassSolid", "Track", "Marked", "MarkedAlone")]
+    [InlineData("InkCalm", "Card", "Marked", "MarkedAlone")]
+    [InlineData("InkSoft", "Canvas", "Card", "CardRaised", "GlassSolid", "Marked", "MarkedAlone")]
     [InlineData("OnActive", "Active")]
     [InlineData("OnField", "Accent")]
     [InlineData("Danger", "Canvas", "Card", "CardRaised", "GlassSolid")]

@@ -7,6 +7,8 @@
       <Color x:Key="CardRaised">#FFFFFF</Color>
       <Color x:Key="Track">#E2E3E3</Color>
       <Color x:Key="Marked">#F1EFFB</Color>
+      <!-- where no tick says it as well -->
+      <Color x:Key="MarkedAlone">#E3DDF9</Color>
       <!-- open folders and the lines to what is in them; next to each other in this order, so they are easy to tell apart -->
       <Color x:Key="Branch0">#4A78B8</Color>
       <Color x:Key="Branch1">#AD6A50</Color>
@@ -50,6 +52,7 @@
       <Color x:Key="CardRaised">#242929</Color>
       <Color x:Key="Track">#343A3A</Color>
       <Color x:Key="Marked">#29283C</Color>
+      <Color x:Key="MarkedAlone">#373359</Color>
       <Color x:Key="Branch0">#7FA6D1</Color>
       <Color x:Key="Branch1">#C99780</Color>
       <Color x:Key="Branch2">#7FB0A5</Color>

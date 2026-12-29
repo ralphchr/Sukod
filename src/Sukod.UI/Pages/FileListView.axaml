@@ -27,7 +27,7 @@
         </Button>
       </Panel>
     </WrapPanel>
-    <c:RowList x:Name="List" Classes="rows" ItemsSource="{Binding Rows}" AutomationProperties.Name="Files">
+    <c:RowList x:Name="List" Classes="rows ticks" ItemsSource="{Binding Rows}" AutomationProperties.Name="Files">
       <c:RowList.ItemTemplate>
         <DataTemplate DataType="p:FileRow">
           <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12">

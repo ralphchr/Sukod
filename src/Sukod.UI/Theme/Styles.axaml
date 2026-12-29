@@ -434,6 +434,7 @@
   <Style Selector="ListBox.rows ListBoxItem:disabled /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Foreground" Value="{DynamicResource Ink}" /></Style>
   <Style Selector="ListBox.rows ListBoxItem:pointerover"><Setter Property="Background" Value="{DynamicResource Hairline}" /></Style>
   <Style Selector="ListBox.rows ListBoxItem:selected"><Setter Property="Background" Value="{DynamicResource Marked}" /></Style>
+  <Style Selector=".narrow ListBox.ticks ListBoxItem:selected"><Setter Property="Background" Value="{DynamicResource MarkedAlone}" /></Style>
 
   <!-- the box that marks a row -->
   <Style Selector="CheckBox.mark">
