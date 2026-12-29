@@ -44,7 +44,7 @@ public sealed class DeleteFlowTests : IDisposable
         var question = await QuestionAsync();
         Assert.Contains("Goes to the Recycle Bin.", question.Text);
         Assert.Contains(question.Notes, note => note.Contains($"online only: {page.Tree.FileCount(cloud.Index)}, {ByteSize.Format(size)}. Deleting them here also removes them online"));
-        Assert.Equal(["S:\\Cloud files\nGoes to the Recycle Bin", $"S:\\Windows\nStays. {Texts.Block(DeletionBlock.SystemFolder)}"], question.Items);
+        Assert.Equal(["S:\\Cloud files", $"S:\\Windows\nStays. {Texts.Block(DeletionBlock.SystemFolder)}"], question.Items);
         question.No();
         await deleting;
         Assert.Contains(cloud, page.Rows);
@@ -92,7 +92,8 @@ public sealed class DeleteFlowTests : IDisposable
         var deleting = page.DeleteAsync(selected);
         var first = await QuestionAsync();
         Assert.EndsWith("To the Recycle Bin: 2 items. Deleted for good: 1 item.", first.Text);
-        Assert.Equal("S:\\Music\nDeleted for good", first.Items[0]);
+        // only what differs from the rest says so
+        Assert.Equal(["S:\\Music\nDeleted for good", @"S:\Photos", @"S:\Games"], first.Items.Take(1).Concat(first.Items.Skip(1).OrderDescending()));
         await AgreeAsync();
         var second = await QuestionAsync();
         Assert.True(second.IsDangerous);
@@ -425,7 +426,7 @@ public sealed class DeleteFlowTests : IDisposable
         await AgreeAsync();
         await deleting;
 
-        Assert.Contains("0 items deleted. 1 item couldn't be deleted.", _shell.Notice!.Text);
+        Assert.Contains("0 files deleted. 1 file couldn't be deleted.", _shell.Notice!.Text);
         _shell.Notice.Act();
         Assert.Equal(@"S:\Readme.txt", Assert.Single(Assert.IsType<IssuesPage>(_shell.Page).Rows).Path);
         Assert.Contains(page.Rows, row => row.Name == "Readme.txt");
@@ -439,7 +440,7 @@ public sealed class DeleteFlowTests : IDisposable
             [1, 2], [new(tree.FullPath(1), IssueReason.ReadError, "Not in the bin."), new(tree.FullPath(3), IssueReason.InUse, "Open.")],
             1 << 20, 1 << 30, true);
         Assert.Equal("Stopped. 1 item deleted. 1.0 MB freed. 1.0 GB moved to the Recycle Bin. Empty it to free the space. "
-            + "Gone, but not in the Recycle Bin: 1 item. 1 item couldn't be deleted.", DeleteFlow.Summary(tree, report));
+            + "Gone, but not in the Recycle Bin: 1 item. 1 item couldn't be deleted.", DeleteFlow.Summary(tree, report, false));
     }
 
     [AvaloniaFact]
@@ -513,7 +514,7 @@ public sealed class DeleteFlowTests : IDisposable
         var problems = Assert.IsType<IssuesPage>(_shell.Page);
         // a copy that went together with its duplicate is gone and a problem
         var report = new DeletionReport([file, file + 1], [new(tree.FullPath(file), IssueReason.ReadError, "It went too.")], 5, 0, true);
-        Assert.Equal("Stopped. 1 item deleted. 5 B freed. Also gone: 1 item.", DeleteFlow.Summary(tree, report));
+        Assert.Equal("Stopped. 1 file deleted. 5 B freed. Also gone: 1 file.", DeleteFlow.Summary(tree, report, true));
 
         Assert.EndsWith("This is deleted for good.", first.Text);
         Assert.StartsWith("Android has no Recycle Bin. 2 files will be gone at once", second.Text);
@@ -530,7 +531,7 @@ public sealed class DeleteFlowTests : IDisposable
     public void Empty_folder_is_not_called_zero_files(int files, bool isAndroid, string text)
     {
         var plan = new DeletionPlan([1], [], [1], files, 0, 0, 0, 0, 0, 0);
-        Assert.Contains(text, DeleteFlow.PermanentText(plan, isAndroid));
+        Assert.Contains(text, DeleteFlow.PermanentText(plan, false, isAndroid));
     }
 
     [AvaloniaTheory]

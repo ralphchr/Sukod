@@ -212,7 +212,7 @@ public sealed class SamplePicturesTests : IDisposable
             }
             else
             {
-                await Wait.UntilAsync(() => shell.Work is { Text: "Deleting 3 items" });
+                await Wait.UntilAsync(() => shell.Work is { Text: "Deleting 3 files" });
                 Capture("deleting");
             }
 

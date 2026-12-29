@@ -32,7 +32,10 @@ public partial class FileListView : UserControl
     {
         // a list that is left clears its selection when the page is already gone
         if (DataContext is FileList files)
+        {
             (files.SelectedCount, files.OnlyRow) = (List.Selection.Count, List.Selection.Count == 1 ? List.SelectedItem as FileRow : null);
+            files.AreFiles = !List.Selection.SelectedItems.OfType<FileRow>().Any(row => row.IsFolder);
+        }
     }
 
     private void KeyPressed(object? sender, KeyEventArgs e)

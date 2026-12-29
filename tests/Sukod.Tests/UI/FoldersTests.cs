@@ -587,7 +587,7 @@ public sealed class FoldersTests : IDisposable
         Tap(5);
         Tap(1);
         Assert.Equal([3, 5], list.Selection.SelectedIndexes);
-        Assert.Equal(("Delete 2 items", "Delete 2"), (page.DeleteText, page.ShortDeleteText));
+        Assert.Equal(("Delete 2 files", "Delete 2"), (page.DeleteText, page.ShortDeleteText));
         // holding a marked row leaves it marked
         await HoldAsync(5);
         Assert.Equal([3, 5], list.Selection.SelectedIndexes);

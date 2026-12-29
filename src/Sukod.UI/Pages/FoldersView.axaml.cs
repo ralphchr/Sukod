@@ -199,8 +199,11 @@ public partial class FoldersView : UserControl
         _isChosen = List.Selection.Count > 0;
     }
 
-    private void CountSelected(FoldersPage page) =>
+    private void CountSelected(FoldersPage page)
+    {
         (page.SelectedCount, page.OnlyRow) = (List.Selection.Count, List.Selection.Count == 1 ? (List.SelectedItem as TreeRow)?.Index : null);
+        page.AreFiles = !List.Selection.SelectedItems.OfType<TreeRow>().Any(row => page.Tree.IsFolder(row.Index));
+    }
 
     private void KeyPressed(object? sender, KeyEventArgs e)
     {

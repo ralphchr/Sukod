@@ -377,7 +377,7 @@ public sealed class DuplicatesTests : IDisposable
         await AnswerAsync(yes: true);
         await deleting;
         Assert.Empty(_disk.Log);
-        Assert.Contains("1 item couldn't be deleted", _shell.Notice!.Text);
+        Assert.Contains("1 file couldn't be deleted", _shell.Notice!.Text);
         Assert.True(page.HasRows);
     }
 

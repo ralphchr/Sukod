@@ -216,7 +216,7 @@ public sealed class SearchTests : IDisposable
         screen.Capture();
         var list = screen.Window.GetVisualDescendants().OfType<ListBox>().Single();
         list.Selection.SelectRange(0, 2);
-        Assert.Equal("Delete 3 items", search.Files.DeleteText);
+        Assert.Equal("Delete 3 files", search.Files.DeleteText);
 
         search.Kind = SearchPage.Kinds[1];
         await search.Loaded;
@@ -234,7 +234,7 @@ public sealed class SearchTests : IDisposable
         await Wait.UntilAsync(() => _shell.IsFree);
         await search.Loaded;
         screen.Settle();
-        Assert.StartsWith("2 items deleted.", _shell.Notice!.Text);
+        Assert.StartsWith("2 files deleted.", _shell.Notice!.Text);
         Assert.All(marked, index => Assert.True(Tree.Has(index, EntryFlags.Removed)));
         Assert.Equal(before.Except(marked), search.Files.Rows.Select(row => row.Index));
         Assert.Equal((0, 0), (list.Selection.Count, search.Files.SelectedCount));
@@ -492,7 +492,7 @@ public sealed class SearchTests : IDisposable
         using var screen = new Screen(new MainView(_shell), 1280, 820);
         screen.Capture();
         screen.Window.GetVisualDescendants().OfType<ListBox>().Single().SelectAll();
-        Assert.Equal((Count, $"Delete {Texts.Items(Count)}"), (search.Files.SelectedCount, search.Files.DeleteText));
+        Assert.Equal((Count, $"Delete {Texts.Files(Count)}"), (search.Files.SelectedCount, search.Files.DeleteText));
 
         search.Text = "sample 0";
         // the rows change on this thread, right after the search itself

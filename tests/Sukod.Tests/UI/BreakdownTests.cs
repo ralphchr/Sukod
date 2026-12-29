@@ -122,7 +122,7 @@ public sealed class BreakdownTests : IDisposable
         Assert.Equal("unknown size", folders.Rows.Single(row => row.Name == "link.bin").SizeText);
 
         Assert.Equal("b.bin, unknown size. Goes to the Recycle Bin.", await QuestionFor(first + 1));
-        Assert.Equal("2 items, at least 3.0 MB. Goes to the Recycle Bin.", await QuestionFor(first, first + 1));
+        Assert.Equal("2 files, at least 3.0 MB. Goes to the Recycle Bin.", await QuestionFor(first, first + 1));
         Assert.Equal("empty.bin, 0 B. Goes to the Recycle Bin.", await QuestionFor(first + 3));
 
         async Task<string> QuestionFor(params int[] items)
@@ -341,7 +341,7 @@ public sealed class BreakdownTests : IDisposable
             }
 
             await Wait.UntilAsync(() => _shell.Dialog is { IsUnlocked: true });
-            Assert.Contains($"{Tree.FullPath(video.Index)}\nGoes to the Recycle Bin", _shell.Dialog!.Items);
+            Assert.Contains(Tree.FullPath(video.Index), _shell.Dialog!.Items);
             _shell.Dialog!.Yes();
             await Wait.UntilAsync(() => _shell.IsFree);
             await page.Loaded;
@@ -406,7 +406,7 @@ public sealed class BreakdownTests : IDisposable
         list.SelectedIndex = 6;
         Assert.Equal($"Delete {page.Files.Rows[6].Name}", page.Files.DeleteText);
         list.Selection.Select(5);
-        Assert.Equal("Delete 2 items", page.Files.DeleteText);
+        Assert.Equal("Delete 2 files", page.Files.DeleteText);
         list.SelectedIndex = 5;
         // marking alone doesn't change what the page is about
         Assert.Equal(FileTree.Root, _shell.Scan!.Folder);

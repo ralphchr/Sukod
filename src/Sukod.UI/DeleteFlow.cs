@@ -14,32 +14,33 @@ public static class DeleteFlow
     {
         if (selected.Count == 0)
             return Task.CompletedTask;
-        var work = new Work($"Checking {Texts.Items(selected.Count)}", "Stop");
-        return shell.RunAsync(work, () => RunAsync(shell, scan, selected, duplicates, work),
+        var areFiles = !selected.Any(scan.Tree.IsFolder);
+        var work = new Work($"Checking {Texts.Marked(selected.Count, areFiles)}", "Stop");
+        return shell.RunAsync(work, () => RunAsync(shell, scan, selected, areFiles, duplicates, work),
             "The deletion stopped because of an error. Scan again to see what is left.");
     }
 
     private static async Task RunAsync(
-        Shell shell, OpenScan scan, IReadOnlyCollection<int> selected, IReadOnlyList<DuplicateGroup>? duplicates, Work work)
+        Shell shell, OpenScan scan, IReadOnlyCollection<int> selected, bool areFiles, IReadOnlyList<DuplicateGroup>? duplicates, Work work)
     {
         // finding out what can be recycled can take seconds and can't be interrupted, so after a stop it is left behind
         var (plan, question, permanentQuestion) = await Task.Run(() =>
         {
             var plan = Deletion.Plan(scan.Tree, selected, shell.Platform, duplicates);
-            return (plan, Question(scan, plan, shell.Platform.SyncedFolders), PermanentQuestion(scan.Tree, plan));
+            return (plan, Question(scan, plan, areFiles, shell.Platform.SyncedFolders), PermanentQuestion(scan.Tree, plan, areFiles));
         }).WaitAsync(work.Token);
 
         work.Text = "Waiting for your answer";
         if (!await shell.AskAsync(question) || (plan.PermanentItems.Count > 0 && !await shell.AskAsync(permanentQuestion)))
             return;
 
-        work.Text = $"Deleting {Texts.Items(plan.Items.Count)}";
+        work.Text = $"Deleting {Texts.Marked(plan.Items.Count, areFiles)}";
         try
         {
             var report = await Deletion.ExecuteAsync(
                 scan.Tree, plan, shell.Platform, shell.Platform.CreateLister(shell.Start.GrantedLike(scan.Result.Mode)),
                 plan.PermanentItems.Count > 0, duplicates, work.Token);
-            shell.Notice = Result(shell, scan.Tree, report);
+            shell.Notice = Result(shell, scan.Tree, report, areFiles);
         }
         finally
         {
@@ -48,19 +49,21 @@ public static class DeleteFlow
         }
     }
 
-    private static Dialog Question(OpenScan scan, DeletionPlan plan, IReadOnlyList<string> syncedFolders)
+    private static Dialog Question(OpenScan scan, DeletionPlan plan, bool areFiles, IReadOnlyList<string> syncedFolders)
     {
         var tree = scan.Tree;
         var permanent = plan.PermanentItems.ToHashSet();
-        var items = plan.PermanentItems.Select(item => $"{tree.FullPath(item)}\nDeleted for good")
-            .Concat(plan.Items.Where(item => !permanent.Contains(item)).Select(item => $"{tree.FullPath(item)}\nGoes to the Recycle Bin"))
+        // where everything goes to the same place, the text above says it once for all
+        var forGood = permanent.Count < plan.Items.Count ? "\nDeleted for good" : "";
+        var items = plan.PermanentItems.Select(item => tree.FullPath(item) + forGood)
+            .Concat(plan.Items.Where(item => !permanent.Contains(item)).Select(tree.FullPath))
             .Concat(plan.Blocked.Select(item => $"{tree.FullPath(item.Index)}\nStays. {Texts.Block(item.Reason)}")).ToList();
         if (plan.Items.Count == 0)
             return new Dialog("Nothing here can be deleted", "", null) { Items = items };
 
         var target = permanent.Count == 0 ? "Goes to the Recycle Bin."
             : permanent.Count == plan.Items.Count ? IsAndroid(tree) ? "This is deleted for good." : "This can't go to the Recycle Bin and is deleted for good."
-            : $"To the Recycle Bin: {Texts.Items(plan.Items.Count - permanent.Count)}. Deleted for good: {Texts.Items(permanent.Count)}.";
+            : $"To the Recycle Bin: {Texts.Marked(plan.Items.Count - permanent.Count, areFiles)}. Deleted for good: {Texts.Marked(permanent.Count, areFiles)}.";
         var notes = new List<string>();
         if (plan.FilesWithOtherNames > 0)
             notes.Add($"{Texts.Files(plan.FilesWithOtherNames)}, {ByteSize.Format(plan.SizeWithOtherNames)}, may have another name and {(plan.FilesWithOtherNames == 1 ? "is not in this size. Without one, it is gone too." : "are not in this size. Any without one are gone too.")}");
@@ -78,15 +81,15 @@ public static class DeleteFlow
         var size = Texts.Size(plan.TotalSize, plan.Items.Any(scan.IsIncomplete));
         return new Dialog(
             plan.FileCount > 0 ? $"Delete {Texts.Files(plan.FileCount)}?" : $"Delete {Texts.Items(plan.Items.Count)}?",
-            $"{(plan.Items.Count == 1 ? tree.Name(plan.Items[0]) : Texts.Items(plan.Items.Count))}, {size}. {target}",
+            $"{(plan.Items.Count == 1 ? tree.Name(plan.Items[0]) : Texts.Marked(plan.Items.Count, areFiles))}, {size}. {target}",
             "Delete")
         {
             Notes = notes, Items = items,
         };
     }
 
-    private static Dialog PermanentQuestion(FileTree tree, DeletionPlan plan) => new(
-        "Delete for good?", PermanentText(plan, IsAndroid(tree)), "Delete for good")
+    private static Dialog PermanentQuestion(FileTree tree, DeletionPlan plan, bool areFiles) => new(
+        "Delete for good?", PermanentText(plan, areFiles, IsAndroid(tree)), "Delete for good")
     {
         IsDangerous = true, Items = plan.PermanentItems.Select(tree.FullPath).ToList(),
     };
@@ -94,9 +97,9 @@ public static class DeleteFlow
     // only scans of this device can delete, and Windows never has this one
     private static bool IsAndroid(FileTree tree) => tree.Separator == '/';
 
-    public static string PermanentText(DeletionPlan plan, bool isAndroid) => isAndroid
+    public static string PermanentText(DeletionPlan plan, bool areFiles, bool isAndroid) => isAndroid
         ? $"Android has no Recycle Bin. {(plan.FileCount > 0 ? Texts.Files(plan.FileCount) : Texts.Items(plan.Items.Count))} will be gone at once, and Sukod can't bring anything back. Make sure you have a copy of what you still need."
-        : $"{Texts.Items(plan.PermanentItems.Count)} will be gone at once, and Sukod can't bring anything back.";
+        : $"{Texts.Marked(plan.PermanentItems.Count, areFiles)} will be gone at once, and Sukod can't bring anything back.";
 
     /// <summary>True when an item is in a synced folder or has one inside.</summary>
     public static bool TouchesSyncedFolder(FileTree tree, IReadOnlyList<int> items, IReadOnlyList<string> syncedFolders)
@@ -111,7 +114,7 @@ public static class DeleteFlow
     }
 
     /// <summary>What really happened, in a few short sentences.</summary>
-    public static string Summary(FileTree tree, DeletionReport report)
+    public static string Summary(FileTree tree, DeletionReport report, bool areFiles)
     {
         // an item can be gone and still be listed as failed, when recycling it went wrong
         var gone = report.Deleted.Select(tree.FullPath).ToHashSet();
@@ -121,21 +124,21 @@ public static class DeleteFlow
         var parts = new List<string>();
         if (report.Cancelled)
             parts.Add("Stopped.");
-        parts.Add($"{Texts.Items(report.Deleted.Count - notRecycled)} deleted.");
+        parts.Add($"{Texts.Marked(report.Deleted.Count - notRecycled, areFiles)} deleted.");
         if (report.FreedSize > 0)
             parts.Add($"{ByteSize.Format(report.FreedSize)} freed.");
         if (report.RecycledSize > 0)
             parts.Add($"{ByteSize.Format(report.RecycledSize)} moved to the Recycle Bin. Empty it to free the space.");
         if (notRecycled > 0)
-            parts.Add($"{(IsAndroid(tree) ? "Also gone" : "Gone, but not in the Recycle Bin")}: {Texts.Items(notRecycled)}.");
+            parts.Add($"{(IsAndroid(tree) ? "Also gone" : "Gone, but not in the Recycle Bin")}: {Texts.Marked(notRecycled, areFiles)}.");
         if (stillThere > 0)
-            parts.Add($"{Texts.Items(stillThere)} couldn't be deleted.");
+            parts.Add($"{Texts.Marked(stillThere, areFiles)} couldn't be deleted.");
         return string.Join(" ", parts);
     }
 
-    private static Notice Result(Shell shell, FileTree tree, DeletionReport report)
+    private static Notice Result(Shell shell, FileTree tree, DeletionReport report, bool areFiles)
     {
-        var text = Summary(tree, report);
+        var text = Summary(tree, report, areFiles);
         return report.Failed.Count == 0 ? new Notice(text) { IsDone = !report.Cancelled } : new Notice(text, "Show", () =>
         {
             shell.Notice = null;
