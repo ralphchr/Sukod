@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.VisualTree;
 using Sukod.Core;
 using Sukod.UI;
+using Sukod.UI.Controls;
 using Sukod.UI.Pages;
 
 namespace Sukod.Tests;
@@ -385,6 +386,82 @@ public sealed class ShellTests : IDisposable
         Assert.NotNull(_shell.Scan!.SavedAt);
         Assert.Equal(total, _shell.Scan.Tree.Size(FileTree.Root));
         Assert.False(((OverviewPage)_shell.Page).CanScanAgain);
+    }
+
+    [AvaloniaFact]
+    public async Task Saved_scans_are_called_by_their_place_and_date()
+    {
+        await _shell.ScanAsync(SamplePlatform.Drive, "System drive (S:)", AccessMode.Standard);
+        var date = Texts.Date(_shell.Scan!.Result.StartedAt);
+        await ((OverviewPage)_shell.Page).Save();
+        // neither the name nor the date of the file says anything about the scan
+        var file = Assert.Single(_shell.SavedScans.List());
+        file.MoveTo(Path.Combine(file.DirectoryName!, "my copy.sukod"));
+        file.LastWriteTime = DateTime.Now.AddDays(-3);
+        await File.WriteAllTextAsync(Path.Combine(file.DirectoryName!, "broken.sukod"), "something else");
+        await Start.RefreshAsync();
+
+        var (broken, saved) = (Start.Saved[0], Start.Saved[1]);
+        Assert.Equal(("System drive (S:)", $"{date}, {ByteSize.Format(file.Length)}"), (saved.Name, saved.Details));
+        Assert.Equal(($"Open System drive (S:), {date}", $"Remove System drive (S:), {date}", $"Compare System drive (S:), {date}, with the open scan"),
+            (saved.OpenLabel, saved.RemoveLabel, saved.CompareLabel));
+        await saved.Open();
+        Assert.Equal("System drive (S:)", _shell.Page.Title);
+
+        // one that can't be read is still there to be removed
+        Assert.Equal("broken", broken.Name);
+        await broken.Open();
+        Assert.Equal("broken couldn't be opened. This is not a saved scan.", _shell.Notice!.Text);
+        var removing = broken.Remove();
+        _shell.Dialog!.Yes();
+        await removing;
+        Assert.Same(Start.Saved[0].Name, Assert.Single(Start.Saved).Name);
+        Assert.Equal("System drive (S:)", Start.Saved[0].Name);
+    }
+
+    [AvaloniaFact]
+    public void Name_of_a_place_never_leads_out_of_the_folder_for_saved_scans()
+    {
+        var name = SavedScanFolder.FileName(new OpenScan(SavedScansTests.Result(new FileTree(@"S:\")), @"..\../C:\a:b"));
+        Assert.DoesNotContain(name, c => c is '.' or '/' or '\\' or ':');
+    }
+
+    [AvaloniaTheory]
+    [InlineData(412, 915, false)]
+    [InlineData(360, 640, true)]
+    [InlineData(800, 360, false)]
+    [InlineData(1280, 800, false)]
+    public async Task Items_that_could_not_be_read_look_like_other_files(int width, int height, bool dark)
+    {
+        var tree = new FileTree("/storage");
+        var first = tree.AddChildren(FileTree.Root, [new("Closed", 0, 0, 0, EntryFlags.Folder | EntryFlags.Unreadable), new("Sample.bin", 0, 0, 0, EntryFlags.None),
+            new("Shortcut", 0, 0, 0, EntryFlags.Link), new(string.Join(' ', Enumerable.Repeat("Family pictures", 8)), 0, 0, 0, EntryFlags.None)]);
+        tree.Complete();
+        _shell.Use(SamplePlatform.Scan(tree, issues:
+            [.. Enumerable.Range(first, 4).Select(tree.FullPath).Append("/storage/Gone").Select(path => new ScanIssue(path, IssueReason.AccessDenied, ""))]));
+        using var screen = new Screen(new MainView(_shell), width, height, dark);
+        _shell.OpenSearch();
+        var search = (SearchPage)_shell.Page;
+        search.Text = "Sample.bin";
+        await search.Loaded;
+        screen.Capture();
+        var usual = Assert.Single(Rows()).Bounds.Height;
+
+        ((OverviewPage)_shell.Tabs[1].Page).ShowIssues();
+        var shot = $"issues-{width}{(dark ? "-dark" : "")}";
+        screen.Capture(shot);
+        screen.CheckText(shot);
+        screen.CheckNames(shot);
+        var rows = Rows().ToList();
+        Assert.Equal(["IconFolder", "IconFile", "IconLink", "IconFile", "IconWarning"], rows.Select(row => ((IssueRow)row.DataContext!).Icon));
+        Assert.All(rows, row => Assert.NotNull(row.GetVisualDescendants().OfType<Icon>().Single().Data));
+        Assert.All(rows.Where((_, i) => i != 3), row => Assert.Equal(usual, row.Bounds.Height));
+        // the whole path can be read, however long it is
+        var path = rows[3].GetVisualDescendants().OfType<TextBlock>().First();
+        Assert.DoesNotContain(path.TextLayout.TextLines, line => line.HasCollapsed);
+        Assert.Equal(width < 1280, rows[3].Bounds.Height > usual);
+
+        IEnumerable<ListBoxItem> Rows() => screen.Window.GetVisualDescendants().OfType<ListBoxItem>().Where(row => row.DataContext is IssueRow or FileRow);
     }
 
     [AvaloniaFact]

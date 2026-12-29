@@ -43,9 +43,9 @@ public sealed class StartPage(Shell shell) : Page(shell)
     /// <summary>Reads modes, locations and saved scans again.</summary>
     public async Task RefreshAsync()
     {
-        var (modes, saved) = await Task.Run(() => (Shell.Platform.GetAccessModes(), Shell.SavedScans.List()));
+        (var modes, _saved) = await Task.Run(() =>
+            (Shell.Platform.GetAccessModes(), Shell.SavedScans.List().Select(file => new SavedScanItem(this, file)).ToList()));
         UseModes(modes);
-        _saved = saved.Select(file => new SavedScanItem(this, file)).ToList();
         var mode = Mode;
         var locations = await Task.Run(() => Shell.Platform.GetLocations(mode));
         _locations = locations.Select((place, i) => i == 0 ? new MainLocationItem(this, place) : new LocationItem(this, place)).ToList();
@@ -156,7 +156,7 @@ public sealed class StartPage(Shell shell) : Page(shell)
         return Shell.RunAsync(work, async () =>
         {
             await using var input = await open();
-            Shell.Use(await SavedScanFolder.LoadAsync(input, name, savedAt ?? DateTimeOffset.Now, work.Token));
+            Shell.Use(await SavedScanFolder.LoadAsync(input, savedAt ?? DateTimeOffset.Now, work.Token));
         }, $"{name} couldn't be opened.");
     }
 
@@ -169,7 +169,7 @@ public sealed class StartPage(Shell shell) : Page(shell)
         return Shell.RunAsync(work, async () =>
         {
             await using var input = await open();
-            var other = await SavedScanFolder.LoadAsync(input, name, DateTimeOffset.Now, work.Token);
+            var other = await SavedScanFolder.LoadAsync(input, DateTimeOffset.Now, work.Token);
             if (!IsSamePlace(current.Tree, other.Tree))
             {
                 Shell.Notice = new Notice($"{name} is a scan of {other.Tree.RootPath}. Only scans of the same place can be compared, and {current.Tree.RootPath} is open.");
@@ -301,40 +301,67 @@ public class LocationItem(StartPage page, ScanLocation place)
 /// <summary>The first location, shown on a colour field.</summary>
 public sealed class MainLocationItem(StartPage page, ScanLocation place) : LocationItem(page, place);
 
-public sealed class SavedScanItem(StartPage page, FileInfo file)
+public sealed class SavedScanItem
 {
-    public string Name { get; } = System.IO.Path.GetFileNameWithoutExtension(file.Name);
+    private readonly StartPage _page;
+    private readonly FileInfo _file;
+    private readonly string _date;
 
-    public string Details { get; } = $"{Texts.Date(file.LastWriteTime)}, {ByteSize.Format(file.Length)}";
+    /// <summary>Reads the beginning of the file.</summary>
+    public SavedScanItem(StartPage page, FileInfo file)
+    {
+        (_page, _file) = (page, file);
+        DateTimeOffset at;
+        try
+        {
+            // the list is read again all the time, and that must not keep anyone from removing a file
+            using var input = file.Open(FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            (Name, at) = SavedScans.LoadTitle(input);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            // still listed, so that it can be removed, and opening it tells what is wrong
+            (Name, at) = (Path.GetFileNameWithoutExtension(file.Name), file.LastWriteTime);
+        }
 
-    public string OpenLabel => $"Open {Name}";
+        _date = Texts.Date(at);
+        Details = $"{_date}, {ByteSize.Format(file.Length)}";
+    }
 
-    public string RemoveLabel => $"Remove {Name}";
+    /// <summary>The scanned place.</summary>
+    public string Name { get; }
 
-    public string CompareLabel => $"Compare {Name} with the open scan";
+    public string Details { get; }
+
+    // several scans of one place only differ in the date
+    public string OpenLabel => $"Open {Name}, {_date}";
+
+    public string RemoveLabel => $"Remove {Name}, {_date}";
+
+    public string CompareLabel => $"Compare {Name}, {_date}, with the open scan";
 
     /// <summary>There has to be something to compare with.</summary>
-    public bool CanCompare => page.Shell.Scan is not null;
+    public bool CanCompare => _page.Shell.Scan is not null;
 
-    public Task Compare() => page.CompareAsync(() => Task.Run<Stream>(file.OpenRead), Name);
+    public Task Compare() => _page.CompareAsync(() => Task.Run<Stream>(_file.OpenRead), Name);
 
-    public Task Open() => page.OpenAsync(() => Task.Run<Stream>(file.OpenRead), Name, file.LastWriteTime);
+    public Task Open() => _page.OpenAsync(() => Task.Run<Stream>(_file.OpenRead), Name, _file.LastWriteTime);
 
     public async Task Remove()
     {
-        var sure = await page.Shell.AskAsync(new Dialog(
-            "Remove this saved scan?", $"{Name} is deleted for good. The files it lists are not touched.", "Remove"));
+        var sure = await _page.Shell.AskAsync(new Dialog(
+            "Remove this saved scan?", $"{Name} from {_date} is deleted for good. The files it lists are not touched.", "Remove"));
         if (!sure)
             return;
         try
         {
-            file.Delete();
+            _file.Delete();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            page.Shell.Notice = new Notice($"{Name} couldn't be removed. {e.Message}");
+            _page.Shell.Notice = new Notice($"{Name} couldn't be removed. {e.Message}");
         }
 
-        await page.RefreshAsync();
+        await _page.RefreshAsync();
     }
 }

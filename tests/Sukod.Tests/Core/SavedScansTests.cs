@@ -82,6 +82,24 @@ public class SavedScansTests
         AssertSame(empty, await Load(await Save(empty)));
     }
 
+    [Theory]
+    [InlineData("Games and media (D:)", "Games and media (D:)")]
+    // a place without a name is called by its path
+    [InlineData("", @"C:\data")]
+    [InlineData(" \n", @"C:\data")]
+    // anyone can make a file
+    [InlineData("two\r\nlines\u2028and\tmore", "two  lines and more")]
+    [InlineData(null, null)]
+    public async Task Name_of_the_place_comes_back_in_one_short_line(string? name, string? shown)
+    {
+        var tree = new FileTree(@"C:\data");
+        tree.Complete();
+        var file = await Save(Result(tree) with { Name = name ?? new('x', 5000) });
+        shown ??= new('x', 200);
+        Assert.Equal(shown, (await Load(file)).Name);
+        Assert.Equal((shown, Started), SavedScans.LoadTitle(new MemoryStream(file)));
+    }
+
     [Fact]
     public async Task Damaged_files_are_refused()
     {
@@ -109,6 +127,7 @@ public class SavedScansTests
         }
 
         await Assert.ThrowsAsync<InvalidDataException>(() => Load("This is just some text file."u8.ToArray()));
+        Assert.Throws<InvalidDataException>(() => SavedScans.LoadTitle(new MemoryStream(good[..20])));
     }
 
     [Fact]

@@ -9,7 +9,7 @@ public sealed class OpenScan(ScanResult result, string name, DateTimeOffset? sav
 {
     private BitArray? _incomplete;
 
-    public ScanResult Result { get; } = result;
+    public ScanResult Result { get; } = result with { Name = name };
 
     public FileTree Tree => Result.Tree;
 

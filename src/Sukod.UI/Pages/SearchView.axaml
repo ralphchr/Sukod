@@ -4,16 +4,24 @@
              xmlns:p="using:Sukod.UI.Pages"
              x:Class="Sukod.UI.Pages.SearchView" x:DataType="p:SearchPage" Classes="page">
   <UserControl.Styles>
-    <Style Selector=".narrow WrapPanel.filters ComboBox"><Setter Property="Padding" Value="12,0,10,0" /></Style>
+    <Style Selector=".narrow p|FilterPanel ComboBox"><Setter Property="Padding" Value="12,0,10,0" /></Style>
     <!-- the focus rings inside need a little room -->
     <Style Selector="ScrollViewer#Ask"><Setter Property="DockPanel.Dock" Value="Top" /><Setter Property="Margin" Value="-4" /></Style>
+    <Style Selector="ScrollViewer#Ask > StackPanel"><Setter Property="Margin" Value="4" /></Style>
+    <Style Selector="ScrollViewer#Filters"><Setter Property="Margin" Value="-4,8,-4,-4" /></Style>
+    <Style Selector="p|FilterPanel"><Setter Property="Margin" Value="4" /></Style>
+    <!-- a phone only has room for one row, which scrolls sideways up to the edges of the screen -->
+    <Style Selector=".narrow:not(.low) ScrollViewer#Ask"><Setter Property="Margin" Value="-16,-4" /></Style>
+    <Style Selector=".narrow:not(.low) ScrollViewer#Ask > StackPanel"><Setter Property="Margin" Value="16,4" /></Style>
+    <Style Selector=".narrow:not(.low) ScrollViewer#Filters"><Setter Property="Margin" Value="-16,8,-16,-4" /><Setter Property="HorizontalScrollBarVisibility" Value="Hidden" /></Style>
+    <Style Selector=".narrow:not(.low) p|FilterPanel"><Setter Property="Margin" Value="16,4" /></Style>
     <!-- beside the results, because there is no room above them -->
     <Style Selector=".low ScrollViewer#Ask"><Setter Property="DockPanel.Dock" Value="Left" /><Setter Property="Width" Value="312" /><Setter Property="Margin" Value="-4,-4,12,-4" /></Style>
     <Style Selector=".low.narrow ScrollViewer#Ask"><Setter Property="Width" Value="236" /></Style>
   </UserControl.Styles>
   <DockPanel Classes="body">
     <ScrollViewer Name="Ask">
-      <StackPanel Margin="4">
+      <StackPanel>
         <DockPanel>
           <Button Classes="round" Margin="0,0,8,0" Command="{Binding Shell.Back}" AutomationProperties.Name="Back" ToolTip.Tip="Back">
             <c:Icon Data="{StaticResource IconBack}" />
@@ -28,15 +36,17 @@
           </TextBox>
         </DockPanel>
         <TextBlock Classes="soft small wrap" Margin="52,8,0,0" Text="{x:Static p:SearchPage.Hint}" IsVisible="{Binding ShowsHint}" />
-        <WrapPanel Classes="filters" Margin="0,12,0,0" ItemSpacing="8" LineSpacing="8">
-          <ComboBox ItemsSource="{Binding Places}" SelectedItem="{Binding Place}" IsVisible="{Binding HasPlaces}" Classes.active="{Binding IsInsideFolder}" AutomationProperties.Name="Place" />
-          <ComboBox ItemsSource="{x:Static p:SearchPage.Kinds}" SelectedItem="{Binding Kind}" Classes.active="{Binding Kind.IsActive}" AutomationProperties.Name="Type" />
-          <ComboBox ItemsSource="{x:Static p:SearchPage.Sizes}" SelectedItem="{Binding Size}" Classes.active="{Binding Size.IsActive}" AutomationProperties.Name="Size" />
-          <ComboBox ItemsSource="{x:Static p:SearchPage.Dates}" SelectedItem="{Binding Date}" Classes.active="{Binding Date.IsActive}" AutomationProperties.Name="Last change" />
-          <ComboBox ItemsSource="{x:Static p:SearchPage.Marks}" SelectedItem="{Binding Mark}" Classes.active="{Binding Mark.IsActive}" AutomationProperties.Name="Hidden and system files" />
-          <ComboBox ItemsSource="{x:Static p:SearchPage.Orders}" SelectedItem="{Binding Order}" AutomationProperties.Name="Order" />
-          <Button Content="Clear filters" Command="{Binding ClearFilters}" IsVisible="{Binding HasFilters}" />
-        </WrapPanel>
+        <ScrollViewer Name="Filters" VerticalScrollBarVisibility="Disabled">
+          <p:FilterPanel x:Name="Row" Classes="filters" ItemSpacing="8" LineSpacing="8" KeyboardNavigation.TabNavigation="Local">
+            <ComboBox ItemsSource="{Binding Places}" SelectedItem="{Binding Place}" IsVisible="{Binding HasPlaces}" Classes.active="{Binding IsInsideFolder}" AutomationProperties.Name="Place" />
+            <ComboBox ItemsSource="{x:Static p:SearchPage.Kinds}" SelectedItem="{Binding Kind}" Classes.active="{Binding Kind.IsActive}" AutomationProperties.Name="Type" />
+            <ComboBox ItemsSource="{x:Static p:SearchPage.Sizes}" SelectedItem="{Binding Size}" Classes.active="{Binding Size.IsActive}" AutomationProperties.Name="Size" />
+            <ComboBox ItemsSource="{x:Static p:SearchPage.Dates}" SelectedItem="{Binding Date}" Classes.active="{Binding Date.IsActive}" AutomationProperties.Name="Last change" />
+            <ComboBox ItemsSource="{x:Static p:SearchPage.Marks}" SelectedItem="{Binding Mark}" Classes.active="{Binding Mark.IsActive}" AutomationProperties.Name="Hidden and system files" />
+            <ComboBox ItemsSource="{x:Static p:SearchPage.Orders}" SelectedItem="{Binding Order}" AutomationProperties.Name="Order" />
+            <Button Content="Clear filters" Command="{Binding ClearFilters}" IsVisible="{Binding HasFilters}" />
+          </p:FilterPanel>
+        </ScrollViewer>
         <StackPanel Margin="0,16">
           <TextBlock Classes="strong wrap" Text="{Binding Summary}" AutomationProperties.LiveSetting="Polite" />
           <TextBlock Classes="soft small wrap" Text="{Binding Note}" IsVisible="{Binding Note.Length}" />

@@ -36,7 +36,7 @@
             <TextBlock Classes="title cut" Text="{Binding Name}" />
             <TextBlock Classes="soft cut" Text="{Binding Details}" />
           </StackPanel>
-          <Button Grid.Column="2" Classes="primary waits" Content="Scan" Command="{Binding Scan}" IsVisible="{Binding CanScan}"
+          <Button Grid.Column="2" Classes="waits" Content="Scan" Command="{Binding Scan}" IsVisible="{Binding CanScan}"
                   AutomationProperties.Name="{Binding ScanLabel}" />
           <c:TickMeter Grid.Row="1" Grid.ColumnSpan="3" Height="24" Value="{Binding Share}" IsVisible="{Binding HasUsage}" />
         </Grid>

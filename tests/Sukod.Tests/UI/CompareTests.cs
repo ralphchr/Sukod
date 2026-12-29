@@ -39,6 +39,7 @@ public sealed class CompareTests : IDisposable
             page.Rows.Select(row => row.Label));
         Assert.Equal(("4 changes and the folders around them, as far as both scans know", "5.0 MB larger than before, counting only what is known"), (page.Summary, page.DifferenceText));
         Assert.Contains("at least ", page.Older);
+        Assert.Equal(@"Sample, s:\", page.Place);
         Assert.StartsWith("2 items couldn't be compared", page.NotComparedText);
         page.ShowNotCompared();
         Assert.Equal([@"s:\Closed", @"s:\new.bin"], Assert.IsType<IssuesPage>(_shell.Page).Rows.Select(row => row.Path));
@@ -60,6 +61,9 @@ public sealed class CompareTests : IDisposable
 
         page = await CompareAsync(older, older);
         Assert.Equal(("Nothing changed", "As large as before", 0), (page.Summary, page.DifferenceText, page.Rows.Count));
+
+        // a place without a name of its own
+        Assert.Equal(@"S:\", (await CompareAsync(new OpenScan(SamplePlatform.Scan(newer).Result, @"S:\"))).Place);
     }
 
     [AvaloniaFact]

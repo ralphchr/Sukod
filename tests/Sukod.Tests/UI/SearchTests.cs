@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
@@ -334,9 +337,105 @@ public sealed class SearchTests : IDisposable
         {
             name = $"search-360-{name}{(dark ? "-dark" : "")}";
             screen.Capture(name);
-            screen.CheckFits("bar", "filters");
+            screen.CheckFits("bar");
             screen.CheckText(name);
             screen.CheckNames(name);
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(360, false)]
+    [InlineData(360, true)]
+    [InlineData(412, false)]
+    public async Task Filters_on_a_phone_are_one_row_that_starts_with_those_in_use(int width, bool dark)
+    {
+        var search = await ScanAsync();
+        using var screen = new Screen(new MainView(_shell), width, 740, dark);
+        screen.Capture();
+        var row = screen.Window.GetVisualDescendants().OfType<FilterPanel>().Single();
+        Assert.Equal(["Type", "Size", "Last change", "Hidden and system files", "Order"], InOrder());
+        // the next one is cut off by the edge of the screen, so that everybody sees that there is more
+        Assert.Contains(Filters(), filter => At(filter).Left < width && At(filter).Right > width);
+
+        search.Mark = SearchPage.Marks.Single(mark => mark.Name == "Hidden only");
+        search.Date = SearchPage.Dates.Single(date => date.Name == "Last 30 days");
+        await search.Loaded;
+        screen.Capture($"search-filters-{width}{(dark ? "-dark" : "")}");
+        string[] expected = ["Last change", "Hidden and system files", "", "Type", "Size", "Order"];
+        Assert.Equal(expected, InOrder());
+        Assert.Single(Filters().Select(filter => At(filter).Top).Distinct());
+        Assert.Equal(16, At(Filters()[0]).Left);
+
+        // the Tab key and a screen reader get to each one, with room for the ring around it
+        screen.Window.GetVisualDescendants().OfType<TextBox>().Single().Focus();
+        foreach (var filter in Filters())
+        {
+            Press(PhysicalKey.Tab);
+            Assert.Same(filter, screen.Window.FocusManager.GetFocusedElement());
+            CheckIsOnScreen(filter);
+        }
+
+        foreach (var filter in Filters())
+        {
+            ControlAutomationPeer.CreatePeerForElement(filter).BringIntoView();
+            screen.Settle();
+            CheckIsOnScreen(filter);
+        }
+
+        // one that is chosen moves to the others in use, and the keyboard stays with it
+        var last = Filters()[^2];
+        Assert.Equal("Size", AutomationProperties.GetName(last));
+        last.Focus(NavigationMethod.Tab);
+        Press(PhysicalKey.ArrowDown);
+        await search.Loaded;
+        screen.Settle();
+        Assert.Equal(["Size", "Last change", "Hidden and system files", "", "Type", "Order"], InOrder());
+        Assert.Same(last, screen.Window.FocusManager.GetFocusedElement());
+        CheckIsOnScreen(last);
+
+        // also when those in use need more room than there is
+        var third = Filters()[2];
+        third.Focus(NavigationMethod.Tab);
+        Press(PhysicalKey.ArrowDown);
+        await search.Loaded;
+        screen.Settle();
+        Assert.Equal("System only", search.Mark.Name);
+        Assert.Same(third, Filters()[2]);
+        CheckIsOnScreen(third);
+
+        // the wheel of a mouse, and nothing in use starts at the beginning again
+        var place = At(third).Center;
+        for (var i = 0; i < 20; i++)
+            screen.Window.MouseWheel(place, new Vector(0, -1));
+        screen.Settle();
+        CheckIsOnScreen(Filters()[^1]);
+        Filters().OfType<Button>().Single().Focus();
+        Press(PhysicalKey.Enter);
+        await search.Loaded;
+        screen.Settle();
+        Assert.Equal(["Type", "Size", "Last change", "Hidden and system files", "Order"], InOrder());
+        CheckIsOnScreen(Filters()[0]);
+
+        // beside the results of a phone held sideways there is room for more rows
+        screen.Window.Width = 740;
+        screen.Window.Height = 360;
+        screen.Capture("search-filters-low");
+        Assert.True(Filters().Select(filter => At(filter).Top).Distinct().Count() > 1);
+        Assert.All(Filters(), filter => Assert.InRange(At(filter).Right, 0, 312 + 24));
+
+        List<Control> Filters() => [.. row.Children.Where(filter => filter.IsVisible).OrderBy(filter => At(filter).Top).ThenBy(filter => At(filter).Left)];
+
+        IEnumerable<string> InOrder() => Filters().Select(filter => AutomationProperties.GetName(filter) ?? "");
+
+        Rect At(Control control) => new Rect(control.Bounds.Size).TransformToAABB(control.TransformToVisual(screen.Window)!.Value);
+
+        void CheckIsOnScreen(Control filter) => Assert.True(new Rect(screen.Window.ClientSize).Contains(At(filter).Inflate(4)), $"{At(filter)} is not on the screen");
+
+        void Press(PhysicalKey key)
+        {
+            screen.Window.KeyPressQwerty(key, RawInputModifiers.None);
+            screen.Window.KeyReleaseQwerty(key, RawInputModifiers.None);
+            screen.Settle();
         }
     }
 
