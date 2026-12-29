@@ -15,9 +15,41 @@
     <Style Selector="Border.segments"><Setter Property="HorizontalAlignment" Value="Right" /></Style>
     <Style Selector=".narrow Border.segments"><Setter Property="HorizontalAlignment" Value="Left" /></Style>
     <Style Selector=".narrow Panel#DeletePlace"><Setter Property="DockPanel.Dock" Value="Right" /></Style>
-    <Style Selector="ListBoxItem" x:DataType="p:TreeRow">
+    <!-- the row itself moves in, so that its colours and its ring start where its content starts -->
+    <Style Selector="ListBox.rows ListBoxItem" x:DataType="p:TreeRow">
       <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
+      <Setter Property="Margin" Value="{Binding Indent}" />
+      <!-- the lines lie before the row -->
+      <Setter Property="ClipToBounds" Value="False" />
     </Style>
+    <Style Selector="ListBox.rows ListBoxItem /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="ClipToBounds" Value="False" /></Style>
+    <Style Selector=".narrow ListBox.rows ListBoxItem" x:DataType="p:TreeRow"><Setter Property="Margin" Value="{Binding SmallIndent}" /></Style>
+    <!-- the arrows need less room before them than the names do after them -->
+    <Style Selector=".narrow ListBox.rows"><Setter Property="Margin" Value="-10,0,0,0" /></Style>
+    <Style Selector="c|TreeLines" x:DataType="p:TreeRow">
+      <Setter Property="Colours" Value="{Binding LineColours}" />
+      <Setter Property="Indent" Value="{Binding Indent}" />
+      <Setter Property="Step" Value="{x:Static p:TreeRow.Step}" />
+      <Setter Property="ArrowMiddle" Value="14" />
+    </Style>
+    <!-- up to the icon, but never into the colour or the ring of the row -->
+    <Style Selector="c|TreeLines.leaf"><Setter Property="Reach" Value="26" /></Style>
+    <Style Selector="ListBoxItem:pointerover c|TreeLines.leaf, ListBoxItem:selected c|TreeLines.leaf, ListBoxItem:focus-visible c|TreeLines.leaf"><Setter Property="Reach" Value="0" /></Style>
+    <Style Selector=".narrow c|TreeLines" x:DataType="p:TreeRow">
+      <Setter Property="Indent" Value="{Binding SmallIndent}" />
+      <Setter Property="Step" Value="{x:Static p:TreeRow.SmallStep}" />
+      <Setter Property="ArrowMiddle" Value="22" />
+      <Setter Property="Reach" Value="15" />
+    </Style>
+    <Style Selector="Panel.arrow"><Setter Property="Width" Value="28" /></Style>
+    <Style Selector=".narrow Panel.arrow"><Setter Property="Width" Value="44" /></Style>
+    <Style Selector="Panel.arrow > Button"><Setter Property="Width" Value="28" /><Setter Property="Height" Value="36" /><Setter Property="CornerRadius" Value="10" /></Style>
+    <Style Selector=".narrow Panel.arrow > Button"><Setter Property="Width" Value="44" /><Setter Property="Height" Value="44" /><Setter Property="CornerRadius" Value="{StaticResource PillRadius}" /></Style>
+    <!-- quiet until the user points at a row or marks it; only the sizes and the open folders always stand out -->
+    <Style Selector="Panel.arrow c|Icon, Panel.pick > c|Icon"><Setter Property="Foreground" Value="{DynamicResource InkSoft}" /></Style>
+    <Style Selector="ListBox.rows TextBlock.name"><Setter Property="Foreground" Value="{DynamicResource InkSoft}" /></Style>
+    <Style Selector="TextBlock.name.open, ListBox.rows TextBlock.strong"><Setter Property="Foreground" Value="{DynamicResource InkCalm}" /></Style>
+    <Style Selector="ListBoxItem:pointerover TextBlock.name, ListBoxItem:selected TextBlock.name"><Setter Property="Foreground" Value="{DynamicResource Ink}" /></Style>
   </UserControl.Styles>
 
   <DockPanel Classes="body">
@@ -66,49 +98,53 @@
       <DockPanel IsVisible="{Binding IsList}">
         <Grid DockPanel.Dock="Top" Classes="big-screen" ColumnDefinitions="*,Auto,Auto,Auto,Auto" Margin="0,4,20,8">
           <!-- above the names, not above their arrows and icons -->
-          <TextBlock Classes="soft small" Text="Name" Margin="76,0,0,0" />
+          <TextBlock Classes="soft small" Text="Name" Margin="60,0,0,0" />
           <StackPanel Grid.Column="1" Classes="share wide-screen"><TextBlock Classes="soft small" Text="Part of its folder" /></StackPanel>
           <TextBlock Grid.Column="2" Classes="soft small cell wide-screen" Text="Files" />
           <TextBlock Grid.Column="3" Classes="soft small cell size" Text="Size" />
           <TextBlock Grid.Column="4" Classes="soft small cell size" Text="On disk" IsVisible="{Binding HasSizeOnDisk}" />
         </Grid>
-        <c:RowList x:Name="List" Classes="rows" ItemsSource="{Binding Rows}" AutomationProperties.Name="Folders and files">
+        <c:RowList x:Name="List" Classes="rows ticks" ItemsSource="{Binding Rows}" AutomationProperties.Name="Folders and files">
           <c:RowList.ItemTemplate>
             <DataTemplate DataType="p:TreeRow">
-              <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
-                <DockPanel>
-                  <Border Classes="big-screen" Width="{Binding Indent}" />
-                  <Border Classes="small-screen" Width="{Binding SmallIndent}" />
-                  <Panel Width="44">
-                    <Button Classes="round plain" Focusable="False" Command="{Binding Toggle}" IsVisible="{Binding CanOpen}"
-                            AutomationProperties.Name="{Binding ArrowLabel}">
-                      <c:Icon Data="{Binding Arrow, Converter={x:Static c:Icon.FromKey}}" />
-                    </Button>
-                    <!-- the arrow alone already says that it is a folder -->
-                    <Panel Classes="small-screen"><c:Icon Data="{Binding Icon, Converter={x:Static c:Icon.FromKey}}" IsVisible="{Binding !CanOpen}" /></Panel>
-                  </Panel>
-                  <c:Icon Classes="big-screen" Margin="0,0,12,0" Data="{Binding Icon, Converter={x:Static c:Icon.FromKey}}" />
-                  <ItemsControl DockPanel.Dock="Right" Classes="big-screen" ItemsSource="{Binding Badges}" Margin="12,0" VerticalAlignment="Center">
-                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                  </ItemsControl>
-                  <StackPanel VerticalAlignment="Center">
-                    <TextBlock Classes="cut name" Text="{Binding Name}" />
-                    <Panel Classes="small-screen"><TextBlock Classes="soft small cut" Text="{Binding Details}" IsVisible="{Binding Details.Length}" /></Panel>
+              <Panel MinHeight="44">
+                <c:TreeLines Classes.leaf="{Binding !CanOpen}" />
+                <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
+                  <DockPanel>
+                    <Panel Classes="arrow">
+                      <Button Classes="round plain" Focusable="False" Command="{Binding Toggle}" IsVisible="{Binding CanOpen}"
+                              AutomationProperties.Name="{Binding ArrowLabel}">
+                        <c:Icon Data="{Binding Arrow, Converter={x:Static c:Icon.FromKey}}" Colour="{Binding Colour}" />
+                      </Button>
+                      <!-- the arrow alone already says that it is a folder -->
+                      <Panel Classes="small-screen"><c:Icon Data="{Binding Icon, Converter={x:Static c:Icon.FromKey}}" IsVisible="{Binding !CanOpen}" /></Panel>
+                    </Panel>
+                    <Panel Classes="pick big-screen" Margin="0,0,12,0">
+                      <c:Icon Data="{Binding Icon, Converter={x:Static c:Icon.FromKey}}" Colour="{Binding Colour}" />
+                      <CheckBox Classes="mark" IsChecked="{Binding $parent[ListBoxItem].IsSelected}" Focusable="False" AutomationProperties.AccessibilityView="Raw" />
+                    </Panel>
+                    <ItemsControl DockPanel.Dock="Right" Classes="big-screen" ItemsSource="{Binding Badges}" Margin="12,0" VerticalAlignment="Center">
+                      <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    </ItemsControl>
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock Classes="cut name" Classes.open="{Binding IsOpen}" Text="{Binding Name}" />
+                      <Panel Classes="small-screen"><TextBlock Classes="soft small cut" Text="{Binding Details}" IsVisible="{Binding Details.Length}" /></Panel>
+                    </StackPanel>
+                  </DockPanel>
+                  <StackPanel Grid.Column="1" Classes="share wide-screen" Spacing="12">
+                    <c:TickMeter Width="118" Height="12" Value="{Binding Share}" VerticalAlignment="Center" Opacity="0.7" />
+                    <TextBlock Classes="soft" Text="{Binding ShareText}" VerticalAlignment="Center" />
                   </StackPanel>
-                </DockPanel>
-                <StackPanel Grid.Column="1" Classes="share wide-screen" Spacing="12">
-                  <c:TickMeter Width="118" Height="12" Value="{Binding Share}" VerticalAlignment="Center" />
-                  <TextBlock Classes="soft" Text="{Binding ShareText}" VerticalAlignment="Center" />
-                </StackPanel>
-                <TextBlock Grid.Column="2" Classes="soft cell wide-screen" Text="{Binding FilesText}" VerticalAlignment="Center" />
-                <StackPanel Grid.Column="3" VerticalAlignment="Center">
-                  <TextBlock Classes="strong cell size" Text="{Binding SizeText}" />
-                  <TextBlock Classes="small-screen soft small cell size" Text="{Binding ShareText}" />
-                </StackPanel>
-                <Panel Grid.Column="4" Classes="big-screen">
-                  <TextBlock Classes="soft cell size" Text="{Binding OnDiskText}" VerticalAlignment="Center" IsVisible="{Binding HasOnDisk}" />
-                </Panel>
-              </Grid>
+                  <TextBlock Grid.Column="2" Classes="soft cell wide-screen" Text="{Binding FilesText}" VerticalAlignment="Center" />
+                  <StackPanel Grid.Column="3" VerticalAlignment="Center">
+                    <TextBlock Classes="strong cell size" Text="{Binding SizeText}" />
+                    <TextBlock Classes="small-screen soft small cell size" Text="{Binding ShareText}" />
+                  </StackPanel>
+                  <Panel Grid.Column="4" Classes="big-screen">
+                    <TextBlock Classes="soft cell size" Text="{Binding OnDiskText}" VerticalAlignment="Center" IsVisible="{Binding HasOnDisk}" />
+                  </Panel>
+                </Grid>
+              </Panel>
             </DataTemplate>
           </c:RowList.ItemTemplate>
         </c:RowList>

@@ -27,11 +27,17 @@
         </Button>
       </Panel>
     </WrapPanel>
-    <c:RowList x:Name="List" Classes="rows" ItemsSource="{Binding Rows}" AutomationProperties.Name="Files">
+    <c:RowList x:Name="List" Classes="rows ticks" ItemsSource="{Binding Rows}" AutomationProperties.Name="Files">
       <c:RowList.ItemTemplate>
         <DataTemplate DataType="p:FileRow">
           <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12">
-            <c:Icon Data="{Binding Icon, Converter={x:Static c:Icon.FromKey}}" />
+            <Panel>
+              <Panel Classes="pick big-screen" Margin="8,0,0,0">
+                <c:Icon Data="{Binding Icon, Converter={x:Static c:Icon.FromKey}}" />
+                <CheckBox Classes="mark" IsChecked="{Binding $parent[ListBoxItem].IsSelected}" Focusable="False" AutomationProperties.AccessibilityView="Raw" />
+              </Panel>
+              <c:Icon Classes="small-screen" Data="{Binding Icon, Converter={x:Static c:Icon.FromKey}}" />
+            </Panel>
             <StackPanel Grid.Column="1" VerticalAlignment="Center">
               <TextBlock Classes="cut name" Text="{Binding Name}" />
               <TextBlock Classes="big-screen soft small" Text="{Binding Folder}" TextTrimming="PathSegmentEllipsis" />

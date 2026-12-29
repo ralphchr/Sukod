@@ -60,8 +60,8 @@ public partial class FoldersView : UserControl
     }
 
     /// <summary>
-    /// Whether the current place is marked, in the list and in the pictures. On a phone only the user marks something, and any
-    /// other way to a place just shows where it is, so that Delete stays off.
+    /// Whether the current place is marked in a picture. On a phone only the user marks something, and any other way to a place
+    /// just shows where it is, so that Delete stays off. The list is always like that, because its ticks add up.
     /// </summary>
     private bool IsPlaceMarked => !IsPhone || _isChosen;
 
@@ -69,19 +69,8 @@ public partial class FoldersView : UserControl
     {
         base.OnPropertyChanged(change);
         // a window that gets larger marks nothing by itself
-        if (change.Property != IsPhoneProperty || _page is not { } page || IsPlaceMarked)
-            return;
-        if (_chart is not null)
-        {
+        if (change.Property == IsPhoneProperty && _chart is not null && !IsPlaceMarked)
             ShowPlace(_chart);
-        }
-        else if (List.SelectedItem is TreeRow row)
-        {
-            var (folder, selected) = (page.Scan.Folder, page.Scan.Selected);
-            List.Selection.Clear();
-            page.LookAt(folder, selected);
-            GoTo(row, List.IsKeyboardFocusWithin, false);
-        }
     }
 
     protected override void OnLoaded(RoutedEventArgs e)
@@ -135,12 +124,10 @@ public partial class FoldersView : UserControl
             // a huge folder takes a moment, and Delete must never get more than the user marked in it
             && List.Selection.Count == 0)
         {
-            var isChosen = _isChosen;
             // the folder around the place stands in for it while its rows are on their way or when it was closed again
-            var isMarked = IsPlaceMarked && row.Index == (Page.Scan.Selected ?? Page.Scan.Folder);
+            var isMarked = _isChosen && row.Index == (Page.Scan.Selected ?? Page.Scan.Folder);
             // the row gets the focus instead of a mark
             GoTo(row, takeFocus || (!isMarked && !IsUsingKeys()), isMarked);
-            _isChosen = isChosen;
         }
 
         bool IsUsingKeys() => TopLevel.GetTopLevel(this)?.FocusManager.GetFocusedElement() is Control focused && focused.Classes.Contains(":focus-visible");
@@ -249,6 +236,9 @@ public partial class FoldersView : UserControl
             return;
         if (mark)
             List.SelectedIndex = index;
+        else
+            // Tab leads there, and Shift marks rows from there on instead of from the first one
+            List.Selection.AnchorIndex = index;
         List.ScrollIntoView(index);
         // rows out of sight exist only after the next layout
         if (takeFocus)

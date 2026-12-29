@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 
 namespace Sukod.UI.Pages;
 
@@ -13,8 +14,8 @@ public partial class FileListView : UserControl
         List.AddHandler(KeyDownEvent, KeyPressed, RoutingStrategies.Tunnel);
         List.DoubleTapped += (_, e) =>
         {
-            // the scroll bar is part of the list too, and two taps can mark and unmark a row
-            if (!List.IsMarking && e.Source is Control { DataContext: FileRow })
+            // the scroll bar is part of the list too, two taps can mark and unmark a row, and two clicks on a box do the same
+            if (!List.IsMarking && e.Source is Control { DataContext: FileRow } source && source.FindAncestorOfType<CheckBox>(true) is null)
                 ShowSelected();
         };
         Show.Click += (_, _) => ShowSelected();

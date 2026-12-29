@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Collections;
 using Sukod.Core;
 
@@ -148,7 +149,7 @@ public sealed class FoldersPage : Page
             return;
         row.IsOpen = true;
         var turn = ++row.Openings;
-        var children = await ChildrenAsync(row.Index, row.Depth + 1);
+        var children = await ChildrenAsync(row.Index, row);
         // it can be closed, opened once more or gone by now
         if (row.IsOpen && turn == row.Openings && Rows.IndexOf(row) is >= 0 and var at)
             Rows.InsertRange(at + 1, children);
@@ -238,14 +239,14 @@ public sealed class FoldersPage : Page
         Changed(nameof(ShortDeleteText));
     }
 
-    private async Task LoadAsync() => Rows.AddRange(await ChildrenAsync(FileTree.Root, 0));
+    private async Task LoadAsync() => Rows.AddRange(await ChildrenAsync(FileTree.Root, null));
 
-    private Task<TreeRow[]> ChildrenAsync(int folder, int depth)
+    private Task<TreeRow[]> ChildrenAsync(int folder, TreeRow? parent)
     {
         // sorting a few thousand rows takes less than a frame, and the next key press can already use them
         return Tree.Children(folder).Count < 5000 ? Task.FromResult(Children()) : Task.Run(Children);
 
-        TreeRow[] Children() => Array.ConvertAll(TreeQueries.ChildrenBySize(Tree, folder), index => new TreeRow(this, index, depth));
+        TreeRow[] Children() => [.. TreeQueries.ChildrenBySize(Tree, folder).Select((index, position) => new TreeRow(this, index, parent, position))];
     }
 
     /// <summary>Keeps the order, so rows don't jump away under the pointer.</summary>
@@ -269,18 +270,25 @@ public sealed class FoldersPage : Page
 }
 
 /// <summary>One visible file or folder. Texts are made when a row is drawn, so a million rows stay small.</summary>
-public sealed class TreeRow(FoldersPage page, int index, int depth) : Observable
+public sealed class TreeRow(FoldersPage page, int index, TreeRow? parent, int position) : Observable
 {
-    private const double Step = 20;
+    public const double Step = 24;
+    public const double SmallStep = 12;
+
     private const int DeepestStep = 12;
-    private const double SmallStep = 10;
     private const int DeepestSmallStep = 6;
 
+    private static readonly string[] _colours = ["Branch0", "Branch1", "Branch2", "Branch3"];
+
+    private readonly TreeRow? _parent = parent;
+    // never the one of the folder around it, or of the folder right before or after it
+    private readonly byte _colour = (byte)(parent is null ? position % _colours.Length
+        : (parent._colour + 1 + position % (_colours.Length - 1)) % _colours.Length);
     private bool _isOpen;
 
     public int Index { get; } = index;
 
-    public int Depth { get; } = depth;
+    public int Depth { get; } = parent is null ? 0 : parent.Depth + 1;
 
     /// <summary>How often it was opened, so that only the last time adds rows.</summary>
     public int Openings { get; set; }
@@ -294,14 +302,16 @@ public sealed class TreeRow(FoldersPage page, int index, int depth) : Observable
                 return;
             Changed(nameof(Arrow));
             Changed(nameof(ArrowLabel));
+            Changed(nameof(Icon));
+            Changed(nameof(Colour));
             Changed(nameof(Label));
         }
     }
 
     /// <summary>Very deep folders stop moving to the right, so their names keep some room.</summary>
-    public double Indent => Math.Min(Depth, DeepestStep) * Step;
+    public Thickness Indent => new(Math.Min(Depth, DeepestStep) * Step, 0, 0, 0);
 
-    public double SmallIndent => Math.Min(Depth, DeepestSmallStep) * SmallStep;
+    public Thickness SmallIndent => new(Math.Min(Depth, DeepestSmallStep) * SmallStep, 0, 0, 0);
 
     public bool CanOpen => page.Tree.Children(Index).Count > 0;
 
@@ -309,7 +319,22 @@ public sealed class TreeRow(FoldersPage page, int index, int depth) : Observable
 
     public string ArrowLabel => $"{(IsOpen ? "Close" : "Open")} {Name}";
 
-    public string Icon => Badge.IconOf(page.Tree, Index);
+    /// <summary>Only an open folder has one, and the lines to its content have the same.</summary>
+    public string? Colour => IsOpen ? _colours[_colour] : null;
+
+    /// <summary>Colours of the folders around it, the nearest one first.</summary>
+    public IReadOnlyList<string> LineColours
+    {
+        get
+        {
+            var colours = new List<string>(Depth);
+            for (var folder = _parent; folder is not null; folder = folder._parent)
+                colours.Add(_colours[folder._colour]);
+            return colours;
+        }
+    }
+
+    public string Icon => IsOpen ? "IconFolderOpen" : Badge.IconOf(page.Tree, Index);
 
     public string Name => page.Tree.Name(Index);
 

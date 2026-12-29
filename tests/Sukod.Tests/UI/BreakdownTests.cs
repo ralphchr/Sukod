@@ -449,8 +449,19 @@ public sealed class BreakdownTests : IDisposable
         Assert.Same(page, _shell.Page);
         Assert.Equal(1, page.Files.SelectedCount);
 
-        DoubleClick(list.ContainerFromIndex(list.GetVisualDescendants().OfType<ListBoxItem>().Select(list.IndexFromContainer).Order().ElementAt(3))!
-            .TranslatePoint(new Point(200, 10), screen.Window)!.Value);
+        // two clicks on the edge of a box mark and unmark that row, and never open the other one that is marked
+        var other = list.ContainerFromIndex(list.GetVisualDescendants().OfType<ListBoxItem>().Select(list.IndexFromContainer).Order().ElementAt(3))!;
+        screen.Window.MouseMove(screen.PointIn(other));
+        screen.Settle();
+        var box = other.GetVisualDescendants().OfType<CheckBox>().Single();
+        foreach (var y in new[] { box.Bounds.Height / 2, box.Bounds.Height - 4 })
+        {
+            DoubleClick(box.TranslatePoint(new Point(box.Bounds.Width / 2, y), screen.Window)!.Value);
+            Assert.Same(page, _shell.Page);
+            Assert.Equal([2], list.Selection.SelectedIndexes);
+        }
+
+        DoubleClick(other.TranslatePoint(new Point(200, 10), screen.Window)!.Value);
         Assert.IsType<FoldersPage>(_shell.Page);
 
         void DoubleClick(Point at)

@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Data.Converters;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 
 namespace Sukod.UI.Controls;
@@ -13,12 +14,16 @@ public class Icon : Control
 
     public static readonly StyledProperty<IBrush?> ForegroundProperty = TextElement.ForegroundProperty.AddOwner<Icon>();
 
+    public static readonly StyledProperty<string?> ColourProperty = AvaloniaProperty.Register<Icon, string?>(nameof(Colour));
+
     /// <summary>Finds an icon by its resource name.</summary>
     public static readonly IValueConverter FromKey = new FuncValueConverter<string?, Geometry?>(key =>
         key is not null && Application.Current!.TryGetResource(key, null, out var icon) ? icon as Geometry : null);
 
     private const double Grid = 24;
     private const double Line = 1.6;
+
+    private IDisposable? _colour;
 
     static Icon()
     {
@@ -37,6 +42,22 @@ public class Icon : Control
     {
         get => GetValue(ForegroundProperty);
         set => SetValue(ForegroundProperty, value);
+    }
+
+    /// <summary>Name of a theme colour, for an icon that stands for something with a colour of its own.</summary>
+    public string? Colour
+    {
+        get => GetValue(ColourProperty);
+        set => SetValue(ColourProperty, value);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property != ColourProperty)
+            return;
+        _colour?.Dispose();
+        _colour = Colour is { } key ? Bind(ForegroundProperty, new DynamicResourceExtension(key)) : null;
     }
 
     public override void Render(DrawingContext context)
