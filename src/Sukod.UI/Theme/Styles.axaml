@@ -61,7 +61,7 @@
         <!-- on colour fields -->
         <Style Selector="^.light">
           <Setter Property="Background" Value="{StaticResource OnField}" />
-          <Setter Property="Foreground" Value="{StaticResource OnLime}" />
+          <Setter Property="Foreground" Value="{StaticResource OnPale}" />
           <Setter Property="BorderThickness" Value="0" />
         </Style>
         <Style Selector="^.round">
@@ -311,11 +311,11 @@
 
   <Style Selector="c|TickMeter">
     <Setter Property="Height" Value="36" />
-    <Setter Property="Filled" Value="{DynamicResource LimeTick}" />
+    <Setter Property="Filled" Value="{DynamicResource AccentTick}" />
     <Setter Property="Empty" Value="{DynamicResource Track}" />
   </Style>
   <Style Selector="c|ColourField c|TickMeter">
-    <Setter Property="Filled" Value="{StaticResource Lime}" />
+    <Setter Property="Filled" Value="{StaticResource OnField}" />
     <Setter Property="Empty" Value="{StaticResource FieldTrack}" />
   </Style>
 
@@ -445,15 +445,15 @@
       <ControlTemplate>
         <Panel Background="Transparent">
           <Border Name="Box" Width="20" Height="20" CornerRadius="6" BorderThickness="1.6" BorderBrush="{DynamicResource InkSoft}" />
-          <c:Icon Name="Check" Width="16" Height="16" Data="{StaticResource IconCheck}" Foreground="{StaticResource OnLime}" IsVisible="False" />
+          <c:Icon Name="Check" Width="16" Height="16" Data="{StaticResource IconCheck}" Foreground="{StaticResource OnField}" IsVisible="False" />
         </Panel>
       </ControlTemplate>
     </Setter>
   </Style>
   <Style Selector="CheckBox.mark:pointerover /template/ Border#Box"><Setter Property="BorderBrush" Value="{DynamicResource Ink}" /></Style>
   <Style Selector="CheckBox.mark:checked /template/ Border#Box">
-    <Setter Property="Background" Value="{StaticResource Lime}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource LimeTick}" />
+    <Setter Property="Background" Value="{StaticResource Accent}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentTick}" />
   </Style>
   <Style Selector="CheckBox.mark:checked /template/ c|Icon#Check"><Setter Property="IsVisible" Value="True" /></Style>
   <Style Selector="CheckBox.mark:disabled"><Setter Property="Opacity" Value="0.35" /></Style>

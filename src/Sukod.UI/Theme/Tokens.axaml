@@ -6,7 +6,7 @@
       <Color x:Key="Card">#FCFCFC</Color>
       <Color x:Key="CardRaised">#FFFFFF</Color>
       <Color x:Key="Track">#E2E3E3</Color>
-      <Color x:Key="Marked">#F6F7E1</Color>
+      <Color x:Key="Marked">#F1EFFB</Color>
       <!-- open folders and the lines to what is in them; next to each other in this order, so they are easy to tell apart -->
       <Color x:Key="Branch0">#4A78B8</Color>
       <Color x:Key="Branch1">#AD6A50</Color>
@@ -22,7 +22,7 @@
       <Color x:Key="Danger">#B3261E</Color>
       <Color x:Key="DangerFill">#B3261E</Color>
       <Color x:Key="WarningFill">#FBEBCF</Color>
-      <Color x:Key="LimeTick">#A3AB0A</Color>
+      <Color x:Key="AccentTick">#7767D3</Color>
       <Color x:Key="Scrim">#59111414</Color>
       <Color x:Key="Warning">#8A5200</Color>
       <Color x:Key="Good">#1B6E43</Color>
@@ -49,7 +49,7 @@
       <Color x:Key="Card">#1B1F1F</Color>
       <Color x:Key="CardRaised">#242929</Color>
       <Color x:Key="Track">#343A3A</Color>
-      <Color x:Key="Marked">#2B2F21</Color>
+      <Color x:Key="Marked">#29283C</Color>
       <Color x:Key="Branch0">#7FA6D1</Color>
       <Color x:Key="Branch1">#C99780</Color>
       <Color x:Key="Branch2">#7FB0A5</Color>
@@ -63,7 +63,7 @@
       <Color x:Key="Danger">#FF9C93</Color>
       <Color x:Key="DangerFill">#B3261E</Color>
       <Color x:Key="WarningFill">#3D3115</Color>
-      <Color x:Key="LimeTick">#E7E943</Color>
+      <Color x:Key="AccentTick">#978BDD</Color>
       <Color x:Key="Scrim">#99000000</Color>
       <Color x:Key="Warning">#F2BC6B</Color>
       <Color x:Key="Good">#7FD6A4</Color>
@@ -85,9 +85,12 @@
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 
-  <!-- used sparingly, always with OnLime text -->
-  <Color x:Key="Lime">#E7E943</Color>
-  <Color x:Key="OnLime">#14171A</Color>
+  <!-- used sparingly, always with OnField text -->
+  <Color x:Key="Accent">#6B57D9</Color>
+  <!-- the full bars of the mark, as in sukod.svg -->
+  <Color x:Key="MarkBars">#9D8DF2</Color>
+  <!-- text on anything pale, and the tile of the mark -->
+  <Color x:Key="OnPale">#14171A</Color>
 
   <!-- text on colour fields -->
   <Color x:Key="OnField">#FFFFFF</Color>

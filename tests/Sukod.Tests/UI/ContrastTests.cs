@@ -22,7 +22,7 @@ public class ContrastTests
     [InlineData("InkCalm", "Card", "Marked")]
     [InlineData("InkSoft", "Canvas", "Card", "CardRaised", "GlassSolid", "Marked")]
     [InlineData("OnActive", "Active")]
-    [InlineData("OnLime", "Lime")]
+    [InlineData("OnField", "Accent")]
     [InlineData("Danger", "Canvas", "Card", "CardRaised", "GlassSolid")]
     [InlineData("Warning", "Canvas", "Card", "CardRaised", "GlassSolid")]
     [InlineData("Good", "Canvas", "Card", "CardRaised", "GlassSolid")]

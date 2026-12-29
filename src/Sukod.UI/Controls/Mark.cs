@@ -18,7 +18,7 @@ public class Mark : Control
     public override void Render(DrawingContext context)
     {
         var size = Bounds.Width;
-        var (lime, dark) = (new SolidColorBrush((Color)this.FindResource("Lime")!), new SolidColorBrush((Color)this.FindResource("OnLime")!));
+        var (bars, dark) = (new SolidColorBrush((Color)this.FindResource("MarkBars")!), new SolidColorBrush((Color)this.FindResource("OnPale")!));
         context.DrawRectangle(dark, null, new Rect(0, 0, size, size), size * 0.28, size * 0.28);
         var (tick, step, bottom) = (size * 0.075, size * 0.13, size * 0.79);
         for (var i = 0; i < Heights.Length; i++)
@@ -26,7 +26,7 @@ public class Mark : Control
             var height = size * Heights[i];
             var left = size / 2 + (i - Heights.Length / 2) * step - tick / 2;
             var full = i < 3;
-            context.DrawRectangle(full ? lime : Brushes.Gray, null, new Rect(left, bottom - height, tick, height), tick / 2, tick / 2);
+            context.DrawRectangle(full ? bars : Brushes.Gray, null, new Rect(left, bottom - height, tick, height), tick / 2, tick / 2);
         }
     }
 }

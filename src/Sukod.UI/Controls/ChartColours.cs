@@ -34,7 +34,7 @@ public static class ChartColours
         FileCategory.Pictures or FileCategory.Videos or FileCategory.Archives => "OnField",
         FileCategory.System => "Canvas",
         null or FileCategory.Other => "Ink",
-        _ => "OnLime",
+        _ => "OnPale",
     };
 
     internal static IBrush Brush(Control control, string key) => new ImmutableSolidColorBrush(Of(control, key));
