@@ -100,12 +100,24 @@ public sealed class Shell : Observable
         {
             if (ShownScan is null && _scanning is null && !Start.CanScan)
                 return "No file access";
-            var name = ModeName(ShownScan?.Result.Mode ?? _scanning?.Mode ?? Start.Mode);
+            var name = HasShortAccess ? ShownMode.ToString() : ModeName(ShownMode);
             return IsCancelled ? $"{name}, cancelled"
-                : IsLimited && !name.Equals("Limited", StringComparison.OrdinalIgnoreCase) ? $"{name}, limited"
+                : IsLimited && !HasShortAccess && !name.Equals("Limited", StringComparison.OrdinalIgnoreCase) ? $"{name}, limited"
                 : name;
         }
     }
+
+    /// <summary>What a screen reader says, where the colour doesn't tell that something is missing.</summary>
+    public string AccessLabel => !HasShortAccess || (ShownScan is null && _scanning is null && !Start.CanScan) ? AccessText
+        : Texts.Mode(ShownMode) + (IsCancelled ? ", cancelled" : IsLimited ? ", limited" : "");
+
+    /// <summary>
+    /// Android has three modes, and their full names would take half the header of a phone. There the short name opens the
+    /// explanation, because a finger can't point at something to read more.
+    /// </summary>
+    public bool HasShortAccess => Start.Modes.Any(item => item.Info.Mode == AccessMode.Shizuku);
+
+    public string AccessExplanation => AccessHint ?? Start.Modes.FirstOrDefault(item => item.Info.Mode == ShownMode)?.Info.Explanation ?? AccessLabel;
 
     public string? AccessHint => IsCancelled ? "This scan was cancelled before it reached everything."
         : IsLimited ? "Some folders are always out of reach without more access."
@@ -122,6 +134,8 @@ public sealed class Shell : Observable
 
     /// <summary>The scan the current page is about.</summary>
     private OpenScan? ShownScan => CurrentTab == Tabs[0] && _page is not SearchPage ? null : _scan;
+
+    private AccessMode ShownMode => ShownScan?.Result.Mode ?? _scanning?.Mode ?? Start.Mode;
 
     /// <summary>The first tab shows the running scan while there is one.</summary>
     private Page Home => _scanning ?? (Page)Start;
@@ -317,6 +331,9 @@ public sealed class Shell : Observable
     {
         Changed(nameof(AccessText));
         Changed(nameof(AccessHint));
+        Changed(nameof(AccessLabel));
+        Changed(nameof(HasShortAccess));
+        Changed(nameof(AccessExplanation));
         Changed(nameof(IsIncomplete));
     }
 

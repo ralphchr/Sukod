@@ -1,4 +1,9 @@
+using Avalonia.Automation.Peers;
+using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.VisualTree;
 using Sukod.Core;
 using Sukod.UI;
 using Sukod.UI.Pages;
@@ -69,6 +74,32 @@ public sealed class ShellTests : IDisposable
         Assert.Null(Start.Missing);
         await Start.Locations[0].Scan();
         Assert.NotNull(_shell.Scan);
+    }
+
+    [AvaloniaFact]
+    public async Task Header_of_a_phone_has_a_short_name_that_opens_its_explanation()
+    {
+        _platform.Modes =
+        [
+            new(AccessMode.Standard, "All files access", AccessState.Granted, "Finds everything in shared storage."),
+            new(AccessMode.Shizuku, "Shizuku", AccessState.Granted, "Also lists the files of other apps.", Experimental: true),
+        ];
+        using var screen = new Screen(new MainView(_shell), 360, 740);
+        await Start.RefreshAsync();
+        Start.Choose(Start.Modes[1]);
+        Assert.Equal(("Shizuku", "Shizuku access", "Also lists the files of other apps."), (_shell.AccessText, _shell.AccessLabel, _shell.AccessExplanation));
+
+        await _shell.ScanAsync(SamplePlatform.Drive, "Internal storage", AccessMode.Standard);
+        Assert.Equal(("Standard", "Standard access, limited", true), (_shell.AccessText, _shell.AccessLabel, _shell.IsIncomplete));
+        screen.Capture();
+        var chip = screen.Window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "Explain");
+        Assert.True(chip.Bounds is { Width: >= 44, Height: >= 44 });
+        Assert.Equal("Standard access, limited", ControlAutomationPeer.CreatePeerForElement(chip).GetName());
+        var place = screen.PointIn(chip);
+        screen.Window.TouchEnd(screen.Window.TouchBegin(place), place);
+        screen.Capture("header-explained-360");
+        Assert.Equal(_shell.AccessHint, Assert.IsType<TextBlock>(Assert.IsType<Flyout>(chip.Flyout).Content).Text);
+        Assert.True(chip.Flyout!.IsOpen);
     }
 
     [AvaloniaFact]

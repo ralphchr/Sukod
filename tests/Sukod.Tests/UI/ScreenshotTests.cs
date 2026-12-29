@@ -219,8 +219,12 @@ public class ScreenshotTests
         using var platform = new SamplePlatform
         {
             Files = new SampleDrive { Gate = gate },
-            // the longest name there is, on Android
-            Modes = [new(AccessMode.Standard, "All files access", AccessState.Granted, "Everything except the private folders of other apps.")],
+            // as on Android
+            Modes =
+            [
+                new(AccessMode.Standard, "All files access", AccessState.Granted, "Everything except the private folders of other apps."),
+                new(AccessMode.Shizuku, "Shizuku", AccessState.Unavailable, ""),
+            ],
         };
         var shell = new Shell(platform);
         using var screen = new Screen(new MainView(shell), width, height);
