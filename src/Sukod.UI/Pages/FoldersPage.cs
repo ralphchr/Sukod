@@ -84,7 +84,7 @@ public sealed class FoldersPage : Page
     /// Always says what the button would delete, because the picture's own line can be about the entry under the pointer
     /// or scrolled away.
     /// </summary>
-    public string MarkedText => _marked is { } index ? $"Marked: {Tree.Name(index)}" : "";
+    public string MarkedText => _marked is { } index ? $"Marked: {Texts.Name(Tree.Name(index))}" : "";
 
     /// <summary>On its own, so that no long name can push it off the screen.</summary>
     public string MarkedSize => _marked is { } index ? _scan.SizeText(index) : "";
@@ -128,7 +128,7 @@ public sealed class FoldersPage : Page
 
     /// <summary>Names a single entry, so that nobody deletes the wrong one.</summary>
     public string DeleteText => !HasSelection ? "Delete"
-        : SelectedCount == 1 && (IsList ? _onlyRow : _marked) is { } index ? $"Delete {Tree.Name(index)}"
+        : SelectedCount == 1 && (IsList ? _onlyRow : _marked) is { } index ? $"Delete {Texts.Name(Tree.Name(index))}"
         : $"Delete {Texts.Marked(SelectedCount, _areFiles)}";
 
     /// <summary>For a phone, where the button shares its line with the switch.</summary>

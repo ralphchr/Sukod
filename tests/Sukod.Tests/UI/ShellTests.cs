@@ -134,11 +134,21 @@ public sealed class ShellTests : IDisposable
         await Start.RefreshAsync();
         await Start.Locations[0].Scan();
         Assert.Null(_shell.Scan);
+        Assert.StartsWith("Turn on access", _shell.Notice!.Text);
+        var during = new List<Notice?>();
+        _shell.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(Shell.Page) && _shell.Page is ScanningPage)
+                during.Add(_shell.Notice);
+        };
 
         _platform.Modes = [_platform.Modes[0], _platform.Modes[1] with { State = AccessState.Granted }];
         await Start.ResumedAsync();
 
         Assert.Equal(AccessMode.Full, _shell.Scan!.Result.Mode);
+        // it was about the scan that has started
+        Assert.Null(Assert.Single(during));
+        Assert.Null(_shell.Notice);
     }
 
     [AvaloniaFact]

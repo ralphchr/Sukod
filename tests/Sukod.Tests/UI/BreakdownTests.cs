@@ -64,6 +64,12 @@ public sealed class BreakdownTests : IDisposable
                     row => Assert.Contains(", at least ", ControlAutomationPeer.CreatePeerForElement(row).GetName()));
             }
 
+            // the two lines below the total are read out as one, and not a second time without it
+            var spoken = screen.Window.GetVisualDescendants().OfType<Control>().Where(control => control.IsEffectivelyVisible)
+                .Select(ControlAutomationPeer.CreatePeerForElement).Where(peer => peer.IsContentElement()).Select(peer => peer.GetName()).ToList();
+            Assert.Contains($"at least {overview.CountText}, at least {overview.OnDiskText}", spoken);
+            Assert.DoesNotContain(overview.CountText, spoken);
+
             // these six were read to the end
             Assert.False(overview.HasPartialFolders);
 
@@ -84,6 +90,12 @@ public sealed class BreakdownTests : IDisposable
         }
 
         Assert.Equal(ByteSize.Format(Tree.Size(IndexOf("Videos"))), Assert.Single(page.Rows).SizeText);
+
+        var whole = new FileTree(@"S:\");
+        whole.AddChildren(FileTree.Root, [new("a.bin", 1000, 1000, 1, 0)]);
+        whole.Complete();
+        _shell.Use(SamplePlatform.Scan(whole));
+        Assert.Equal("1 file in 0 folders, 1000 B on disk", ((OverviewPage)_shell.Tabs[1].Page).FoundLabel);
 
         static string[] AtLeast(Screen screen) => screen.Window.GetVisualDescendants().OfType<TextBlock>()
             .Where(text => text.IsEffectivelyVisible && text.Text?.StartsWith("At least", StringComparison.Ordinal) == true

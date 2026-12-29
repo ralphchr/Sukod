@@ -239,11 +239,14 @@ public sealed class Shell : Observable
             return;
         if (Start.IsAsking || (_scanning is not null && !work.FitsWithScan))
         {
-            Notice = new Notice("This has to wait until the scan has ended.");
+            Notice = new Notice("This has to wait until the scan has ended.") { IsDone = true };
             return;
         }
 
-        Notice = null;
+        // what failed before stays until it is closed or something newer has a result
+        if (Notice is { IsDone: true })
+            Notice = null;
+        var before = Notice;
         Work = work;
         try
         {
@@ -259,8 +262,8 @@ public sealed class Shell : Observable
         finally
         {
             Work = null;
-            if (Notice == _waitNotice)
-                Notice = null;
+            if (Notice is not null && Notice == _waitNotice)
+                Notice = before;
             work.End();
         }
     }
@@ -290,7 +293,6 @@ public sealed class Shell : Observable
     {
         if (ShowRunning())
             return;
-        Notice = null;
         var page = _scanning = new ScanningPage(this, path, name, mode);
         Show(page);
         ScanResult result;

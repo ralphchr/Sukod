@@ -95,7 +95,7 @@ public sealed class StartPage(Shell shell) : Page(shell)
         if (answer == AccessRequestResult.Restarting)
             Shell.Close();
         else if (answer == AccessRequestResult.Declined)
-            Shell.Notice = new Notice("Access is still off. Sukod can't scan without it.");
+            Shell.Notice = new Notice("Access is still off. Sukod can't scan without it.") { IsDone = true };
     }
 
     /// <summary>Asks for the chosen access if needed. When it is declined, the scan still runs with what is allowed.</summary>
@@ -114,7 +114,7 @@ public sealed class StartPage(Shell shell) : Page(shell)
                     return;
                 case AccessRequestResult.SettingsOpened:
                     _waiting = (path, name);
-                    Shell.Notice = new Notice("Turn on access for Sukod, then come back. The scan starts by itself.");
+                    Shell.Notice = new Notice("Turn on access for Sukod, then come back. The scan starts by itself.") { IsDone = true };
                     return;
                 case AccessRequestResult.Declined:
                     chosen = BestGranted()!;
