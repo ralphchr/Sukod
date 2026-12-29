@@ -210,7 +210,8 @@ public abstract class EntryChart : Panel
         {
             item.Focus();
             // it may have had the focus already, as the place
-            Mark(item);
+            if (item.IsFocused)
+                Mark(item);
         }
     }
 

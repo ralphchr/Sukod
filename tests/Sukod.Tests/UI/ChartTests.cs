@@ -228,6 +228,12 @@ public class ChartTests
         (chart.Selected, chart.Place) = (null, films);
         chart.Folder = films;
         Assert.Null(chart.Place);
+
+        // a screen reader can still reach what is behind an open question
+        await Show(screen, chart);
+        chart.IsEnabled = false;
+        Assert.IsAssignableFrom<IInvokeProvider>(ControlAutomationPeer.CreatePeerForElement(Item(chart, "a.mp4"))).Invoke();
+        Assert.Null(chart.Selected);
     }
 
     [AvaloniaTheory]

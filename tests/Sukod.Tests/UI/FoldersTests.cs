@@ -814,6 +814,22 @@ public sealed class FoldersTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Thumb_at_the_edge_leaves_the_rows_to_the_other_fingers()
+    {
+        var page = await ScanAsync();
+        using var screen = new Screen(new MainView(_shell), 412, 915);
+        screen.Capture();
+        var list = screen.Window.GetVisualDescendants().OfType<RowList>().Single();
+        var thumb = screen.Window.TouchBegin(new Point(2, 2));
+        await HoldAsync(screen, list, 1);
+        Tap(screen, list, 3);
+        Assert.Equal([1, 3], list.Selection.SelectedIndexes);
+        screen.Window.TouchEnd(thumb, new Point(2, 2));
+        Tap(screen, list, 1);
+        Assert.Equal([3], list.Selection.SelectedIndexes);
+    }
+
+    [AvaloniaFact]
     public async Task Row_that_shows_another_entry_since_the_press_is_not_marked()
     {
         var page = await ScanAsync();
