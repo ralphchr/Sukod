@@ -84,7 +84,7 @@ public class ChartTests
 
     private static void Click(Screen screen, Visual target, MouseButton button = MouseButton.Left)
     {
-        var place = Middle(screen, target);
+        var place = screen.PointIn(target);
         screen.Window.MouseMove(place);
         screen.Window.MouseDown(place, button);
         screen.Window.MouseUp(place, button);

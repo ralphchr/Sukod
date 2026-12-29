@@ -102,7 +102,7 @@ public sealed class DeleteFlowTests : IDisposable
         Assert.False(danger.IsVisible);
         var firstArea = AreaOf(first);
 
-        Click(firstArea.Center);
+        Click(screen.PointIn(first));
         var second = await QuestionAsync();
         var shown = Stopwatch.StartNew();
         screen.Settle();
@@ -130,7 +130,7 @@ public sealed class DeleteFlowTests : IDisposable
         second = await QuestionAsync();
         await Wait.UntilAsync(() => second.IsUnlocked);
         screen.Settle();
-        Click(AreaOf(danger).Center);
+        Click(screen.PointIn(danger));
         await deleting;
         Assert.DoesNotContain(music, page.Rows);
 

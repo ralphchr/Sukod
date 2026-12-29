@@ -590,7 +590,7 @@ public sealed class DuplicatesTests : IDisposable
 
         void Click(Visual target)
         {
-            var place = target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), screen.Window)!.Value;
+            var place = screen.PointIn(target);
             screen.Window.MouseDown(place, MouseButton.Left);
             screen.Window.MouseUp(place, MouseButton.Left);
             screen.Settle();

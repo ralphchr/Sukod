@@ -132,7 +132,7 @@ public sealed class FoldersTests : IDisposable
 
         void DoubleClick(Control control, double across)
         {
-            var at = control.TranslatePoint(new Point(control.Bounds.Width * across, control.Bounds.Height / 2), screen.Window)!.Value;
+            var at = screen.PointIn(control, across);
             for (var i = 0; i < 2; i++)
             {
                 screen.Window.MouseDown(at, MouseButton.Left);
@@ -1071,11 +1071,7 @@ public sealed class FoldersTests : IDisposable
         screen.Settle();
     }
 
-    private static Point Place(Screen screen, RowList list, int row)
-    {
-        var item = list.ContainerFromIndex(row)!;
-        return item.TranslatePoint(new Point(item.Bounds.Width / 2, item.Bounds.Height / 2), screen.Window)!.Value;
-    }
+    private static Point Place(Screen screen, RowList list, int row) => screen.PointIn(list.ContainerFromIndex(row)!);
 
     private static void Tap(Screen screen, RowList list, int row)
     {

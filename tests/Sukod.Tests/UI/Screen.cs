@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Automation.Peers;
@@ -5,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -39,6 +41,23 @@ internal sealed class Screen : IDisposable
         Dispatcher.UIThread.RunJobs();
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         Dispatcher.UIThread.RunJobs();
+    }
+
+    /// <summary>
+    /// A place in a control where a click hits it. That is only known once the new picture is drawn, which can take more than
+    /// one round.
+    /// </summary>
+    public Point PointIn(Visual target, double across = 0.5)
+    {
+        var clock = Stopwatch.StartNew();
+        while (true)
+        {
+            var place = target.TranslatePoint(new Point(target.Bounds.Width * across, target.Bounds.Height / 2), _window)!.Value;
+            if (_window.InputHitTest(place) is Visual hit && (hit == target || target.IsVisualAncestorOf(hit)))
+                return place;
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), $"A click at {place} never hits {target}");
+            Settle();
+        }
     }
 
     /// <summary>Nothing of the control may lie behind the floating bar.</summary>
