@@ -6,7 +6,6 @@
   <UserControl.Styles>
     <Style Selector="ListBoxItem" x:DataType="p:ChangeRow">
       <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
-      <Setter Property="Padding" Value="12,8" />
     </Style>
     <Style Selector="Button#NotCompared"><Setter Property="DockPanel.Dock" Value="Right" /><Setter Property="Margin" Value="12,0,0,0" /></Style>
     <Style Selector=".narrow Button#NotCompared"><Setter Property="DockPanel.Dock" Value="Bottom" /><Setter Property="Margin" Value="0,12,0,0" /></Style>
@@ -51,7 +50,7 @@
         <ListBox Classes="rows" ItemsSource="{Binding Rows}" ScrollViewer.VerticalScrollBarVisibility="Disabled" AutomationProperties.Name="Changes">
           <ListBox.ItemTemplate>
             <DataTemplate DataType="p:ChangeRow">
-              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Margin="0,4">
                 <c:Icon Data="{Binding Icon, Converter={x:Static c:Icon.FromKey}}" />
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                   <TextBlock Classes="cut name" Text="{Binding Name}" />
