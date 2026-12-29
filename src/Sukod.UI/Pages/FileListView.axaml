@@ -23,7 +23,7 @@
           <StackPanel Orientation="Horizontal" Spacing="8">
             <c:Icon Data="{StaticResource IconDelete}" />
             <TextBlock Classes="big-screen entry" Text="{Binding DeleteText}" VerticalAlignment="Center" />
-            <TextBlock Classes="small-screen" Text="{Binding CountText}" VerticalAlignment="Center" />
+            <TextBlock Classes="small-screen" Text="{Binding ShortDeleteText}" VerticalAlignment="Center" />
           </StackPanel>
         </Button>
       </Panel>

@@ -330,8 +330,30 @@
   <Style Selector=".medium :is(Control).wide-screen"><Setter Property="IsVisible" Value="False" /></Style>
 
   <!-- lists with selectable rows -->
-  <Style Selector="ListBox.rows"><Setter Property="Background" Value="Transparent" /><Setter Property="Padding" Value="0" /></Style>
+  <Style Selector="c|MoreBelow"><Setter Property="Background" Value="{DynamicResource Card}" /></Style>
+  <Style Selector="ListBox.rows">
+    <Setter Property="Background" Value="Transparent" />
+    <!-- the scroll bar gets its own room -->
+    <Setter Property="Padding" Value="0,0,8,0" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel Background="{TemplateBinding Background}">
+          <ScrollViewer Name="PART_ScrollViewer"
+                        HorizontalScrollBarVisibility="{TemplateBinding (ScrollViewer.HorizontalScrollBarVisibility)}"
+                        VerticalScrollBarVisibility="{TemplateBinding (ScrollViewer.VerticalScrollBarVisibility)}"
+                        IsScrollChainingEnabled="{TemplateBinding (ScrollViewer.IsScrollChainingEnabled)}"
+                        IsScrollInertiaEnabled="{TemplateBinding (ScrollViewer.IsScrollInertiaEnabled)}">
+            <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" Margin="{TemplateBinding Padding}" />
+          </ScrollViewer>
+          <c:MoreBelow Of="{Binding #PART_ScrollViewer}" Margin="{TemplateBinding Padding}" />
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <!-- names need every pixel there, and a finger doesn't use the scroll bar -->
+  <Style Selector=".narrow ListBox.rows"><Setter Property="Padding" Value="0" /></Style>
   <Style Selector="ListBox.rows ListBoxItem">
+    <Setter Property="MinHeight" Value="44" />
     <Setter Property="Padding" Value="0,0,12,0" />
     <Setter Property="Margin" Value="0" />
     <Setter Property="CornerRadius" Value="14" />
@@ -351,7 +373,6 @@
     </Setter>
     <Setter Property="Background" Value="Transparent" />
   </Style>
-  <Style Selector=".narrow ListBox.rows ListBoxItem"><Setter Property="MinHeight" Value="44" /></Style>
   <!-- the base theme paints a second layer here -->
   <Style Selector="ListBox.rows ListBoxItem /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
   <!-- behind an open question everything gets darker alike -->

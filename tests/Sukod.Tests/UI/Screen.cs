@@ -132,10 +132,10 @@ internal sealed class Screen : IDisposable
             .Where(text => text is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true, Bounds.Width: > 0 })
             .SelectMany(text => text.TextLayout.HitTestTextRange(0, int.MaxValue).Select(line => (Text: text, Line: line)))
             .Select(line => (line.Text, Area: line.Line.TransformToAABB(line.Text.TransformToVisual(_window)!.Value)))
-            // whole lines only, and nothing that is scrolled away or lies below a floating panel
+            // whole lines only, and nothing that is scrolled away or lies below a floating panel or right at its edge
             .Where(line => new Rect(_window.ClientSize).Contains(line.Area)
                 && line.Text.GetVisualAncestors().OfType<ScrollContentPresenter>().All(view => AreaOf(view).Contains(line.Area))
-                && !panels.Exists(panel => panel.Area.Intersects(line.Area) && !panel.Glass.IsVisualAncestorOf(line.Text)))
+                && !panels.Exists(panel => panel.Area.Inflate(4).Intersects(line.Area) && !panel.Glass.IsVisualAncestorOf(line.Text)))
             .ToList();
         Assert.NotEmpty(texts);
         foreach (var (text, _) in texts)

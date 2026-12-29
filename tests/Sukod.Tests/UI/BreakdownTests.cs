@@ -282,6 +282,21 @@ public sealed class BreakdownTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Buttons_under_the_largest_files_share_a_line_on_a_small_phone()
+    {
+        var page = await ScanAsync();
+        page.View = page.Views[^1];
+        await page.Loaded;
+        using var screen = new Screen(new MainView(_shell), 360, 740);
+        screen.Capture();
+        screen.Window.GetVisualDescendants().OfType<ListBox>().Single(list => list.IsEffectivelyVisible).SelectAll();
+        screen.Settle();
+        Assert.Single(screen.Window.GetVisualDescendants().OfType<Button>()
+            .Where(button => button is { Name: "Show" or "Delete", IsEffectivelyVisible: true })
+            .Select(button => button.TranslatePoint(default, screen.Window)!.Value.Y).Distinct());
+    }
+
+    [AvaloniaFact]
     public async Task Largest_files_are_sorted_and_stay_in_step_with_deletions()
     {
         var page = await ScanAsync();
@@ -386,7 +401,7 @@ public sealed class BreakdownTests : IDisposable
         var list = screen.Window.GetVisualDescendants().OfType<ListBox>().Single(list => list.IsEffectivelyVisible);
         var row = page.Files.Rows[5];
         list.SelectedIndex = 5;
-        Assert.Equal((true, $"Delete {row.Name}", "Delete 1 item"), (page.Files.HasOneSelected, page.Files.DeleteText, page.Files.CountText));
+        Assert.Equal((true, $"Delete {row.Name}", "Delete 1"), (page.Files.HasOneSelected, page.Files.DeleteText, page.Files.ShortDeleteText));
         // the count is the same for another row, but not the name
         list.SelectedIndex = 6;
         Assert.Equal($"Delete {page.Files.Rows[6].Name}", page.Files.DeleteText);
