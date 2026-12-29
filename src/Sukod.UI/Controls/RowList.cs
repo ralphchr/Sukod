@@ -60,8 +60,9 @@ public class RowList : ListBox
 
     public override bool UpdateSelectionFromEvent(Control container, RoutedEventArgs e)
     {
-        // nothing to start from, for example because its folder was closed, and Shift would mark every row from the first one on
-        if (Selection.AnchorIndex < 0)
+        // nothing to start from, for example because its folder was closed, and Shift would mark every row from the first one on.
+        // A finger may only want to scroll
+        if (Selection.AnchorIndex < 0 && e is not PointerEventArgs { Pointer.Type: not PointerType.Mouse })
             Selection.AnchorIndex = IndexFromContainer(container);
         // the end of the long press would unmark the row again
         return !(e is PointerEventArgs { Pointer: var finger } && _held.ContainsKey(finger)) && base.UpdateSelectionFromEvent(container, e);
@@ -77,6 +78,8 @@ public class RowList : ListBox
             before.CollectionChanged -= RowsChanged;
         if (change.NewValue is INotifyCollectionChanged rows)
             rows.CollectionChanged += RowsChanged;
+        // the same number would be another row now
+        Selection.AnchorIndex = -1;
         KeepStart();
     }
 

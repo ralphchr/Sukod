@@ -605,6 +605,47 @@ public sealed class SearchTests : IDisposable
         Assert.Equal((Count, 0, "Delete"), (search.Files.Rows.Count, search.Files.SelectedCount, search.Files.DeleteText));
     }
 
+    [AvaloniaFact]
+    public async Task Shift_never_marks_from_a_row_of_the_search_before()
+    {
+        var search = await ScanAsync();
+        search.Text = "part";
+        await search.Loaded;
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        screen.Capture();
+        var list = screen.Window.GetVisualDescendants().OfType<ListBox>().Single();
+        foreach (var change in new Action[] { () => search.Order = SearchPage.Orders[^1], () => search.Text = "a", () => search.Kind = SearchPage.Kinds[1] })
+        {
+            Click(2, RawInputModifiers.None);
+            Click(4, RawInputModifiers.Shift);
+            Assert.Equal([2, 3, 4], list.Selection.SelectedIndexes);
+            change();
+            await search.Loaded;
+            screen.Settle();
+            Assert.Empty(list.Selection.SelectedIndexes);
+
+            // a finger that scrolls is no start either
+            var from = screen.PointIn(list.ContainerFromIndex(3)!);
+            var finger = screen.Window.TouchBegin(from);
+            for (var step = 1; step <= 5; step++)
+                screen.Window.TouchMove(finger, from + new Vector(0, step * 10));
+            screen.Window.TouchEnd(finger, from + new Vector(0, 50));
+            screen.Settle();
+            Assert.Empty(list.Selection.SelectedIndexes);
+
+            Click(5, RawInputModifiers.Shift);
+            Assert.Equal([5], list.Selection.SelectedIndexes);
+        }
+
+        void Click(int row, RawInputModifiers keys)
+        {
+            var at = screen.PointIn(list.ContainerFromIndex(row)!, 0.4);
+            screen.Window.MouseDown(at, MouseButton.Left, keys);
+            screen.Window.MouseUp(at, MouseButton.Left, keys);
+            screen.Settle();
+        }
+    }
+
     private async Task<SearchPage> ScanAsync()
     {
         _shell.OpenSearch();
