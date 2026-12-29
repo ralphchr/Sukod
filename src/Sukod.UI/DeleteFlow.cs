@@ -55,9 +55,9 @@ public static class DeleteFlow
         var permanent = plan.PermanentItems.ToHashSet();
         // where everything goes to the same place, the text above says it once for all
         var forGood = permanent.Count < plan.Items.Count ? "\nDeleted for good" : "";
-        var items = plan.PermanentItems.Select(item => tree.FullPath(item) + forGood)
-            .Concat(plan.Items.Where(item => !permanent.Contains(item)).Select(tree.FullPath))
-            .Concat(plan.Blocked.Select(item => $"{tree.FullPath(item.Index)}\nStays. {Texts.Block(item.Reason)}")).ToList();
+        var items = plan.PermanentItems.Select(item => Path(item) + forGood)
+            .Concat(plan.Items.Where(item => !permanent.Contains(item)).Select(Path))
+            .Concat(plan.Blocked.Select(item => $"{Path(item.Index)}\nStays. {Texts.Block(item.Reason)}")).ToList();
         if (plan.Items.Count == 0)
             return new Dialog("Nothing here can be deleted", "", null) { Items = items };
 
@@ -81,17 +81,19 @@ public static class DeleteFlow
         var size = Texts.Size(plan.TotalSize, plan.Items.Any(scan.IsIncomplete));
         return new Dialog(
             plan.FileCount > 0 ? $"Delete {Texts.Files(plan.FileCount)}?" : $"Delete {Texts.Items(plan.Items.Count)}?",
-            $"{(plan.Items.Count == 1 ? tree.Name(plan.Items[0]) : Texts.Marked(plan.Items.Count, areFiles))}, {size}. {target}",
+            $"{(plan.Items.Count == 1 ? Texts.Name(tree.Name(plan.Items[0])) : Texts.Marked(plan.Items.Count, areFiles))}, {size}. {target}",
             "Delete")
         {
             Notes = notes, Items = items,
         };
+
+        string Path(int index) => Texts.Name(tree.FullPath(index));
     }
 
     private static Dialog PermanentQuestion(FileTree tree, DeletionPlan plan, bool areFiles) => new(
         "Delete for good?", PermanentText(plan, areFiles, IsAndroid(tree)), "Delete for good")
     {
-        IsDangerous = true, Items = plan.PermanentItems.Select(tree.FullPath).ToList(),
+        IsDangerous = true, Items = plan.PermanentItems.Select(item => Texts.Name(tree.FullPath(item))).ToList(),
     };
 
     // only scans of this device can delete, and Windows never has this one

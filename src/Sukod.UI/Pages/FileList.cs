@@ -61,7 +61,7 @@ public sealed class FileList(Shell shell, OpenScan scan) : Observable
     public bool HasOneSelected => _selected == 1;
 
     /// <summary>Names a single file, so that nobody deletes the wrong one.</summary>
-    public string DeleteText => HasOneSelected && _onlyRow is { } row ? $"Delete {row.Name}"
+    public string DeleteText => HasOneSelected && _onlyRow is { } row ? $"Delete {Texts.Name(row.Name)}"
         : HasSelection ? $"Delete {Texts.Marked(_selected, _areFiles)}" : "Delete";
 
     /// <summary>For a phone, which has no room for names in buttons.</summary>

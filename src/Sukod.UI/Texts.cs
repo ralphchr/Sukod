@@ -17,6 +17,14 @@ public static class Texts
     /// <summary>What was marked has the same word on the button, in the question and in the result.</summary>
     public static string Marked(long count, bool areFiles) => areFiles ? Files(count) : Items(count);
 
+    /// <summary>
+    /// A name or path inside a button or sentence. Characters that break the line or turn the reading direction around would
+    /// change what the rest of it seems to say. Only for the eye, never to find the file.
+    /// </summary>
+    public static string Name(string name) => string.Concat(name.Select(letter =>
+        char.IsControl(letter) || letter is '\u061C' or '\u200E' or '\u200F' or (>= '\u2028' and <= '\u202E') or (>= '\u2066' and <= '\u2069')
+            ? '\uFFFD' : letter));
+
     /// <summary>Size of a file or folder. When nothing of it is known, a 0 would look like an empty file.</summary>
     public static string Size(long bytes, bool isIncomplete) =>
         !isIncomplete ? ByteSize.Format(bytes) : bytes == 0 ? "unknown size" : $"at least {ByteSize.Format(bytes)}";

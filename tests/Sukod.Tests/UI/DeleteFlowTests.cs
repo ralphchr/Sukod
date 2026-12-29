@@ -82,6 +82,122 @@ public sealed class DeleteFlowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Odd_names_cannot_change_what_the_button_and_the_question_say()
+    {
+        const string name = "photo\u202Egnp\u2028is safe\u2029\n.exe", shown = "photo\uFFFDgnp\uFFFDis safe\uFFFD\uFFFD.exe";
+        var tree = new FileTree(SamplePlatform.Drive);
+        var plain = tree.AddChildren(FileTree.Root, [new("photo.png", 9000, 9000, 1, 0), new(name, 3000, 3000, 1, 0)]);
+        tree.Complete();
+        _shell.Use(SamplePlatform.Scan(tree));
+        var page = (FoldersPage)_shell.Tabs[2].Page;
+        await page.Loaded;
+        _shell.Show(page);
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        screen.Settle();
+        var list = screen.Window.GetVisualDescendants().OfType<RowList>().Single();
+        var delete = screen.Window.GetVisualDescendants().OfType<Button>().Single(button => button is { Name: "Delete" });
+        list.SelectedIndex = 0;
+        screen.Settle();
+        var usual = delete.Bounds.Height;
+        list.SelectedIndex = 1;
+        screen.Settle();
+        Assert.Equal(($"Delete {shown}", usual), (page.DeleteText, delete.Bounds.Height));
+
+        _platform.Files.FitsInBin = _ => false;
+        var deleting = page.DeleteAsync([page.Rows[1]]);
+        var question = await QuestionAsync();
+        Assert.Equal($"{shown}, {ByteSize.Format(3000)}. This can't go to the Recycle Bin and is deleted for good.", question.Text);
+        Assert.Equal([@"S:\" + shown], question.Items);
+        await AgreeAsync();
+        question = await QuestionAsync();
+        Assert.Equal([@"S:\" + shown], question.Items);
+        question.No();
+        await deleting;
+
+        page.LookAt(FileTree.Root, plain + 1);
+        page.View = FolderView.Map;
+        page.Marked = plain + 1;
+        Assert.Equal(($"Marked: {shown}", $"Delete {shown}"), (page.MarkedText, page.DeleteText));
+        var row = new FileRow(_shell.Scan!, plain + 1);
+        Assert.Equal($"Delete {shown}", new FileList(_shell, _shell.Scan!) { Rows = [row], SelectedCount = 1, OnlyRow = row }.DeleteText);
+        // the real name is still the one that is used
+        Assert.Equal(@"S:\" + name, tree.FullPath(plain + 1));
+    }
+
+    [Fact]
+    public void Only_characters_that_change_the_rest_of_a_text_are_replaced()
+    {
+        int[] odd = [.. Enumerable.Range(0, 0x20), .. Enumerable.Range(0x7F, 0x21), 0x061C, 0x200E, 0x200F, .. Enumerable.Range(0x2028, 7), .. Enumerable.Range(0x2066, 4)];
+        Assert.All(odd, code => Assert.Equal("a\uFFFDb", Texts.Name($"a{(char)code}b")));
+        const string usual = "Été 2026 – 写真 صورة 👩‍👧.jpg";
+        Assert.Equal(usual, Texts.Name(usual));
+    }
+
+    [AvaloniaFact]
+    public async Task List_of_what_failed_stays_until_it_is_closed_or_replaced()
+    {
+        _platform.Files.Locked = @"S:\Readme.txt";
+        var page = await ScanAsync();
+        var deleting = page.DeleteAsync([Row(page, "Readme.txt")]);
+        await AgreeAsync();
+        await deleting;
+        var failure = _shell.Notice;
+        Assert.Contains("1 file couldn't be deleted.", failure!.Text);
+
+        await CancelAsync();
+        Assert.Same(failure, _shell.Notice);
+        // also when a reason for waiting was there for a while
+        await CancelAsync(() => page.DeleteAsync([Row(page, "Photos")]));
+        Assert.Same(failure, _shell.Notice);
+        await CancelAsync(() =>
+        {
+            _shell.DismissNotice();
+            return Task.CompletedTask;
+        });
+        Assert.Null(_shell.Notice);
+
+        // the reason for waiting only covers it, whether it is closed or ends with the scan
+        _shell.Notice = failure;
+        foreach (var closes in new[] { true, false })
+        {
+            _gate.Reset();
+            var scan = _shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);
+            Assert.Same(failure, _shell.Notice);
+            await page.DeleteAsync([Row(page, "Music")]);
+            await page.DeleteAsync([Row(page, "Music")]);
+            Assert.Equal("This has to wait until the scan has ended.", _shell.Notice!.Text);
+            if (closes)
+            {
+                _shell.DismissNotice();
+                Assert.Same(failure, _shell.Notice);
+            }
+
+            _gate.Set();
+            await scan;
+            Assert.Same(failure, _shell.Notice);
+        }
+
+        page = (FoldersPage)_shell.Tabs[2].Page;
+        await page.Loaded;
+        deleting = page.DeleteAsync([Row(page, "Music")]);
+        await AgreeAsync();
+        await deleting;
+        Assert.StartsWith("1 item deleted.", _shell.Notice!.Text);
+        Assert.True(_shell.Notice.IsDone);
+        await CancelAsync();
+        Assert.Null(_shell.Notice);
+
+        async Task CancelAsync(Func<Task>? meanwhile = null)
+        {
+            var cancelled = page.DeleteAsync([Row(page, "Photos")]);
+            var question = await QuestionAsync();
+            await (meanwhile?.Invoke() ?? Task.CompletedTask);
+            question.No();
+            await cancelled;
+        }
+    }
+
+    [AvaloniaFact]
     public async Task Permanent_items_are_named_and_need_a_second_yes()
     {
         _platform.Files.FitsInBin = path => path != @"S:\Music";

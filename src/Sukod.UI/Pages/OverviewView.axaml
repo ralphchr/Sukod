@@ -54,8 +54,11 @@
                 <Border Classes="chip warning" ToolTip.Tip="{x:Static ui:Texts.AtLeastHint}" IsVisible="{Binding IsIncomplete}"><TextBlock Text="At least" /></Border>
               </WrapPanel>
               <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><c:SizeText Classes="figure" FontSize="72" Bytes="{Binding Total}" /></Viewbox>
-              <TextBlock Classes="wrap" Text="{Binding CountText}" />
-              <TextBlock Classes="soft" Text="{Binding OnDiskText}" IsVisible="{Binding HasSizeOnDisk}" />
+              <StackPanel AutomationProperties.Name="{Binding FoundLabel}" AutomationProperties.AccessibilityView="Content"
+                          AutomationProperties.ControlTypeOverride="Text">
+                <TextBlock Classes="wrap" Text="{Binding CountText}" AutomationProperties.AccessibilityView="Raw" />
+                <TextBlock Classes="soft" Text="{Binding OnDiskText}" IsVisible="{Binding HasSizeOnDisk}" AutomationProperties.AccessibilityView="Raw" />
+              </StackPanel>
             </StackPanel>
           </DockPanel>
         </c:ColourField>

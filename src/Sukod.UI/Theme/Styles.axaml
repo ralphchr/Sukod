@@ -246,6 +246,7 @@
   <!-- a button that names a file. The end of the name is often what tells two files apart -->
   <Style Selector="Button TextBlock.entry">
     <Setter Property="MaxWidth" Value="220" />
+    <Setter Property="MaxLines" Value="1" />
     <Setter Property="TextTrimming">
       <TextLeadingPrefixTrimming><x:Arguments><x:String>…</x:String><x:Int32>18</x:Int32></x:Arguments></TextLeadingPrefixTrimming>
     </Setter>

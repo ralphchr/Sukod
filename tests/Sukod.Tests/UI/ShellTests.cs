@@ -146,11 +146,21 @@ public sealed class ShellTests : IDisposable
         await Start.RefreshAsync();
         await Start.Locations[0].Scan();
         Assert.Null(_shell.Scan);
+        Assert.StartsWith("Turn on access", _shell.Notice!.Text);
+        var during = new List<Notice?>();
+        _shell.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(Shell.Page) && _shell.Page is ScanningPage)
+                during.Add(_shell.Notice);
+        };
 
         _platform.Modes = [_platform.Modes[0], _platform.Modes[1] with { State = AccessState.Granted }];
         await Start.ResumedAsync();
 
         Assert.Equal(AccessMode.Full, _shell.Scan!.Result.Mode);
+        // it was about the scan that has started
+        Assert.Null(Assert.Single(during));
+        Assert.Null(_shell.Notice);
     }
 
     [AvaloniaFact]
@@ -196,6 +206,20 @@ public sealed class ShellTests : IDisposable
 
         Assert.Same(Start, _shell.Page);
         Assert.Contains("Missing couldn't be scanned", _shell.Notice!.Text);
+    }
+
+    [AvaloniaFact]
+    public async Task Failure_without_a_list_goes_when_something_new_starts()
+    {
+        await _shell.ScanAsync(@"X:\", "Missing", AccessMode.Standard);
+        Assert.NotNull(_shell.Notice);
+        await _shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);
+        Assert.Null(_shell.Notice);
+
+        await _shell.RunAsync(new Work("Searching"), () => throw new IOException("Out of memory."), "The search didn't work.");
+        Assert.NotNull(_shell.Notice);
+        await _shell.RunAsync(new Work("Searching"), () => Task.CompletedTask, "The search didn't work.");
+        Assert.Null(_shell.Notice);
     }
 
     [AvaloniaFact]

@@ -65,6 +65,10 @@ public sealed class OverviewPage : Page
 
     public string OnDiskText => $"{ByteSize.Format(_scan.Tree.Allocated(FileTree.Root))} on disk";
 
+    /// <summary>Read out for both, because "at least" is only written once at the top of the card.</summary>
+    public string FoundLabel => $"{(IsIncomplete ? "at least " : "")}{CountText}"
+        + (HasSizeOnDisk ? $", {Texts.Size(_scan.Tree.Allocated(FileTree.Root), IsIncomplete)} on disk" : "");
+
     public bool HasUsage => _scan.Result.Usage is not null;
 
     public double DriveShare => _scan.Result.Usage is { } usage ? Texts.Share(usage.Used, usage.Total) : 0;
