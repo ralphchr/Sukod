@@ -1,6 +1,8 @@
 <Project>
   <PropertyGroup>
     <Version>1.0.0</Version>
+    <!-- for Android: raise it by one with every new version, or phones don't see an update -->
+    <ApplicationVersion>1</ApplicationVersion>
     <!-- Windows shows it as the product version, and would add the commit to it -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Authors>ralphchr</Authors>
