@@ -51,7 +51,7 @@
         <ListBox Classes="rows" ItemsSource="{Binding Rows}" ScrollViewer.VerticalScrollBarVisibility="Disabled" AutomationProperties.Name="Changes">
           <ListBox.ItemTemplate>
             <DataTemplate DataType="p:ChangeRow">
-              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Margin="0,4">
                 <c:Icon Data="{Binding Icon, Converter={x:Static c:Icon.FromKey}}" />
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                   <TextBlock Classes="cut name" Text="{Binding Name}" />
