@@ -28,7 +28,10 @@ public sealed class SamplePlatform : IPlatform, IDisposable
         new(AccessMode.Full, "Full access", AccessState.NeedsApproval, "Also reads protected system folders. Windows asks for permission first."),
     ];
 
-    public IReadOnlyList<AccessModeInfo> GetAccessModes() => Modes;
+    /// <summary>Thrown when the access is read.</summary>
+    public Exception? AccessFailure { get; set; }
+
+    public IReadOnlyList<AccessModeInfo> GetAccessModes() => AccessFailure is null ? Modes : throw AccessFailure;
 
     public Task<AccessRequestResult> RequestAccessAsync(AccessMode mode, string? scanPath)
     {

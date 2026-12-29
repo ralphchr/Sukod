@@ -159,12 +159,12 @@ public sealed class OverviewPage : Page
     {
         if (Shell.Storage is not { CanSave: true } storage)
             return;
-        var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+        var file = await Shell.PickAsync(() => storage.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = "Export the scan",
             SuggestedFileName = SavedScanFolder.FileName(_scan) + extension,
             FileTypeChoices = [new FilePickerFileType(type) { Patterns = ["*" + extension] }],
-        });
+        }));
         if (file is null)
             return;
         await WriteAsync("Exporting the scan", $"Exported to {file.Name}",

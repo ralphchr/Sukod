@@ -268,6 +268,20 @@ public sealed class Shell : Observable
         }
     }
 
+    /// <summary>Shows a window of the system. Some phones have no app for it, and nobody else would notice the error.</summary>
+    public async Task<T?> PickAsync<T>(Func<Task<T>> pick)
+    {
+        try
+        {
+            return await pick();
+        }
+        catch (Exception)
+        {
+            Notice = new Notice("The system's window for choosing files didn't open. This device may have no app for it.");
+            return default;
+        }
+    }
+
     /// <summary>Stops what is going on and waits for its last step, so that closing the app never cuts anything off.</summary>
     public async Task StopAsync()
     {
