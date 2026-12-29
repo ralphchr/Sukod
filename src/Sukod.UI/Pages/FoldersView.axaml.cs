@@ -236,18 +236,13 @@ public partial class FoldersView : UserControl
             return;
         if (mark)
             List.SelectedIndex = index;
+        else
+            // Tab leads there, and Shift marks rows from there on instead of from the first one
+            List.Selection.AnchorIndex = index;
         List.ScrollIntoView(index);
         // rows out of sight exist only after the next layout
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (List.ContainerFromIndex(index) is not { } shown)
-                return;
-            if (takeFocus)
-                shown.Focus(NavigationMethod.Directional);
-            else
-                // Tab leads there
-                KeyboardNavigation.SetTabOnceActiveElement(List, shown);
-        }, DispatcherPriority.Loaded);
+        if (takeFocus)
+            Dispatcher.UIThread.Post(() => List.ContainerFromIndex(index)?.Focus(NavigationMethod.Directional), DispatcherPriority.Loaded);
     }
 
     private void DeleteSelected() =>

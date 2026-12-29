@@ -669,6 +669,26 @@ public sealed class FoldersTests : IDisposable
         Assert.Equal([0], list.Selection.SelectedIndexes);
         Assert.Equal($"Delete {page.Rows[0].Name}", page.DeleteText);
 
+        // Shift marks from the place that is shown, not from the first row or from an older mark
+        foreach (var useKeys in new[] { false, true })
+        {
+            list.SelectedIndex = 6;
+            page.View = FolderView.Map;
+            page.LookAt(page.Rows[3]);
+            await ChartAsync<TreemapView>(screen);
+            page.View = FolderView.List;
+            screen.Settle();
+            Assert.Equal((0, page.Rows[3]), (list.Selection.Count, Focused(screen)));
+            if (useKeys)
+                screen.Window.KeyPressQwerty(PhysicalKey.ArrowDown, RawInputModifiers.Shift);
+            else
+                Click(screen.PointIn(Row(5), 0.4), RawInputModifiers.Shift);
+            screen.Settle();
+            Assert.Equal(useKeys ? [3, 4] : [3, 4, 5], list.Selection.SelectedIndexes);
+        }
+
+        list.SelectedIndex = 0;
+
         // a finger that rests on a box marks the row, and leaves it marked when it goes
         var place = screen.PointIn(Row(0).GetVisualDescendants().OfType<CheckBox>().Single());
         var finger = screen.Window.TouchBegin(place);
@@ -687,10 +707,10 @@ public sealed class FoldersTests : IDisposable
             Click(screen.PointIn(Row(index).GetVisualDescendants().OfType<CheckBox>().Single(box => box.IsEffectivelyVisible)));
         }
 
-        void Click(Point at)
+        void Click(Point at, RawInputModifiers keys = RawInputModifiers.None)
         {
-            screen.Window.MouseDown(at, MouseButton.Left);
-            screen.Window.MouseUp(at, MouseButton.Left);
+            screen.Window.MouseDown(at, MouseButton.Left, keys);
+            screen.Window.MouseUp(at, MouseButton.Left, keys);
             screen.Settle();
         }
     }
