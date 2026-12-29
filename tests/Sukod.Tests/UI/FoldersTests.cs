@@ -614,6 +614,30 @@ public sealed class FoldersTests : IDisposable
         ClickBox(3);
         Assert.Equal([1, 4], list.Selection.SelectedIndexes);
 
+        // the rows on screen show other entries after a jump, and none of them may take the tick along
+        await page.OpenAsync(page.Rows[0]);
+        screen.Settle();
+        Assert.True(page.Rows.Count > 40);
+        int[] ticked = [.. list.Selection.SelectedIndexes];
+        for (var round = 0; round < 3; round++)
+        {
+            foreach (var index in new[] { page.Rows.Count - 1, page.Rows.Count / 2, 0 })
+            {
+                list.ScrollIntoView(index);
+                screen.Settle();
+                Assert.Equal(ticked, list.Selection.SelectedIndexes);
+                foreach (var row in list.GetRealizedContainers().Cast<ListBoxItem>())
+                {
+                    var isTicked = ticked.Contains(list.IndexFromContainer(row));
+                    Assert.Equal((isTicked, isTicked), (row.IsSelected, row.GetVisualDescendants().OfType<CheckBox>().Single().IsChecked == true));
+                }
+            }
+        }
+
+        page.Close(page.Rows[0]);
+        screen.Settle();
+        Assert.Equal([1, 4], list.Selection.SelectedIndexes);
+
         Click(screen.PointIn(Row(2), 0.4));
         Assert.Equal([2], list.Selection.SelectedIndexes);
         ClickBox(2);
