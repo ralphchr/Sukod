@@ -90,7 +90,7 @@ public sealed class SamplePicturesTests : IDisposable
         List().Selection.SelectRange(3, 5);
         Capture("folders-several");
         List().Selection.Clear();
-        shell.Scan!.LookAt(FileTree.Root);
+        folders.LookAt(FileTree.Root);
         foreach (var picture in new[] { FolderView.Map, FolderView.Ring })
         {
             folders.View = picture;
@@ -118,6 +118,8 @@ public sealed class SamplePicturesTests : IDisposable
         await SearchAsync();
 
         await overview.Save();
+        Capture("saved");
+        shell.DismissNotice();
         shell.Show(shell.Start);
         await shell.Start.RefreshAsync();
         Capture("start-saved");
@@ -213,7 +215,7 @@ public sealed class SamplePicturesTests : IDisposable
             await deleting;
             Capture("deleting-failed");
             shell.DismissNotice();
-            shell.Scan!.LookAt(FileTree.Root);
+            folders.LookAt(FileTree.Root);
         }
 
         async Task DuplicatesAsync()
