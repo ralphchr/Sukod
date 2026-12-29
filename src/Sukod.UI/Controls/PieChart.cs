@@ -182,9 +182,10 @@ public class PieChart : EntryChart
 
         private void Draw(DrawingContext context, Row row, double start)
         {
-            if (row.Share == 0)
-                return;
             var outer = row.IsMarked || row.IsPointed ? Outer + Grown : Outer;
+            // too thin to see. Its two ends would be the same point, and the arc between them could go in any direction
+            if (row.Share * Math.Tau * Outer < 0.1)
+                return;
             Stroke(context, ChartColours.Brush(this, row.Category), outer, start, row.Share);
             if (row.IsGroup)
                 Stroke(context, ChartColours.Stripes(this, row.Category), outer, start, row.Share);

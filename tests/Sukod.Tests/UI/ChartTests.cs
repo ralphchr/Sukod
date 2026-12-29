@@ -1208,4 +1208,24 @@ public class ChartTests
             Assert.True(contrast >= Contrast.Readable, $"{category} has {contrast:0.00}");
         });
     }
+
+    /// <summary>The ends of such a slice are the same point, so its arc could be drawn in any direction.</summary>
+    [AvaloniaFact]
+    public async Task A_slice_too_thin_to_see_leaves_no_mark_on_the_ring()
+    {
+        var tree = new FileTree(@"X:\");
+        tree.AddChildren(FileTree.Root, [new("film.mp4", 34_000_000, 0, 0, 0), new("a", 36, 0, 0, 0), new("b", 36, 0, 0, 0), new("c", 36, 0, 0, 0)]);
+        tree.Complete();
+        var chart = new PieChart { Tree = tree, IsIncomplete = _ => false };
+        using var screen = new Screen(chart, 380, 640);
+        await Show(screen, chart);
+        var ring = chart.GetVisualChildren().OfType<Control>().Single(control => control.GetType().Name == "Ring");
+        var top = ring.TranslatePoint(new Point(ring.Bounds.Width / 2, 0), screen.Window)!.Value;
+        var pixels = screen.Capture();
+
+        var colours = Enumerable.Range(-20, 41).SelectMany(x => Enumerable.Range(0, (int)ring.Bounds.Height / 8)
+            .Select(y => pixels[(int)top.X + x, (int)top.Y + y])).ToHashSet();
+        Assert.Contains(ChartColours.Fill(chart, FileCategory.Videos), colours);
+        Assert.DoesNotContain(ChartColours.Fill(chart, FileCategory.Other), colours);
+    }
 }
