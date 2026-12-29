@@ -831,15 +831,15 @@ public sealed class FoldersTests : IDisposable
             // a short list shows how fast the PC is at the moment; it comes last, because the first list takes longer
             var many = await TimeListAsync(1_000_000);
             var few = await TimeListAsync(10_000);
-            var times = $"open {many.Open:0} ms, jump {many.Jump:0} ms, in a short list {few.Jump:0} ms";
+            var times = $"open {many.Open:0} ms, close {many.Close:0} ms, jump {many.Jump:0} ms, slowest {many.Slowest:0} ms, in a short list {few.Jump:0} ms";
             if (Environment.GetEnvironmentVariable("SUKOD_SHOTS") is { } shots)
                 File.WriteAllText(Path.Combine(shots, "million.txt"), times);
-            return (many.Open < few.Jump * 40 && many.Jump < few.Jump * 4, times);
+            return (Math.Max(many.Open, many.Close) < few.Jump * 40 && many.Jump < few.Jump * 4 && many.Slowest < few.Jump * 12, times);
         });
     }
 
-    /// <summary>Milliseconds to open a folder and for the middle one of its jumps.</summary>
-    private async Task<(double Open, double Jump)> TimeListAsync(int count)
+    /// <summary>Milliseconds to open and close a folder, and for the middle one and the slowest one of the jumps in it.</summary>
+    private async Task<(double Open, double Close, double Jump, double Slowest)> TimeListAsync(int count)
     {
         var page = ShowMany(count);
         await page.Loaded;
@@ -866,7 +866,12 @@ public sealed class FoldersTests : IDisposable
             Assert.InRange(list.GetVisualDescendants().OfType<ListBoxItem>().Count(), 5, 60);
         }
 
-        return (open, jumps.Order().ElementAt(jumps.Count / 2));
+        clock.Restart();
+        page.Close(page.Rows[0]);
+        screen.Settle();
+        var close = clock.Elapsed.TotalMilliseconds;
+        Assert.Single(page.Rows);
+        return (open, close, jumps.Order().ElementAt(jumps.Count / 2), jumps.Max());
     }
 
     /// <summary>The default selection of a list compares every marked row with every other one, which would take minutes.</summary>

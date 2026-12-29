@@ -13,6 +13,7 @@ internal sealed class DeletionRun(
     private readonly HashSet<int> _permanentItems = [.. plan.PermanentItems];
     private readonly Dictionary<int, DuplicateGroup> _groups = (duplicates ?? [])
         .SelectMany(group => group.Files, (group, file) => (group, file)).ToDictionary(pair => pair.file, pair => pair.group);
+    private readonly Dictionary<DuplicateGroup, (int[] Copies, bool IsWithoutPrograms)> _left = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<int, ContentHash> _keptHashes = [];
     // for every duplicate in the current item, the copy that has to stay
     private readonly Dictionary<int, int> _keptCopies = [];
@@ -338,19 +339,27 @@ internal sealed class DeletionRun(
                 continue;
             var id = Expect(file).FileId;
             var hash = Hash(file);
-            // one file can show up under two paths, and then deleting one deletes "both"
-            // what can vanish by itself is only enough when the user left nothing else, and a copy that went by accident was left
-            var left = group.Files.Where(copy => IsLeft(copy) && (!tree.Has(copy, EntryFlags.Removed) || _gone.Contains(copy))).ToArray();
-            var safe = Array.FindAll(left, copy => !_rules.CanVanish(copy));
-            var copies = (safe.Length > 0 ? safe : left).Where(copy => !tree.Has(copy, EntryFlags.Removed)).Select(copy => (Index: copy, Id: IdIfSame(copy, hash)))
-                .Where(copy => copy.Id is { } other && (other == 0 || other != id)).ToArray();
-            if (copies.Length == 0)
-                throw new IOException($"No identical copy of {tree.FullPath(file)} would be left{(safe.Length > 0 && safe.Length < left.Length ? " outside program and system folders" : "")}.");
-            var proven = Array.FindIndex(copies, copy => id != 0 && copy.Id != 0);
+            var (left, isWithoutPrograms) = LeftOf(group);
+            var (kept, isProven) = (-1, false);
+            foreach (var copy in left)
+            {
+                // one file can show up under two paths, and then deleting one deletes "both"
+                if (tree.Has(copy, EntryFlags.Removed) || IdIfSame(copy, hash) is not { } other || (other != 0 && other == id))
+                    continue;
+                isProven = id != 0 && other != 0;
+                if (kept < 0 || isProven)
+                    kept = copy;
+                // looking at all of them for every file would take minutes for a thousand copies
+                if (isProven || id == 0)
+                    break;
+            }
+
+            if (kept < 0)
+                throw new IOException($"No identical copy of {tree.FullPath(file)} would be left{(isWithoutPrograms ? " outside program and system folders" : "")}.");
             // without ids only one can go at a time, so that the kept copy can be checked in between
-            if (proven < 0 && !unproven.Add(group))
+            if (!isProven && !unproven.Add(group))
                 throw new IOException($"Several copies like {tree.FullPath(file)} would go at once, and they may be the only ones.");
-            _keptCopies[file] = copies[Math.Max(proven, 0)].Index;
+            _keptCopies[file] = kept;
         }
 
         // the file id, or null when this isn't an unchanged, identical copy
@@ -370,6 +379,20 @@ internal sealed class DeletionRun(
         }
     }
 
+    /// <summary>
+    /// The copies that the user left, decided once before the first one goes, so one that is lost on the way still counts.
+    /// What can vanish by itself is only enough when the user left nothing else.
+    /// </summary>
+    private (int[] Copies, bool IsWithoutPrograms) LeftOf(DuplicateGroup group)
+    {
+        if (_left.TryGetValue(group, out var known))
+            return known;
+        var left = group.Files.Where(file => !tree.Has(file, EntryFlags.Removed | EntryFlags.ViewOnly)
+            && Deletion.SelectedAround(tree, file, _items) < 0 && !_trash.Contains(file)).ToArray();
+        var safe = Array.FindAll(left, file => !_rules.CanVanish(file));
+        return _left[group] = safe.Length > 0 ? (safe, safe.Length < left.Length) : (left, false);
+    }
+
     private void CheckStillThere(int copy)
     {
         var gone = IsGone(copy);
@@ -381,9 +404,6 @@ internal sealed class DeletionRun(
         tree.Remove(copy);
         _gone.Add(copy);
     }
-
-    private bool IsLeft(int file) =>
-        !tree.Has(file, EntryFlags.ViewOnly) && Deletion.SelectedAround(tree, file, _items) < 0 && !_trash.Contains(file);
 
     private ContentHash Hash(int file) =>
         ContentHash.Of(reader, tree.FullPath(file), tree.Size(file), endsOnly: false, new byte[1 << 20], null, cancel);
