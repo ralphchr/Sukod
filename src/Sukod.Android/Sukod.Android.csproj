@@ -6,7 +6,6 @@
     <!-- "Sukod.Android" would hide the platform's own Android namespace -->
     <RootNamespace>Sukod.Droid</RootNamespace>
     <ApplicationId>io.github.ralphchr.sukod</ApplicationId>
-    <ApplicationVersion>1</ApplicationVersion>
     <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

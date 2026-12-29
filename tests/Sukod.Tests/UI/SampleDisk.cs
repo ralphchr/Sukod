@@ -95,7 +95,7 @@ internal sealed class SampleDisk(string root) : IFileLister, IFileRemover
         return new ScanResult
         {
             Tree = tree, Issues = [.. _closed.Values], Mode = mode, Cancelled = stoppedAt is not null, HasSizeOnDisk = true, Usage = usage,
-            FoundOnDisk = tree.Allocated(FileTree.Root), Duration = TimeSpan.FromSeconds(47),
+            FoundOnDisk = tree.Allocated(FileTree.Root), Duration = TimeSpan.FromSeconds(1),
             StartedAt = new DateTimeOffset(new DateTime(2026, 12, 29, 10, 24, 0, DateTimeKind.Local)).AddDays(-daysAgo),
         };
     }

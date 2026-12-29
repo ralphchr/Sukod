@@ -62,7 +62,7 @@ internal static class ExportWriters
         writer.WriteBoolean("limited", scan.IsLimited);
         writer.WriteBoolean("cancelled", scan.Cancelled);
         writer.WriteBoolean("complete", scan.IsComplete);
-        writer.WriteString("startedAt", scan.StartedAt);
+        writer.WriteString("startedAt", scan.StartedAt.UtcDateTime);
         writer.WriteNumber("seconds", Math.Round(scan.Duration.TotalSeconds, 3));
         writer.WriteNumber("files", tree.FileCount(FileTree.Root));
         writer.WriteNumber("folders", tree.FolderCount(FileTree.Root));

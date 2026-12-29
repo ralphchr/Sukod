@@ -118,6 +118,7 @@ public class ScanExporterTests
         Assert.False(root.GetProperty("limited").GetBoolean());
         Assert.True(root.GetProperty("cancelled").GetBoolean());
         Assert.False(root.GetProperty("complete").GetBoolean());
+        Assert.EndsWith("Z", root.GetProperty("startedAt").GetString());
         Assert.Equal((1005, 4), (root.GetProperty("size").GetInt64(), root.GetProperty("files").GetInt32()));
         Assert.Equal(["C:\\secret|AccessDenied|=1+1", "@odd|ReadError|line 1\r\nline 2"], root.GetProperty("issues").EnumerateArray()
             .Select(i => $"{i.GetProperty("path")}|{i.GetProperty("reason")}|{i.GetProperty("detail")}"));
