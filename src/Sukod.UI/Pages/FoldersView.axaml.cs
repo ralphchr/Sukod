@@ -137,8 +137,10 @@ public partial class FoldersView : UserControl
             && List.Selection.Count == 0)
         {
             var isChosen = _isChosen;
+            // the folder around the place stands in for it while its rows are on their way or when it was closed again
+            var isMarked = IsPlaceMarked && row.Index == (Page.Scan.Selected ?? Page.Scan.Folder);
             // the row gets the focus instead of a mark
-            GoTo(row, takeFocus || (!IsPlaceMarked && !IsUsingKeys()), IsPlaceMarked);
+            GoTo(row, takeFocus || (!isMarked && !IsUsingKeys()), isMarked);
             _isChosen = isChosen;
         }
 

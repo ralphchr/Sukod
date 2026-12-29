@@ -13,10 +13,10 @@ namespace Sukod.UI.Controls;
 /// </summary>
 public class RowList : ListBox
 {
-    private IPointer? _finger;
-    private bool _isHeld;
-    private object? _pressed;
-    private object? _justMarked;
+    // fingers that rest on a row, with the row if they marked it. One that the system took away can stay in here
+    private readonly Dictionary<IPointer, object?> _held = [];
+    // of the last press, the only one that can become a long press
+    private (IPointer? Finger, object? Row) _pressed;
 
     public RowList()
     {
@@ -31,10 +31,10 @@ public class RowList : ListBox
         // before a button in the row takes it
         AddHandler(PointerPressedEvent, (_, e) =>
         {
-            // or a second finger would make the list forget the row that the first one still holds
-            if (_finger != e.Pointer && _finger?.Captured is not null)
-                return;
-            (_finger, _isHeld, _pressed) = (e.Pointer, false, RowOf(e) is { } row ? ItemFromContainer(row) : null);
+            // the ones that were lifted meant what they marked
+            foreach (var finger in _held.Keys.Where(finger => finger.Captured is null || finger == e.Pointer).ToArray())
+                _held.Remove(finger);
+            _pressed = (e.Pointer, RowOf(e) is { } row ? ItemFromContainer(row) : null);
         }, RoutingStrategies.Tunnel);
         AddHandler(ScrollGestureEvent, (_, _) => Scrolled(), handledEventsToo: true);
     }
@@ -47,7 +47,7 @@ public class RowList : ListBox
     public override bool UpdateSelectionFromEvent(Control container, RoutedEventArgs e)
     {
         // the end of the long press would unmark the row again
-        return !(_isHeld && e is PointerEventArgs) && base.UpdateSelectionFromEvent(container, e);
+        return !(e is PointerEventArgs { Pointer: var finger } && _held.ContainsKey(finger)) && base.UpdateSelectionFromEvent(container, e);
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -67,30 +67,30 @@ public class RowList : ListBox
     protected override void OnHolding(HoldingRoutedEventArgs e)
     {
         base.OnHolding(e);
-        if (e.HoldingState != HoldingState.Started || RowOf(e) is not { } row)
+        if (e.HoldingState != HoldingState.Started || RowOf(e) is not { } row || _pressed.Finger is not { } finger)
             return;
         // the rows can change while a finger waits on one, and then the same place shows another entry
-        if (ItemFromContainer(row) != _pressed)
+        if (ItemFromContainer(row) != _pressed.Row)
             return;
-        _isHeld = true;
         // a row that was only tapped or opened before, maybe out of sight by now, was never meant for this
         if (!IsMarking)
             Selection.Clear();
         SelectionMode = SelectionMode.Multiple | SelectionMode.Toggle;
         var index = IndexFromContainer(row);
-        _justMarked = Selection.IsSelected(index) ? null : _pressed;
+        _held[finger] = Selection.IsSelected(index) ? null : _pressed.Row;
         Selection.Select(index);
     }
 
     // a finger that rested on a row before it scrolls never meant the row, which may be out of sight soon
     private void Scrolled()
     {
-        if (!_isHeld || _justMarked is not { } item)
-            return;
-        _justMarked = null;
-        // gone in the meantime means -1, and that would unmark the first row
-        if (ItemsView.IndexOf(item) is >= 0 and var index)
-            Selection.Deselect(index);
+        foreach (var (finger, row) in _held.ToArray())
+        {
+            _held[finger] = null;
+            // gone in the meantime means -1, and that would unmark the first row
+            if (row is not null && ItemsView.IndexOf(row) is >= 0 and var index)
+                Selection.Deselect(index);
+        }
     }
 
     private static ListBoxItem? RowOf(RoutedEventArgs e) => (e.Source as Visual)?.FindAncestorOfType<ListBoxItem>(true);

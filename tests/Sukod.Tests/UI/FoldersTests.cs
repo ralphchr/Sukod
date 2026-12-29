@@ -866,6 +866,26 @@ public sealed class FoldersTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Finger_that_the_system_took_away_never_blocks_the_next_one()
+    {
+        var page = await ScanAsync();
+        using var screen = new Screen(new MainView(_shell), 412, 915);
+        screen.Capture();
+        var list = screen.Window.GetVisualDescendants().OfType<RowList>().Single();
+        var thumb = screen.Window.TouchBegin(new Point(2, 2));
+        // Android only says that the first one is gone
+        screen.Window.TouchBegin(Place(screen, list, 5));
+        screen.Window.TouchEnd(thumb, new Point(2, 2));
+
+        await HoldAsync(screen, list, 1);
+        Tap(screen, list, 3);
+        Assert.Equal([1, 3], list.Selection.SelectedIndexes);
+        Tap(screen, list, 1);
+        Tap(screen, list, 3);
+        Assert.Equal((0, false), (page.SelectedCount, list.IsMarking));
+    }
+
+    [AvaloniaFact]
     public async Task Row_that_shows_another_entry_since_the_press_is_not_marked()
     {
         var page = await ScanAsync();
@@ -1213,6 +1233,48 @@ public sealed class FoldersTests : IDisposable
     }
 
     /// <summary>One folder with many generated files.</summary>
+    [AvaloniaTheory]
+    [InlineData(412, 915, false)]
+    [InlineData(412, 915, true)]
+    [InlineData(1280, 820, false)]
+    [InlineData(1280, 820, true)]
+    public async Task Folder_is_never_marked_in_place_of_a_file_whose_row_is_on_its_way(int width, int height, bool closes)
+    {
+        const int Count = 200_000;
+        var page = ShowMany(Count);
+        await page.Loaded;
+        var folder = page.Rows[0];
+        page.LookAt(folder.Index);
+        page.View = FolderView.Ring;
+        _shell.Show(page);
+        using var screen = new Screen(new MainView(_shell), width, height);
+        await ChartAsync<PieChart>(screen);
+        var file = folder.Index + Count;
+        await MarkAsync(screen, file);
+        Assert.Equal(file, page.Marked);
+        var marked = new List<object?>();
+        screen.Window.GetVisualDescendants().OfType<RowList>().Single().SelectionChanged += (_, e) => marked.AddRange(e.AddedItems.Cast<object?>());
+
+        page.View = FolderView.List;
+        Assert.Equal((true, 1), (folder.IsOpen, page.Rows.Count));
+        if (closes)
+        {
+            page.Close(folder);
+        }
+        else
+        {
+            page.View = FolderView.Ring;
+            page.View = FolderView.List;
+            await Wait.UntilAsync(() => page.Rows.Count > 1);
+        }
+
+        // longer than the rows need
+        await Task.Delay(300);
+        screen.Settle();
+        Assert.DoesNotContain(folder, marked);
+        Assert.Equal((folder.Index, file), (_shell.Scan!.Folder, _shell.Scan.Selected));
+    }
+
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
