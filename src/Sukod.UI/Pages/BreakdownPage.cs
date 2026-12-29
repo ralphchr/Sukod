@@ -101,6 +101,9 @@ public sealed class BreakdownPage : Page
     /// <summary>What couldn't be read can belong to any group, so then none of the numbers is exact.</summary>
     public bool IsIncomplete => _scan.IsIncomplete(_folder);
 
+    /// <summary>Once for all groups instead of in every row.</summary>
+    public bool SaysAtLeast => IsIncomplete && Rows.Count > 0;
+
     public string Summary => $"{(IsIncomplete ? "At least " : "")}{ByteSize.Format(Total)} in {Texts.Files(_scan.Tree.FileCount(_folder))}";
 
     public bool IsInsideFolder => _folder != FileTree.Root;

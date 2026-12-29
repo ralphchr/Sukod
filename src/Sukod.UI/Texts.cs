@@ -18,6 +18,9 @@ public static class Texts
     public static string Size(long bytes, bool isIncomplete) =>
         !isIncomplete ? ByteSize.Format(bytes) : bytes == 0 ? "unknown size" : $"at least {ByteSize.Format(bytes)}";
 
+    /// <summary>Why a card says "at least".</summary>
+    public const string AtLeastHint = "Not everything could be read, so the real sizes can be larger.";
+
     /// <summary>In place of numbers that are not there yet.</summary>
     public const string Loading = "Adding up the files";
 

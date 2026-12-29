@@ -293,7 +293,7 @@
     <Setter Property="DockPanel.Dock" Value="Bottom" />
     <Setter Property="Margin" Value="0,16,0,0" />
   </Style>
-  <Style Selector=".narrow c|ColourField"><Setter Property="Padding" Value="36" /></Style>
+  <Style Selector=".medium c|ColourField"><Setter Property="Padding" Value="36" /></Style>
   <Style Selector=".tiny c|ColourField"><Setter Property="Padding" Value="24" /></Style>
   <Style Selector="DockPanel.top"><Setter Property="Margin" Value="0,0,0,24" /></Style>
   <!-- a phone held sideways: the header is one row, and everything else is for the content -->

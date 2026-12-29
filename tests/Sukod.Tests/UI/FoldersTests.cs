@@ -95,6 +95,7 @@ public sealed class FoldersTests : IDisposable
         var overview = (OverviewPage)_shell.Tabs[1].Page;
         await overview.Loaded;
         Assert.Equal(["5.0 MB", "at least 3.0 MB"], overview.LargestFolders.Take(2).Select(row => row.SizeText));
+        Assert.True(overview.HasPartialFolders);
 
         static NewEntry File(string name, long size, EntryFlags flags = default) => new(name, size, size, 1, flags);
     }

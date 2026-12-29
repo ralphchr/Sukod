@@ -47,6 +47,9 @@ public class TickMeter : Control
         _ => Math.Clamp((int)Math.Round(value * count), Math.Min(1, count), Math.Max(count - 1, 0)),
     };
 
+    /// <summary>As high as it may get, so that it can give way to texts above it.</summary>
+    protected override Size MeasureOverride(Size availableSize) => new(0, double.IsFinite(availableSize.Height) ? availableSize.Height : 0);
+
     public override void Render(DrawingContext context)
     {
         var count = (int)((Bounds.Width + Step - Tick) / Step);

@@ -178,7 +178,7 @@ public class ScreenshotTests
         var overview = (OverviewPage)shell.Tabs[1].Page;
         await overview.Loaded;
         shell.Show(overview);
-        Assert.StartsWith("at least 123,456 files", overview.CountText);
+        Assert.StartsWith("123,456 files", overview.CountText);
         Check("overview");
 
         var scan = shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);

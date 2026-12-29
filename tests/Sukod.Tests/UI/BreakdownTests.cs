@@ -1,5 +1,7 @@
 using System.Reflection;
 using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
@@ -8,6 +10,7 @@ using Avalonia.Input;
 using Avalonia.VisualTree;
 using Sukod.Core;
 using Sukod.UI;
+using Sukod.UI.Controls;
 using Sukod.UI.Pages;
 
 namespace Sukod.Tests;
@@ -38,7 +41,7 @@ public sealed class BreakdownTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task Partial_numbers_say_at_least_everywhere()
+    public async Task Every_card_with_partial_numbers_says_at_least_once()
     {
         // two folders of the drive are closed, so what is in them can belong to any group
         var page = await ScanAsync();
@@ -47,24 +50,44 @@ public sealed class BreakdownTests : IDisposable
         Assert.All(page.Rows, row => Assert.StartsWith("at least ", row.SizeText));
         var overview = (OverviewPage)_shell.Tabs[1].Page;
         Assert.All(overview.Types.Concat(overview.Attributes), row => Assert.StartsWith("at least ", row.SizeText));
-        Assert.Equal($"at least {Texts.Files(Tree.FileCount(FileTree.Root))} in {Texts.Folders(Tree.FolderCount(FileTree.Root))}", overview.CountText);
-        Assert.StartsWith("at least ", overview.OnDiskText);
         _shell.Show(overview);
         using (var screen = new Screen(new MainView(_shell), 1280, 1600))
         {
             screen.Capture();
-            foreach (var title in new[] { "Total found", "Hidden and system" })
+            foreach (var title in new[] { "Total found", "Hidden and system", "File types" })
             {
-                var card = screen.Window.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == title).GetVisualParent()!;
-                Assert.Contains(card.GetVisualDescendants().OfType<TextBlock>(), text => text is { Text: "at least", IsEffectivelyVisible: true });
+                var card = screen.Window.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == title)
+                    .GetVisualAncestors().OfType<Control>().First(part => part is ColourField || part.Classes.Contains("card"));
+                Assert.Single(card.GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.IsEffectivelyVisible && text.Text?.StartsWith("at least", StringComparison.OrdinalIgnoreCase) == true);
+                Assert.All(card.GetVisualDescendants().OfType<Control>().Where(row => row.DataContext is ShareRow && AutomationProperties.GetName(row) is { Length: > 0 }),
+                    row => Assert.Contains(", at least ", ControlAutomationPeer.CreatePeerForElement(row).GetName()));
             }
+
+            // these six were read to the end
+            Assert.False(overview.HasPartialFolders);
+
+            _shell.Show(page);
+            screen.Capture();
+            // one for the card about the largest group, one for the list
+            Assert.Equal(["At least", "At least these sizes"], AtLeast(screen));
         }
 
         _shell.Scan!.LookAt(IndexOf("Videos"));
         page.Shown();
         await page.Loaded;
         Assert.False(page.IsIncomplete);
+        using (var screen = new Screen(new MainView(_shell), 1280, 800))
+        {
+            screen.Capture();
+            Assert.Empty(AtLeast(screen));
+        }
+
         Assert.Equal(ByteSize.Format(Tree.Size(IndexOf("Videos"))), Assert.Single(page.Rows).SizeText);
+
+        static string[] AtLeast(Screen screen) => screen.Window.GetVisualDescendants().OfType<TextBlock>()
+            .Where(text => text.IsEffectivelyVisible && text.Text?.StartsWith("At least", StringComparison.Ordinal) == true
+                && !text.Text.Contains(" in ")).Select(text => text.Text!).ToArray();
     }
 
     [AvaloniaFact]

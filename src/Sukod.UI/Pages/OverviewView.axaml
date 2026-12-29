@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:c="using:Sukod.UI.Controls"
              xmlns:p="using:Sukod.UI.Pages"
+             xmlns:ui="using:Sukod.UI"
              x:Class="Sukod.UI.Pages.OverviewView" x:DataType="p:OverviewPage" Classes="page">
   <c:PageScroller>
     <StackPanel Classes="body" Spacing="24">
@@ -48,8 +49,10 @@
               <TextBlock Classes="soft small wrap" Text="{Binding DriveText}" />
             </StackPanel>
             <StackPanel>
-              <TextBlock Classes="title" Text="Total found" />
-              <TextBlock Classes="soft" Text="at least" IsVisible="{Binding IsIncomplete}" />
+              <WrapPanel ItemSpacing="12" LineSpacing="4">
+                <TextBlock Classes="title" Text="Total found" />
+                <Border Classes="chip warning" ToolTip.Tip="{x:Static ui:Texts.AtLeastHint}" IsVisible="{Binding IsIncomplete}"><TextBlock Text="At least" /></Border>
+              </WrapPanel>
               <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><c:SizeText Classes="figure" FontSize="72" Bytes="{Binding Total}" /></Viewbox>
               <TextBlock Classes="wrap" Text="{Binding CountText}" />
               <TextBlock Classes="soft" Text="{Binding OnDiskText}" IsVisible="{Binding HasSizeOnDisk}" />
@@ -60,9 +63,11 @@
         <c:ColourField c:TilePanel.Span="5" Tone="Violet">
           <StackPanel Spacing="20">
             <StackPanel>
-              <TextBlock Classes="title" Text="Hidden and system" />
+              <WrapPanel ItemSpacing="12" LineSpacing="4">
+                <TextBlock Classes="title" Text="Hidden and system" />
+                <Border Classes="chip warning" ToolTip.Tip="{x:Static ui:Texts.AtLeastHint}" IsVisible="{Binding IsIncomplete}"><TextBlock Text="At least" /></Border>
+              </WrapPanel>
               <StackPanel IsVisible="{Binding IsLoaded}">
-                <TextBlock Classes="soft" Text="at least" IsVisible="{Binding IsIncomplete}" />
                 <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left"><c:SizeText Classes="figure" Bytes="{Binding HiddenSize}" /></Viewbox>
                 <TextBlock Classes="soft wrap" Text="{Binding HiddenText}" />
               </StackPanel>
@@ -76,7 +81,10 @@
 
         <Border Classes="card" c:TilePanel.Span="7">
           <StackPanel Spacing="20">
-            <TextBlock Classes="title" Text="File types" />
+            <WrapPanel ItemSpacing="12" LineSpacing="4">
+              <TextBlock Classes="title" Text="File types" />
+              <Border Classes="chip warning" ToolTip.Tip="{x:Static ui:Texts.AtLeastHint}" IsVisible="{Binding IsIncomplete}"><TextBlock Text="At least these sizes" /></Border>
+            </WrapPanel>
             <ItemsControl ItemsSource="{Binding Types}">
               <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="16" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             </ItemsControl>
@@ -116,7 +124,10 @@
 
         <Border Classes="card">
           <StackPanel Spacing="20">
-            <TextBlock Classes="title" Text="Largest folders" />
+            <WrapPanel ItemSpacing="12" LineSpacing="4">
+              <TextBlock Classes="title" Text="Largest folders" />
+              <Border Classes="chip warning" ToolTip.Tip="{x:Static ui:Texts.AtLeastHint}" IsVisible="{Binding HasPartialFolders}"><TextBlock Text="At least these sizes" /></Border>
+            </WrapPanel>
             <ItemsControl ItemsSource="{Binding LargestFolders}">
               <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="16" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             </ItemsControl>

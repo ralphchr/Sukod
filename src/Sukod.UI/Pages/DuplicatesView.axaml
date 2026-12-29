@@ -94,18 +94,19 @@
             </DockPanel>
           </Border>
           <Grid ColumnDefinitions="5*,7*" ColumnSpacing="16">
-            <c:ColourField Classes="big-screen" Tone="Teal" VerticalAlignment="Top" MinHeight="300">
+            <c:ColourField Classes="big-screen" Tone="Teal" VerticalAlignment="Top" MinHeight="240">
               <DockPanel>
-                <StackPanel DockPanel.Dock="Bottom" Spacing="12" Margin="0,24,0,0">
-                  <c:TickMeter Height="48" Value="{Binding MarkedShare}" />
-                  <TextBlock Classes="soft wrap" Text="{Binding MarkedText}" />
-                </StackPanel>
-                <StackPanel>
-                  <TextBlock Classes="title wrap" Text="Can be freed" />
-                  <TextBlock Classes="soft" Text="at least" IsVisible="{Binding IsPartial}" />
+                <TextBlock DockPanel.Dock="Bottom" Classes="soft wrap" Text="{Binding MarkedText}" Margin="0,12,0,0" />
+                <StackPanel DockPanel.Dock="Top">
+                  <WrapPanel ItemSpacing="12" LineSpacing="4">
+                    <TextBlock Classes="title wrap" Text="Can be freed" />
+                    <Border Classes="chip warning" IsVisible="{Binding IsPartial}"><TextBlock Text="At least" /></Border>
+                  </WrapPanel>
                   <c:SizeText Classes="figure" FontSize="60" Bytes="{Binding CanFree}" />
                   <TextBlock Classes="soft wrap" Text="One copy of each file always stays" />
                 </StackPanel>
+                <!-- lower where the texts need the room -->
+                <c:TickMeter Height="NaN" MaxHeight="48" VerticalAlignment="Bottom" Margin="0,24,0,0" Value="{Binding MarkedShare}" />
               </DockPanel>
             </c:ColourField>
             <Border Name="Found" Classes="card" Padding="12">
