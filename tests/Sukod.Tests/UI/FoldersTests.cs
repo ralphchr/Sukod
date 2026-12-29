@@ -1166,6 +1166,35 @@ public sealed class FoldersTests : IDisposable
             .First(block => block.Text == text && block.IsEffectivelyVisible).TranslatePoint(default, screen.Window)!.Value.X;
     }
 
+    [AvaloniaTheory]
+    [InlineData(FolderView.Map, 1280, 800)]
+    [InlineData(FolderView.Map, 900, 600)]
+    [InlineData(FolderView.Ring, 1280, 800)]
+    [InlineData(FolderView.Ring, 900, 600)]
+    public async Task Pictures_use_the_room_of_every_window(FolderView view, int width, int height)
+    {
+        var page = await ScanAsync();
+        page.View = view;
+        using var screen = new Screen(new MainView(_shell), width, height);
+        screen.Capture();
+        var chart = await ChartAsync<EntryChart>(screen);
+        screen.Capture($"folders-room-{view.ToString().ToLowerInvariant()}-{width}");
+        var picture = screen.Window.GetVisualDescendants().OfType<ScrollViewer>().Single(scroll => scroll.Name == "Picture");
+        if (chart is TreemapView)
+        {
+            Assert.True(picture.Extent.Height <= picture.Viewport.Height, $"{picture.Extent} in {picture.Viewport}");
+            Assert.Single(chart.GetVisualDescendants().OfType<ChartLegend>().Single().Children.Select(part => part.Bounds.Y).Distinct());
+            Assert.True(chart.GetVisualDescendants().OfType<ChartItem>().Max(tile => tile.Bounds.Bottom) >= 150);
+            return;
+        }
+
+        var (ring, lines) = (Place(chart.GetVisualChildren().OfType<Control>().Single(part => part.GetType().Name == "Ring")), chart.GetVisualDescendants().OfType<ChartItem>().Select(Place).ToList());
+        Assert.True(ring.Top >= 0 && ring.Bottom <= picture.Viewport.Height, $"{ring} in {picture.Viewport}");
+        Assert.Equal(ring.Left, picture.Viewport.Width - lines[0].Right, 1.0);
+
+        Rect Place(Control part) => new Rect(part.Bounds.Size).TransformToAABB(part.TransformToVisual(picture)!.Value);
+    }
+
     /// <summary>The picture on screen, when it is ready.</summary>
     private static async Task<T> ChartAsync<T>(Screen screen) where T : EntryChart
     {

@@ -353,7 +353,7 @@ public abstract class EntryChart : Panel
 
     protected abstract void ArrangePicture(Rect area);
 
-    private static double DetailsHeight(double width) => width < 900 ? 36 : 18;
+    private static double DetailsHeight(double width) => width < 700 ? 36 : 18;
 
     protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
 

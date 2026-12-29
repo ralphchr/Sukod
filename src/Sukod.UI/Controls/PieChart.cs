@@ -33,6 +33,17 @@ public class PieChart : EntryChart
         Children.Add(_middle);
     }
 
+    /// <summary>Height that is on screen at once. The lines beside the ring can need more and scroll.</summary>
+    public double Seen
+    {
+        get;
+        set
+        {
+            field = value;
+            InvalidateMeasure();
+        }
+    } = double.PositiveInfinity;
+
     protected override IReadOnlyList<ChartItem> Items => _rows;
 
     protected override Action Prepare(FileTree tree, FolderContent content, int folder, Size area, CancellationToken cancel)
@@ -113,10 +124,13 @@ public class PieChart : EntryChart
             return (new Rect((room.Width - small) / 2, 0, small, small), new Rect(0, small + Space / 2, room.Width, height));
         }
 
-        var size = Math.Clamp(Math.Min(room.Height, room.Width * 0.4), 200, 360);
+        var size = Math.Clamp(Math.Min(Math.Min(room.Height, Seen), room.Width * 0.4), 180, 360);
         var most = Math.Max(size, height);
         var width = Math.Min(room.Width - size - Space * 2, 520);
-        return (new Rect(0, (most - size) / 2, size, size), new Rect(size + Space * 2, (most - height) / 2, width, height));
+        // both together in the middle
+        var left = (room.Width - size - Space * 2 - width) / 2;
+        var top = Math.Max(Math.Min(most, Seen) - size, 0) / 2;
+        return (new Rect(left, top, size, size), new Rect(left + size + Space * 2, (most - height) / 2, width, height));
     }
 
     /// <summary>A square inside the ring where text has room.</summary>
@@ -218,7 +232,7 @@ public class PieChart : EntryChart
             : base(chart, tree, share.Index, share.Size, share.IsIncomplete, share.Others, part, share.Category, LabelOf(tree, share))
         {
             Number = number.ToString(CultureInfo.CurrentCulture);
-            Padding = new Thickness(8, 0);
+            Padding = new Thickness(8, 0, 12, 0);
             var badge = new Panel { Children = { new ChartSwatch(Category, IsGroup, 24, 12) }, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
             if (!IsGroup)
             {

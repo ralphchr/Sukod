@@ -174,11 +174,13 @@ public partial class FoldersView : UserControl
         };
     }
 
-    /// <summary>Fills the page, but never gets too low to read. The ring knows its height itself.</summary>
+    /// <summary>Fills the page, but never gets too low to read. The ring only has to be seen as a whole.</summary>
     private void SizeMap(double room)
     {
         if (_chart is TreemapView map)
-            map.Height = Math.Max(room, Picture.Bounds.Width < 560 ? 440 : 240);
+            map.Height = Math.Max(room, Picture.Bounds.Width < 560 ? 440 : 200);
+        else if (_chart is PieChart ring)
+            ring.Seen = room - More.Height;
     }
 
     private void Selected()
