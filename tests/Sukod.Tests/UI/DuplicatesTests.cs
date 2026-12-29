@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -213,6 +214,36 @@ public sealed class DuplicatesTests : IDisposable
         Assert.Equal([@"Users\bob\AppData\Local\Temp\film.mp4"], Marked());
 
         string[] Marked() => Files(page).Where(copy => copy.IsMarked).Select(copy => _shell.Scan!.Tree.FullPath(copy.Index)[(FakeDisk.Root.Length + 1)..]).ToArray();
+    }
+
+    [AvaloniaFact]
+    public async Task The_buttons_start_and_stop_the_search()
+    {
+        Copies("photo", 2, 1000);
+        var page = await ScanAsync();
+        using var screen = new Screen(new MainView(_shell), 1280, 820);
+        using var gate = new ManualResetEventSlim();
+        _afterComparing = () => gate.Wait(TimeSpan.FromSeconds(30));
+
+        var stopped = Click("Find duplicates");
+        Click(stopped.StopText);
+        Assert.Equal((true, "Stopping"), (stopped.IsStopping, stopped.Text));
+        gate.Set();
+        await Wait.UntilAsync(() => _shell.Work is null);
+
+        Click("Search again");
+        await Wait.UntilAsync(() => _shell.Work is null);
+        Assert.Equal((1, ""), (Groups(page).Length, page.Note));
+
+        Work Click(string text)
+        {
+            screen.Capture();
+            var button = screen.Window.GetVisualDescendants().OfType<Button>().Single(button => button.IsEffectivelyVisible && (button.Content as string ?? AutomationProperties.GetName(button)) == text);
+            var place = screen.PointIn(button);
+            screen.Window.MouseDown(place, MouseButton.Left);
+            screen.Window.MouseUp(place, MouseButton.Left);
+            return _shell.Work!;
+        }
     }
 
     [AvaloniaFact]

@@ -1,3 +1,4 @@
+using System.Reflection;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -21,6 +22,17 @@ public sealed class ShellTests : IDisposable
     private StartPage Start => _shell.Start;
 
     public void Dispose() => _platform.Dispose();
+
+    /// <summary>A button bound to an overloaded method runs the one with a parameter, even a private one, and passes null.</summary>
+    [Fact]
+    public void No_button_is_bound_to_a_method_with_a_parameter()
+    {
+        const string end = "!CommandExecuteTrampoline";
+        var methods = typeof(Shell).Assembly.GetType("CompiledAvaloniaXaml.XamlIlTrampolines", throwOnError: true)!
+            .GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic).Select(method => method.Name).Where(name => name.EndsWith(end)).ToArray();
+        Assert.NotEmpty(methods);
+        Assert.All(methods, name => Assert.EndsWith("_0" + end, name));
+    }
 
     [AvaloniaFact]
     public async Task Declined_full_access_still_scans_and_is_labelled_limited()

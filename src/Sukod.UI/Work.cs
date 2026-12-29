@@ -28,9 +28,9 @@ public sealed class Work(string text, string stopText = "Cancel") : Observable
     /// <summary>Completes when nothing of it runs any more.</summary>
     public Task Ended => _ended.Task;
 
-    public void Stop() => Stop("Stopping");
+    public void Stop() => StopWith("Stopping");
 
-    public void Stop(string text)
+    public void StopWith(string text)
     {
         _stop.Cancel();
         Text = text;
