@@ -273,7 +273,7 @@ public sealed class Shell : Observable
     {
         if (Work is not { } work)
             return;
-        work.Stop($"Stopping, then Sukod closes. After {CloseAnyway.Seconds} seconds you can close it again to end at once, but that may cut off the item in progress.");
+        work.StopWith($"Stopping, then Sukod closes. After {CloseAnyway.Seconds} seconds you can close it again to end at once, but that may cut off the item in progress.");
         Dialog?.No();
         await work.Ended;
     }

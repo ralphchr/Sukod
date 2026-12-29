@@ -129,7 +129,7 @@ public sealed class DuplicatesPage : Page
         if (!CanSearch)
             return Task.CompletedTask;
         var work = new Work(StageText(DuplicateStage.Sizes));
-        return Shell.RunAsync(work, () => SearchAsync(work), "The search for duplicates didn't work.");
+        return Shell.RunAsync(work, () => FindAsync(work), "The search for duplicates didn't work.");
     }
 
     public void KeepNewest() => MarkAllExcept(copies => copies.FirstOrDefault());
@@ -197,7 +197,7 @@ public sealed class DuplicatesPage : Page
         _ => "Comparing whole files",
     };
 
-    private async Task SearchAsync(Work work)
+    private async Task FindAsync(Work work)
     {
         (_result, _found, _skipped) = (null, [], []);
         _progress = new DuplicateProgress(DuplicateStage.Sizes, 0, _scan.Tree.FileCount(FileTree.Root), 0);
