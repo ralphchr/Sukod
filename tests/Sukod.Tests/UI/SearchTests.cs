@@ -614,7 +614,10 @@ public sealed class SearchTests : IDisposable
         using var screen = new Screen(new MainView(_shell), 1280, 820);
         screen.Capture();
         var list = screen.Window.GetVisualDescendants().OfType<ListBox>().Single();
-        foreach (var change in new Action[] { () => search.Order = SearchPage.Orders[^1], () => search.Text = "a", () => search.Kind = SearchPage.Kinds[1] })
+        foreach (var (change, byTouch) in new (Action, bool)[]
+        {
+            (() => search.Order = SearchPage.Orders[^1], false), (() => search.Text = "a", true), (() => search.Kind = SearchPage.Kinds[1], false),
+        })
         {
             Click(2, RawInputModifiers.None);
             Click(4, RawInputModifiers.Shift);
@@ -633,7 +636,17 @@ public sealed class SearchTests : IDisposable
             screen.Settle();
             Assert.Empty(list.Selection.SelectedIndexes);
 
-            Click(5, RawInputModifiers.Shift);
+            if (byTouch)
+            {
+                var at = screen.PointIn(list.ContainerFromIndex(5)!);
+                screen.Window.TouchEnd(screen.Window.TouchBegin(at, RawInputModifiers.Shift), at, RawInputModifiers.Shift);
+                screen.Settle();
+            }
+            else
+            {
+                Click(5, RawInputModifiers.Shift);
+            }
+
             Assert.Equal([5], list.Selection.SelectedIndexes);
         }
 

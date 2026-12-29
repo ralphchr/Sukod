@@ -61,8 +61,8 @@ public class RowList : ListBox
     public override bool UpdateSelectionFromEvent(Control container, RoutedEventArgs e)
     {
         // nothing to start from, for example because its folder was closed, and Shift would mark every row from the first one on.
-        // A finger may only want to scroll
-        if (Selection.AnchorIndex < 0 && e is not PointerEventArgs { Pointer.Type: not PointerType.Mouse })
+        // A finger without a key may only want to scroll
+        if (Selection.AnchorIndex < 0 && e is not PointerEventArgs { Pointer.Type: not PointerType.Mouse, KeyModifiers: KeyModifiers.None })
             Selection.AnchorIndex = IndexFromContainer(container);
         // the end of the long press would unmark the row again
         return !(e is PointerEventArgs { Pointer: var finger } && _held.ContainsKey(finger)) && base.UpdateSelectionFromEvent(container, e);
