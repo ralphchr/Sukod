@@ -476,6 +476,7 @@ public sealed class ShellTests : IDisposable
         screen.Capture(shot);
         screen.CheckText(shot);
         screen.CheckNames(shot);
+        screen.CheckRings(shot);
         var rows = Rows().ToList();
         Assert.Equal(["IconFolder", "IconFile", "IconLink", "IconFile", "IconWarning"], rows.Select(row => ((IssueRow)row.DataContext!).Icon));
         Assert.All(rows, row => Assert.NotNull(row.GetVisualDescendants().OfType<Icon>().Single().Data));

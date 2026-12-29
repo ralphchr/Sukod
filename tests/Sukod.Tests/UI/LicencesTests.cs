@@ -72,6 +72,7 @@ public sealed class LicencesTests : IDisposable
             screen.Capture(name);
             screen.CheckFits("bar");
             screen.CheckNames(name);
+            screen.CheckRings(name);
             screen.CheckText(name);
         }
     }

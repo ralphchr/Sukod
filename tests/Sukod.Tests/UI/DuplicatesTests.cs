@@ -739,6 +739,7 @@ public sealed class DuplicatesTests : IDisposable
             Glass.SetLevel(view, GlassLevel.Blur);
             screen.Capture(name);
             screen.CheckNames(name);
+            screen.CheckRings(name);
             screen.CheckText(name);
         }
     }

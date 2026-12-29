@@ -79,6 +79,8 @@
   <Color x:Key="OnField">#FFFFFF</Color>
   <Color x:Key="OnFieldSoft">#E6FFFFFF</Color>
   <Color x:Key="FieldTrack">#4DFFFFFF</Color>
+  <!-- around the white focus ring, for where a colour field gets pale -->
+  <BoxShadows x:Key="FieldRing">0 0 0 3 #14171A</BoxShadows>
 
   <!-- colour fields: Deep and Drift lie behind white text, the others only where there is no text -->
   <Color x:Key="VioletDeep">#6A53A8</Color>

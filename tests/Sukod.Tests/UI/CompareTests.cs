@@ -232,6 +232,7 @@ public sealed class CompareTests : IDisposable
         await _shell.Start.RefreshAsync();
         var suffix = $"-{width}{(dark ? "-dark" : "")}";
         Check("compare-start");
+        screen.CheckRings("compare-start" + suffix);
         await _shell.Start.Saved[0].Compare();
         Check("compare");
         var scroll = screen.Window.GetVisualDescendants().OfType<CompareView>().Single().GetVisualDescendants().OfType<ScrollViewer>().First();
@@ -243,6 +244,7 @@ public sealed class CompareTests : IDisposable
         // the last row is above the floating page buttons
         var last = screen.Window.GetVisualDescendants().OfType<ListBoxItem>().Where(item => item.DataContext is ChangeRow).Last();
         Assert.True(last.TranslatePoint(new Point(0, last.Bounds.Height), screen.Window)!.Value.Y < height - (width < 720 ? 76 : 0));
+        screen.CheckRings("compare-end" + suffix);
 
         void Check(string shot)
         {

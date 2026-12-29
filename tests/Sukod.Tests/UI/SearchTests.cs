@@ -340,6 +340,7 @@ public sealed class SearchTests : IDisposable
             screen.CheckFits("bar");
             screen.CheckText(name);
             screen.CheckNames(name);
+            screen.CheckRings(name);
         }
     }
 

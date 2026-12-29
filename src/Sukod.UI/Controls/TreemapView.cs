@@ -201,11 +201,10 @@ public class TreemapView : EntryChart
 
             if (!IsMarked && !IsPlace)
                 return;
+            // two lines, so one of them stands out from any colour, and the outer one is not covered where a tile is thin
+            if (IsMarked)
+                context.DrawRectangle(null, new Pen(ChartColours.Brush(this, "Canvas"), 2), Shrink(shape, 4), corner * 0.6, corner * 0.6);
             context.DrawRectangle(null, new Pen(ink, 3), Shrink(shape, 1.5), corner, corner);
-            if (!IsMarked)
-                return;
-            // two lines, so one of them stands out from any colour
-            context.DrawRectangle(null, new Pen(ChartColours.Brush(this, "Canvas"), 2), Shrink(shape, 4), corner * 0.6, corner * 0.6);
         }
 
         private static Border Plate(Control text) => new()

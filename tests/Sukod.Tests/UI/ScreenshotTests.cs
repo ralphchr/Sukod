@@ -38,6 +38,7 @@ public class ScreenshotTests
             screen.CheckText(name + suffix);
             Glass.SetLevel(view, GlassLevel.Translucent);
             screen.CheckText(name + suffix + ", no blur");
+            screen.CheckRings(name + suffix);
         }
 
         await shell.Start.RefreshAsync();

@@ -519,6 +519,7 @@ public sealed class FoldersTests : IDisposable
             screen.Capture(name);
             screen.CheckFits("bar", "actions");
             screen.CheckNames(name);
+            screen.CheckRings(name);
             // text that is leaving the screen may be pale
             var edge = screen.Window.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "More");
             edge.Opacity = 0;
