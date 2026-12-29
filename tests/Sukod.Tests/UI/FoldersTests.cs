@@ -745,6 +745,8 @@ public sealed class FoldersTests : IDisposable
             screen.Settle();
             for (var y = 20; y <= 400; y += 20)
                 screen.Window.TouchMove(second, other - new Point(0, y));
+            // so that the list doesn't roll on
+            await Task.Delay(300);
             screen.Window.TouchEnd(second, other - new Point(0, 400));
             screen.Settle();
         }
