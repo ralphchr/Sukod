@@ -218,7 +218,7 @@ public partial class DeviceTests(nint reference, JniHandleOwnership transfer) : 
 
     private static string Totals(ScanResult scan) =>
         $"files={scan.Tree.FileCount(0)} folders={scan.Tree.FolderCount(0)} size={scan.Tree.Size(0)} "
-        + $"allocated={scan.FoundOnDisk} issues={scan.Issues.Count} complete={scan.IsComplete} ms={scan.Duration.TotalMilliseconds:0}";
+        + $"allocated={scan.FoundOnDisk} unreadable={scan.UnreadableCount} leftout={scan.Issues.Count - scan.UnreadableCount} complete={scan.IsComplete} ms={scan.Duration.TotalMilliseconds:0}";
 
     /// <summary>Needs a running Shizuku, and folders in Android/data/SukodDeviceTest that this app didn't create.</summary>
     private static string Shizuku_shows_private_folders(AndroidPlatform platform)

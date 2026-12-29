@@ -70,10 +70,10 @@ public class LargeScanTests(ITestOutputHelper output)
 
     /// <summary>Every generated entry has to be in the export once, a folder with what is inside it.</summary>
     private static void CheckExport(
-        GeneratedFiles files, IEnumerable<(string Path, string Type, long Size, long OnDisk, string Modified, string Flags)> rows)
+        IEnumerable<KeyValuePair<string, GeneratedFiles.Expected>> entries,
+        IEnumerable<(string Path, string Type, long Size, long OnDisk, string Modified, string Flags)> rows)
     {
-        var missing = files.Everything();
-        Assert.True(missing.Remove(files.Root));
+        var missing = entries.ToDictionary();
         foreach (var row in rows)
         {
             Assert.True(missing.Remove(row.Path, out var entry), $"{row.Path} is unknown or listed twice");
@@ -106,14 +106,15 @@ public class LargeScanTests(ITestOutputHelper output)
         using var reader = new StreamReader(csv);
         // generated names need no quotes; only a list of flags has a comma, and the details after it are empty
         var rows = Lines(reader).Select(line => line.Split(',', 6)).ToArray();
-        var size = scan.Tree.Size(FileTree.Root);
-        Assert.Equal((files.Root, "Scan", $"{size}"), (rows[1][0], rows[1][1], rows[1][2]));
-        CheckExport(files, rows.Skip(2).Select(row => (row[0], row[1], long.Parse(row[2]), long.Parse(row[3]), row[4], row[5].TrimEnd(',').Trim('"'))));
+        var expected = files.Everything();
+        Assert.True(expected.Remove(files.Root, out var all));
+        Assert.Equal((files.Root, "Scan", $"{all.Size}"), (rows[1][0], rows[1][1], rows[1][2]));
+        CheckExport(expected, rows.Skip(2).Select(row => (row[0], row[1], long.Parse(row[2]), long.Parse(row[3]), row[4], row[5].TrimEnd(',').Trim('"'))));
 
         using var document = await JsonDocument.ParseAsync(json, cancellationToken: cancel);
         Assert.True(document.RootElement.GetProperty("complete").GetBoolean());
-        Assert.Equal(size, document.RootElement.GetProperty("size").GetInt64());
-        CheckExport(files, document.RootElement.GetProperty("entries").EnumerateArray().Select(entry => (
+        Assert.Equal(all.Size, document.RootElement.GetProperty("size").GetInt64());
+        CheckExport(expected, document.RootElement.GetProperty("entries").EnumerateArray().Select(entry => (
             entry.GetProperty("path").GetString()!,
             CultureInfo.InvariantCulture.TextInfo.ToTitleCase(entry.GetProperty("type").GetString()!),
             entry.GetProperty("size").GetInt64(),
