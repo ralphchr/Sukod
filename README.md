@@ -88,12 +88,12 @@ Measured on one laptop (Ryzen 5 7535HS, 31 GB memory, NVMe drive, Windows 11) wi
 | --- | --- |
 | First scan | 1.6 s |
 | Same scan again, with the list in Windows' cache | 0.3 s |
-| Highest memory use of the scan | 164 MB |
+| Highest memory use of the scan | 167 MB |
 | Stopping a scan | 6 ms or less |
 | CSV and JSON export | 1.0 s and 1.2 s |
 | Finding the duplicates among 100,001 files | 26 s |
 
-These figures are for the scan engine without the window. The whole app used up to 318 MB with the same files, and its window never took longer than 0.3 s to answer. A slower drive takes longer.
+These figures are for the scan engine without the window. The released exe used up to 390 MB with the same files, and its window never took longer than 0.3 s to answer. A slower drive takes longer.
 
 ## Known limits
 
