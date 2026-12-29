@@ -15,7 +15,7 @@ public class TimingTests
         if (isFine)
             await check;
         else
-            Assert.Contains("try 3", (await Assert.ThrowsAnyAsync<Xunit.Sdk.XunitException>(() => check)).Message);
+            Assert.Contains($"try {tries.Length}", (await Assert.ThrowsAnyAsync<Xunit.Sdk.XunitException>(() => check)).Message);
 
         Assert.Equal(tries.Length, at);
         Assert.Equal(
