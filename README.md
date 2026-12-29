@@ -100,7 +100,6 @@ These figures are for the scan engine without the window. The whole app used up 
 - A full scan of a real Windows system drive with administrator rights was never run. Full access was tested on generated folders only.
 - Shizuku and root are experimental. Both were tested on an Android 16 emulator, root with a test tool in place of a real root app. Neither was tried on a phone.
 - Sukod was not tried on a real phone, a real memory card or with a screen reader. The ARM64 app was built and checked, but only its version for the emulator was ever started.
-- Export and scan comparison were tested on Windows, not on Android.
 - Windows can list an old size for a file that has several names, or had them, until something opens it. Sukod shows the real size when the name it was last changed through is part of the scan.
 - Sukod needs about 19 MB free on drive C: for its first start. Each new version adds a folder of that size, and the old one stays until you delete it.
 - Recycling as another administrator account uses the Recycle Bin of that account.
