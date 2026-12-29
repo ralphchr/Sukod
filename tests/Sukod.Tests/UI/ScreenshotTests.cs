@@ -258,8 +258,8 @@ public class ScreenshotTests
         shell.OpenSearch();
         screen.Capture($"header-{width}{(cancel ? "-cancelled" : "")}-search");
         screen.CheckFits("bar");
-        // they scroll when there is no room above the results
-        if (height > 360)
+        // they scroll where there is no room for all of them
+        if (height > 360 && width >= MainView.Narrow)
             screen.CheckFits("filters");
     }
 }

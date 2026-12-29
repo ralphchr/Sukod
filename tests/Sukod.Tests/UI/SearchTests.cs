@@ -393,13 +393,24 @@ public sealed class SearchTests : IDisposable
         Assert.Same(last, screen.Window.FocusManager.GetFocusedElement());
         CheckIsOnScreen(last);
 
+        // also when those in use need more room than there is
+        var third = Filters()[2];
+        third.Focus(NavigationMethod.Tab);
+        Press(PhysicalKey.ArrowDown);
+        await search.Loaded;
+        screen.Settle();
+        Assert.Equal("System only", search.Mark.Name);
+        Assert.Same(third, Filters()[2]);
+        CheckIsOnScreen(third);
+
         // the wheel of a mouse, and nothing in use starts at the beginning again
-        var place = At(last).Center;
+        var place = At(third).Center;
         for (var i = 0; i < 20; i++)
             screen.Window.MouseWheel(place, new Vector(0, -1));
         screen.Settle();
         CheckIsOnScreen(Filters()[^1]);
-        search.ClearFilters();
+        Filters().OfType<Button>().Single().Focus();
+        Press(PhysicalKey.Enter);
         await search.Loaded;
         screen.Settle();
         Assert.Equal(["Type", "Size", "Last change", "Hidden and system files", "Order"], InOrder());

@@ -314,7 +314,8 @@ public sealed class SavedScanItem
         DateTimeOffset at;
         try
         {
-            using var input = file.OpenRead();
+            // the list is read again all the time, and that must not keep anyone from removing a file
+            using var input = file.Open(FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             (Name, at) = SavedScans.LoadTitle(input);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
