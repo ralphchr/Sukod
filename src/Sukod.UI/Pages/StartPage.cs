@@ -182,7 +182,7 @@ public sealed class StartPage(Shell shell) : Page(shell)
         }, $"{name} couldn't be compared.");
     }
 
-    /// <summary>The access of an earlier scan when it is still allowed, otherwise the normal one.</summary>
+    /// <summary>The same access when it is allowed, otherwise the normal one.</summary>
     public AccessMode GrantedLike(AccessMode mode) =>
         _modes.Any(item => item.Info.Mode == mode && item.Info.State == AccessState.Granted) ? mode : AccessMode.Standard;
 

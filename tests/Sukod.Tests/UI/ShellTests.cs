@@ -27,7 +27,6 @@ public sealed class ShellTests : IDisposable
     {
         await Start.RefreshAsync();
         Assert.Equal(AccessMode.Full, Start.Mode);
-        Assert.Equal("Full access", _shell.AccessText);
 
         await Start.Locations[0].Scan();
 
@@ -36,6 +35,31 @@ public sealed class ShellTests : IDisposable
         Assert.Equal(AccessMode.Standard, _shell.Scan!.Result.Mode);
         Assert.True(_shell.IsLimited);
         Assert.Equal("Limited", _shell.AccessText);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(AccessMode.Full, "Limited", "Full access")]
+    [InlineData(AccessMode.Shizuku, "Standard", "Shizuku")]
+    [InlineData(AccessMode.Root, "Standard", "Root")]
+    public async Task Header_names_the_access_that_is_on_and_not_the_chosen_one(AccessMode chosen, string before, string after)
+    {
+        if (chosen != AccessMode.Full)
+            _platform.Modes = [new(AccessMode.Standard, "All files access", AccessState.Granted, ""),
+                new(AccessMode.Shizuku, "Shizuku", AccessState.NeedsApproval, ""), new(AccessMode.Root, "Root", AccessState.NeedsApproval, "")];
+        await Start.RefreshAsync();
+        Start.Choose(Start.Modes.Single(item => item.Info.Mode == chosen));
+        Assert.Equal((before, chosen), (_shell.AccessText, Start.Mode));
+
+        // it is declined
+        await Start.Locations[0].Scan();
+        Assert.Equal([chosen], _platform.Requests);
+        _shell.Show(Start);
+        await Start.RefreshAsync();
+        Assert.Equal((before, chosen), (_shell.AccessText, Start.Mode));
+
+        _platform.Modes = [.. _platform.Modes.Select(info => info with { State = AccessState.Granted })];
+        await Start.RefreshAsync();
+        Assert.Equal((after, chosen), (_shell.AccessText, Start.Mode));
     }
 
     [AvaloniaFact]

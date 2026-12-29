@@ -47,8 +47,8 @@ public sealed class OverviewPage : Page
 
     public string Path => _scan.Tree.RootPath;
 
-    public string ScannedText => _scan.SavedAt is { } saved
-        ? $"Saved scan from {Texts.Date(_scan.Result.StartedAt)}, opened from a file of {Texts.Date(saved)}"
+    public string ScannedText => IsSaved
+        ? $"Saved scan from {Texts.Date(_scan.Result.StartedAt)}"
         : $"Scanned {Texts.Date(_scan.Result.StartedAt)} in {Texts.Time(_scan.Result.Duration)}";
 
     public bool IsSaved => _scan.SavedAt is not null;

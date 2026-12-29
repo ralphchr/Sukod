@@ -93,7 +93,10 @@ public sealed class Shell : Observable
 
     public bool IsFree => Work is null;
 
-    /// <summary>Access of the scan on screen and whether it is complete, or the access chosen for the next scan.</summary>
+    /// <summary>
+    /// Access of the scan on screen and whether it is complete. Without one, the access that is on: the chosen one only counts
+    /// once it is allowed.
+    /// </summary>
     public string AccessText
     {
         get
@@ -135,7 +138,7 @@ public sealed class Shell : Observable
     /// <summary>The scan the current page is about.</summary>
     private OpenScan? ShownScan => CurrentTab == Tabs[0] && _page is not SearchPage ? null : _scan;
 
-    private AccessMode ShownMode => ShownScan?.Result.Mode ?? _scanning?.Mode ?? Start.Mode;
+    private AccessMode ShownMode => ShownScan?.Result.Mode ?? _scanning?.Mode ?? Start.GrantedLike(Start.Mode);
 
     /// <summary>The first tab shows the running scan while there is one.</summary>
     private Page Home => _scanning ?? (Page)Start;
