@@ -25,6 +25,8 @@ public sealed class Shell : Observable
     private Notice? _notice;
     private Work? _work;
     private Notice? _waitNotice;
+    // what failed, while the reason for waiting is shown instead
+    private Notice? _covered;
     private long? _lastAnswer;
 
     public Shell(IPlatform platform)
@@ -239,14 +241,11 @@ public sealed class Shell : Observable
             return;
         if (Start.IsAsking || (_scanning is not null && !work.FitsWithScan))
         {
-            Notice = new Notice("This has to wait until the scan has ended.") { IsDone = true };
+            ShowWait("This has to wait until the scan has ended.");
             return;
         }
 
-        // what failed before stays until it is closed or something newer has a result
-        if (Notice is { IsDone: true })
-            Notice = null;
-        var before = Notice;
+        ClearNotice();
         Work = work;
         try
         {
@@ -262,8 +261,7 @@ public sealed class Shell : Observable
         finally
         {
             Work = null;
-            if (Notice is not null && Notice == _waitNotice)
-                Notice = before;
+            EndWait();
             work.End();
         }
     }
@@ -307,6 +305,7 @@ public sealed class Shell : Observable
     {
         if (ShowRunning())
             return;
+        ClearNotice();
         var page = _scanning = new ScanningPage(this, path, name, mode);
         Show(page);
         ScanResult result;
@@ -324,6 +323,7 @@ public sealed class Shell : Observable
         }
 
         _scanning = null;
+        EndWait();
         Use(new OpenScan(result, name));
     }
 
@@ -343,7 +343,7 @@ public sealed class Shell : Observable
         Changed(nameof(Scan));
     }
 
-    public void DismissNotice() => Notice = null;
+    public void DismissNotice() => Notice = Notice == _waitNotice ? _covered : null;
 
     /// <summary>Call after something that <see cref="AccessText"/> depends on changed.</summary>
     public void AccessChanged()
@@ -360,8 +360,29 @@ public sealed class Shell : Observable
     {
         if (Work is null)
             return false;
-        Notice = _waitNotice = new Notice($"{Work.Text}. {Work.Reason}");
+        ShowWait($"{Work.Text}. {Work.Reason}");
         return true;
+    }
+
+    private void ShowWait(string reason)
+    {
+        if (Notice != _waitNotice)
+            _covered = Notice is { HasAction: true } ? Notice : null;
+        Notice = _waitNotice = new Notice(reason);
+    }
+
+    private void EndWait()
+    {
+        if (Notice is not null && Notice == _waitNotice)
+            Notice = _covered;
+    }
+
+    /// <summary>For something new. Only a message that leads to what failed stays, because nothing else says it.</summary>
+    private void ClearNotice()
+    {
+        EndWait();
+        if (Notice is not { HasAction: true, IsDone: false })
+            Notice = null;
     }
 
     private void SetPage(Page page)

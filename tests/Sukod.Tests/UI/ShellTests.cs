@@ -245,6 +245,7 @@ public sealed class ShellTests : IDisposable
         await Start.Locations[0].Scan();
         var scan = _shell.Scan;
         Assert.NotNull(scan);
+        Assert.Null(_shell.Notice);
         await Start.ResumedAsync();
         Assert.Same(scan, _shell.Scan);
     }
@@ -260,6 +261,20 @@ public sealed class ShellTests : IDisposable
         _platform.AccessFailure = null;
         _shell.Show(Start);
         await Wait.UntilAsync(() => Start.CanScan && Start.Locations.Count > 0);
+        Assert.Null(_shell.Notice);
+    }
+
+    [AvaloniaFact]
+    public async Task Failure_without_a_list_goes_when_something_new_starts()
+    {
+        await _shell.ScanAsync(@"X:\", "Missing", AccessMode.Standard);
+        Assert.NotNull(_shell.Notice);
+        await _shell.ScanAsync(SamplePlatform.Drive, "System drive", AccessMode.Standard);
+        Assert.Null(_shell.Notice);
+
+        await _shell.RunAsync(new Work("Searching"), () => throw new IOException("Out of memory."), "The search didn't work.");
+        Assert.NotNull(_shell.Notice);
+        await _shell.RunAsync(new Work("Searching"), () => Task.CompletedTask, "The search didn't work.");
         Assert.Null(_shell.Notice);
     }
 
